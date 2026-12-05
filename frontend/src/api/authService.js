@@ -59,6 +59,7 @@ export const refreshSession = async () => {
 export const logoutUser = async () => {
   await apiRequest(`${API_BASE_URL}/auth/logout`, {
     method: "POST",
+    skipAccessToken: true,
     skipAuthRefresh: true,
   });
 };

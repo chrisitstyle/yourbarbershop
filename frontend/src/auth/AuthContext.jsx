@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
-import { clearAccessToken, setAccessToken } from "../api/httpClient.js";
+import {
+  clearAccessToken,
+  onSessionExpired,
+  setAccessToken,
+} from "../api/httpClient.js";
 import {
   loginUser,
   logoutUser,
@@ -35,6 +39,7 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let isActive = true;
+    const unsubscribe = onSessionExpired(clearAuthState);
 
     const bootstrapAuth = async () => {
       try {
@@ -47,10 +52,6 @@ export const AuthProvider = ({ children }) => {
           applyAuthResponse(authResponse);
         }
       } catch (error) {
-        if (isActive) {
-          clearAuthState();
-        }
-
         if (error?.status !== 401) {
           console.error("Failed to restore authentication session:", error);
         }
@@ -65,6 +66,7 @@ export const AuthProvider = ({ children }) => {
 
     return () => {
       isActive = false;
+      unsubscribe();
     };
   }, [applyAuthResponse, clearAuthState]);
 

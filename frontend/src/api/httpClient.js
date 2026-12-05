@@ -2,6 +2,12 @@ import { API_BASE_URL } from "./config.js";
 
 let accessToken = null;
 let refreshPromise = null;
+const sessionEvents = new EventTarget();
+
+export const onSessionExpired = (listener) => {
+  sessionEvents.addEventListener("expired", listener);
+  return () => sessionEvents.removeEventListener("expired", listener);
+};
 
 /**
  * Stores the current JWT access token in memory.
@@ -150,7 +156,7 @@ export const refreshAccessToken = async () => {
   if (!refreshPromise) {
     refreshPromise = rawApiRequest(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
-      skipAuthRefresh: true,
+      skipAccessToken: true,
     })
       .then((response) => {
         const newAccessToken = response.data?.accessToken;
@@ -161,6 +167,13 @@ export const refreshAccessToken = async () => {
 
         setAccessToken(newAccessToken);
         return response.data;
+      })
+      .catch((error) => {
+        if (error instanceof ApiError && error.status === 401) {
+          clearAccessToken();
+          sessionEvents.dispatchEvent(new Event("expired"));
+        }
+        throw error;
       })
       .finally(() => {
         refreshPromise = null;
@@ -189,7 +202,8 @@ export const refreshAccessToken = async () => {
  * @param {RequestInit & {
  *   data?: unknown,
  *   headers?: HeadersInit,
- *   skipAuthRefresh?: boolean
+ *   skipAuthRefresh?: boolean,
+ *   skipAccessToken?: boolean
  * }} [config={}] - Request configuration.
  * @returns {Promise<{
  *   data: unknown,
@@ -207,6 +221,7 @@ const rawApiRequest = async (
   {
     data,
     headers = {},
+    skipAccessToken = false,
     skipAuthRefresh: _skipAuthRefresh = false,
     ...options
   } = {},
@@ -218,7 +233,7 @@ const rawApiRequest = async (
     requestHeaders.set("Content-Type", "application/json");
   }
 
-  if (accessToken && !requestHeaders.has("Authorization")) {
+  if (!skipAccessToken && accessToken && !requestHeaders.has("Authorization")) {
     requestHeaders.set("Authorization", `Bearer ${accessToken}`);
   }
 
@@ -270,7 +285,8 @@ const rawApiRequest = async (
  * @param {RequestInit & {
  *   data?: unknown,
  *   headers?: HeadersInit,
- *   skipAuthRefresh?: boolean
+ *   skipAuthRefresh?: boolean,
+ *   skipAccessToken?: boolean
  * }} [config={}] - Request configuration.
  * @returns {Promise<{
  *   data: unknown,
