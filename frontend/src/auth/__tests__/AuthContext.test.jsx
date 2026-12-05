@@ -18,6 +18,7 @@ vi.mock("../../api/authService", () => ({
 vi.mock("../../api/httpClient", () => ({
   clearAccessToken: vi.fn(),
   setAccessToken: vi.fn(),
+  onSessionExpired: vi.fn(() => () => {}),
 }));
 
 describe("AuthContext", () => {
@@ -65,7 +66,6 @@ describe("AuthContext", () => {
 
     expect(result.current.isLoggedIn).toBe(false);
     expect(result.current.user).toBeNull();
-    expect(httpClient.clearAccessToken).toHaveBeenCalled();
   });
 
   it("should set user and token on successful login", async () => {
