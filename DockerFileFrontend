@@ -3,7 +3,7 @@ WORKDIR /frontend
 
 # copy lockfiles first to leverage docker layer caching for deps
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
-RUN npm install -g pnpm@11.8.0 && pnpm install --frozen-lockfile
+RUN npm install -g pnpm@11.11.0 && pnpm install --frozen-lockfile
 
 # copy app sources after deps to avoid reinstalling on every code change
 COPY frontend/ ./

@@ -3,12 +3,14 @@ name: Frontend Security Audit
 # Audit the dependency graph whenever the frontend manifest or lockfile changes.
 # A scheduled run is also important because vulnerability databases can change
 # even when no repository files have been modified.
+
 on:
   push:
     branches: [main]
     paths:
       - "frontend/package.json"
       - "frontend/pnpm-lock.yaml"
+      - "frontend/pnpm-workspace.yaml"
       - ".github/workflows/security-audit.yaml"
 
   pull_request:
@@ -16,13 +18,13 @@ on:
     paths:
       - "frontend/package.json"
       - "frontend/pnpm-lock.yaml"
+      - "frontend/pnpm-workspace.yaml"
       - ".github/workflows/security-audit.yaml"
 
   schedule:
-    - cron: "0 5 * * 1" # Every Monday at 05:00 UTC (07:00 in Poland during CEST).
+    - cron: "0 5 * * 1" # Every Monday at 05:00 UTC.
 
   workflow_dispatch:
-
 permissions:
   contents: read
 
@@ -43,10 +45,10 @@ jobs:
           persist-credentials: false
 
       # Match the pnpm version used by the frontend Dockerfile and build workflow.
-      - name: Set up pnpm 11.8.0
+      - name: Set up pnpm 11.11.0
         uses: pnpm/action-setup@v4
         with:
-          version: 11.8.0
+          version: 11.11.0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
