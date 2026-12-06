@@ -2,7 +2,11 @@ package pl.barbershopproject.barbershop.integration.admin;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -10,6 +14,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.exception.OrderStatusChangeNotAllowedException;
+import pl.barbershopproject.barbershop.exception.PaymentNotFoundException;
+import pl.barbershopproject.barbershop.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.exception.RefundNotAllowedException;
+import pl.barbershopproject.barbershop.exception.RefundNotFoundException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.order.AdminCancellationResult;
 import pl.barbershopproject.barbershop.order.OrderCancellationService;
@@ -18,7 +26,9 @@ import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.util.NoSuchElementException;
+import java.util.stream.Stream;
 
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -141,7 +151,9 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                 .thenThrow(new NoSuchElementException("Zamówienie o ID: 999 nie istnieje"));
 
         mockMvc.perform(post("/admin/orders/999/cancel"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Zamówienie o ID: 999 nie istnieje"));
 
         verify(orderCancellationService).cancelRegisteredOrder(999L);
     }
@@ -153,7 +165,32 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                 .thenThrow(new OrderStatusChangeNotAllowedException("Można anulować tylko aktywną rezerwację"));
 
         mockMvc.perform(post("/admin/orders/11/cancel"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Można anulować tylko aktywną rezerwację"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refundErrors")
+    @WithMockUser(authorities = "ADMIN")
+    void shouldReturnRefundErrorAsJson(RuntimeException exception, HttpStatus expectedStatus) throws Exception {
+        when(orderCancellationService.cancelRegisteredOrder(7L)).thenThrow(exception);
+
+        mockMvc.perform(post("/admin/orders/7/cancel"))
+                .andExpect(status().is(expectedStatus.value()))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$", aMapWithSize(3)))
+                .andExpect(jsonPath("$.message").value(exception.getMessage()))
+                .andExpect(jsonPath("$.status").value(expectedStatus.name()))
+                .andExpect(jsonPath("$.timestamp").value("2026-01-16T13:00:00"));
+    }
+
+    private static Stream<Arguments> refundErrors() {
+        return Stream.of(
+                Arguments.of(new PaymentNotFoundException(), HttpStatus.NOT_FOUND),
+                Arguments.of(new RefundNotFoundException(), HttpStatus.NOT_FOUND),
+                Arguments.of(new RefundAlreadyExistsException(), HttpStatus.CONFLICT),
+                Arguments.of(new RefundNotAllowedException("Stripe PaymentIntent is missing"), HttpStatus.CONFLICT));
     }
 
     @Test

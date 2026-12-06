@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.exception.RefundNotAllowedException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -108,13 +110,29 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
 
         long paymentId = payment.getIdPayment();
 
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
+        RefundNotAllowedException exception = assertThrows(
+                RefundNotAllowedException.class,
                 () -> stripeRefundService.requestFullRefund(paymentId));
 
-        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertEquals("Only completed online payments can be refunded", exception.getMessage());
+        assertEquals(savedRefund.getIdPaymentRefund(), getRefund(paymentId).getIdPaymentRefund());
 
         verifyRefundRequestCount(1);
+    }
+
+    @Test
+    void shouldLeavePaidPaymentWithoutRefundWhenCurrencyIsUnsupported() {
+        Payment payment = createPaidOnlinePayment();
+        payment.setCurrency("EUR");
+        long paymentId = paymentRepository.saveAndFlush(payment).getIdPayment();
+
+        RefundNotAllowedException exception = assertThrows(RefundNotAllowedException.class,
+                () -> stripeRefundService.requestFullRefund(paymentId));
+
+        assertEquals("Invalid payment amount or currency", exception.getMessage());
+        assertFalse(paymentRefundRepository.existsByPayment_IdPayment(paymentId));
+        assertEquals(PaymentStatus.OPLACONA, paymentRepository.findById(paymentId).orElseThrow().getPaymentStatus());
+        stripeTestServer.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test
@@ -167,12 +185,13 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
 
         assertNotNull(savedRefund.getIdempotencyKey());
 
-        ResponseStatusException repeatedRequest = assertThrows(
-                ResponseStatusException.class,
+        RefundAlreadyExistsException repeatedRequest = assertThrows(
+                RefundAlreadyExistsException.class,
                 () -> stripeRefundService.requestFullRefund(
                         paymentId));
 
-        assertEquals(HttpStatus.CONFLICT, repeatedRequest.getStatusCode());
+        assertEquals("A refund request already exists for this payment", repeatedRequest.getMessage());
+        assertEquals(savedRefund.getIdPaymentRefund(), getRefund(paymentId).getIdPaymentRefund());
 
         verifyRefundRequestCount(1);
     }
