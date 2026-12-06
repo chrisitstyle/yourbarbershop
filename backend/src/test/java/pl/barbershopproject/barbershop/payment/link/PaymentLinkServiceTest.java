@@ -3,6 +3,8 @@ package pl.barbershopproject.barbershop.payment.link;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.barbershopproject.barbershop.exception.PaymentLinkUnavailableException;
@@ -201,6 +203,30 @@ class PaymentLinkServiceTest {
                         "Sesja płatności wygasła");
 
         verifyNoInteractions(paymentCheckout);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-03-29T00:59:59Z, 2026-03-29T01:59:59",
+            "2026-03-29T01:00:00Z, 2026-03-29T03:00:00",
+            "2026-10-25T00:59:59Z, 2026-10-25T02:59:59",
+            "2026-10-25T01:00:00Z, 2026-10-25T02:00:00"
+    })
+    void shouldClosePaymentLinkAtLocalVisitTime(Instant instant, LocalDateTime localTime) {
+        Clock clock = Clock.fixed(instant, ZoneOffset.UTC);
+        PaymentLinkService service = new PaymentLinkService(paymentLinkTokenService, paymentQueryService,
+                paymentCheckout, stripeCheckoutService, clock);
+        mockPaymentLinkToken();
+        PaymentCheckoutRequest checkout = checkoutRequest(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
+        when(paymentQueryService.getPayment(PAYMENT_ID)).thenReturn(
+                new PaymentLinkPaymentData(checkout, null, OrderStatus.NOWE, localTime),
+                new PaymentLinkPaymentData(checkout, null, OrderStatus.NOWE, localTime.plusSeconds(1)));
+        when(paymentCheckout.createCheckoutIfRequired(checkout)).thenReturn(CHECKOUT_URL);
+
+        assertThatThrownBy(() -> service.resolveCheckoutUrl(TOKEN))
+                .isInstanceOf(PaymentLinkUnavailableException.class)
+                .hasMessage("Nie można opłacić wizyty, której termin już minął");
+        assertThat(service.resolveCheckoutUrl(TOKEN)).isEqualTo(CHECKOUT_URL);
     }
 
     private void mockPaymentLinkToken() {

@@ -24,6 +24,9 @@ import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.NoSuchElementException;
 
@@ -47,6 +50,8 @@ class OrderControllerTest {
     @Autowired
     private MockMvc mockMvc;
     @Autowired
+    private Clock clock;
+    @Autowired
     private ObjectMapper objectMapper;
 
     @MockitoBean
@@ -59,9 +64,24 @@ class OrderControllerTest {
     private StringRedisTemplate stringRedisTemplate;
 
     @Test
+    void addOrder_RejectsVisitAtCurrentLocalTime() throws Exception {
+        LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneId.systemDefault()));
+        OrderCreationDTO order = new OrderCreationDTO(1L, now, PaymentMethod.GOTOWKA);
+
+        mockMvc.perform(MockMvcRequestBuilders.post("/orders")
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(order)))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest());
+
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
     void addOrder_ReturnsCreated() throws Exception {
         // given
-        OrderCreationDTO inputDto = OrderTestEntities.createOrderCreationDTO();
+        LocalDateTime nextSecond = LocalDateTime.now(clock.withZone(ZoneId.systemDefault())).plusSeconds(1);
+        OrderCreationDTO inputDto = new OrderCreationDTO(1L, nextSecond, PaymentMethod.GOTOWKA);
 
         OrderCreationResponseDTO responseDTO = new OrderCreationResponseDTO(
                         10L,

@@ -17,11 +17,11 @@ import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 class PaymentRefundIntegrationTest extends BaseIntegrationTest {
 
@@ -44,12 +44,13 @@ class PaymentRefundIntegrationTest extends BaseIntegrationTest {
                 .findFirst()
                 .orElseThrow();
 
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         Order order = Order.builder()
                 .user(userRepository.findByEmail("johndoe@example.com").orElseThrow())
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
-                .orderDate(LocalDateTime.now())
-                .visitDate(LocalDateTime.now().plusDays(30))
+                .orderDate(now)
+                .visitDate(now.plusDays(30))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -59,8 +60,8 @@ class PaymentRefundIntegrationTest extends BaseIntegrationTest {
                 .stripePaymentIntentId("pi_test_" + UUID.randomUUID())
                 .amount(selectedOffer.getCost())
                 .currency("PLN")
-                .createdAt(LocalDateTime.now())
-                .paidAt(LocalDateTime.now())
+                .createdAt(now)
+                .paidAt(now)
                 .build();
 
         payment.setOrder(order);
@@ -76,7 +77,7 @@ class PaymentRefundIntegrationTest extends BaseIntegrationTest {
                 .amount(payment.getAmount())
                 .currency(payment.getCurrency())
                 .refundStatus(RefundStatus.REQUESTED)
-                .requestedAt(Instant.now())
+                .requestedAt(clock.instant())
                 .build();
 
         PaymentRefund savedRefund = paymentRefundRepository.saveAndFlush(refund);

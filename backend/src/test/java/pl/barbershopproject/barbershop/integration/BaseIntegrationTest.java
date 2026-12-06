@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.integration;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -11,9 +13,12 @@ import org.springframework.test.context.jdbc.SqlConfig;
 import org.springframework.test.context.jdbc.SqlMergeMode;
 import org.testcontainers.containers.GenericContainer;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
+import pl.barbershopproject.barbershop.utils.TestClockConfig;
 
+import java.time.Clock;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestClockConfig.class)
 @ActiveProfiles("integration-test")
 @Sql(scripts = "/sql/integration-base-data.sql",
         executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD,
@@ -25,6 +30,9 @@ import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
                 transactionMode = SqlConfig.TransactionMode.ISOLATED))
 @SqlMergeMode(SqlMergeMode.MergeMode.MERGE)
 public abstract class BaseIntegrationTest extends BaseTestEnvironment {
+
+    @Autowired
+    protected Clock clock;
 
     @MockitoBean
     private JavaMailSender javaMailSender;

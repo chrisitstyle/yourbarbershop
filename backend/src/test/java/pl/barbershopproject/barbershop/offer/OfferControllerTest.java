@@ -1,11 +1,11 @@
 package pl.barbershopproject.barbershop.offer;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -16,13 +16,11 @@ import pl.barbershopproject.barbershop.config.JwtAuthFilter;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
 import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.NoSuchElementException;
 
@@ -37,10 +35,8 @@ import static org.mockito.Mockito.when;
         }
 )
 @AutoConfigureMockMvc(addFilters = false)
+@Import(TestClockConfig.class)
 class OfferControllerTest {
-
-    private static final ZoneId TEST_ZONE = ZoneId.of("Europe/Warsaw");
-    private static final Instant TEST_INSTANT = Instant.parse("2026-01-16T12:00:00Z");
 
     @Autowired
     private MockMvc mockMvc;
@@ -59,15 +55,6 @@ class OfferControllerTest {
 
     @MockitoBean
     private StringRedisTemplate stringRedisTemplate;
-
-    @MockitoBean
-    private Clock clock;
-
-    @BeforeEach
-    void setUp() {
-        when(clock.getZone()).thenReturn(TEST_ZONE);
-        when(clock.instant()).thenReturn(TEST_INSTANT);
-    }
 
     @Test
     void addOffer_ReturnsSavedOffer() throws Exception {

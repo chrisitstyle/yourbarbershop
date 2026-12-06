@@ -16,6 +16,9 @@ import pl.barbershopproject.barbershop.payment.refund.event.RefundSucceededEvent
 import pl.barbershopproject.barbershop.user.User;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 
@@ -35,6 +38,8 @@ class StripeRefundStatusSynchronizerTest {
     private static final Long REFUND_ID = 9L;
     private static final String PAYMENT_INTENT_ID = "pi_refund_notification_test";
 
+    private final Clock clock = Clock.fixed(Instant.parse("2026-01-16T12:00:00Z"), ZoneOffset.UTC);
+
     @Mock
     private PaymentRefundRepository paymentRefundRepository;
 
@@ -45,7 +50,7 @@ class StripeRefundStatusSynchronizerTest {
 
     @BeforeEach
     void setUp() {
-        synchronizer = new StripeRefundStatusSynchronizer(paymentRefundRepository, eventPublisher);
+        synchronizer = new StripeRefundStatusSynchronizer(paymentRefundRepository, eventPublisher, clock);
     }
 
     @Test
@@ -62,6 +67,7 @@ class StripeRefundStatusSynchronizerTest {
 
         RefundSucceededEvent event = eventCaptor.getValue();
 
+        assertThat(refund.getCompletedAt()).isEqualTo(clock.instant());
         assertThat(result.refundStatus()).isEqualTo(RefundStatus.SUCCEEDED);
 
         assertThat(refund.getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.ZWROCONA);
@@ -189,6 +195,7 @@ class StripeRefundStatusSynchronizerTest {
                         REFUND_ID,
                         stripeRefundResponse("succeeded")));
 
+        assertThat(refund.getCompletedAt()).isEqualTo(clock.instant());
         assertThat(result.refundStatus())
                 .isEqualTo(RefundStatus.SUCCEEDED);
 

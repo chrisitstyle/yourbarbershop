@@ -15,6 +15,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
+
 /**
  * Creates and persists payments inside an existing order transaction.
  *
@@ -100,7 +102,7 @@ public class PaymentCreationService implements PaymentCreator {
                 )
                 .amount(bookedOffer.getPrice())
                 .currency(currency)
-                .createdAt(LocalDateTime.now(clock));
+                .createdAt(LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
     }
 
     private String createStripeCheckoutIdempotencyKey(PaymentMethod paymentMethod) {

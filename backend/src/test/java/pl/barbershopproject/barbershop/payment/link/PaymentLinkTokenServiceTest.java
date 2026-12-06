@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.payment.link;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import pl.barbershopproject.barbershop.exception.InvalidPaymentLinkTokenException;
 
 import java.time.Clock;
@@ -70,12 +72,13 @@ class PaymentLinkTokenServiceTest {
                 .hasMessage("Nieprawidłowy link do płatności");
     }
 
-    @Test
-    void shouldRejectExpiredPaymentLinkToken() {
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0})
+    void shouldRejectExpiredPaymentLinkToken(long secondsUntilExpiry) {
         // given
         String token = paymentLinkTokenService.createToken(
                 PAYMENT_ID,
-                NOW.minusSeconds(1));
+                NOW.plusSeconds(secondsUntilExpiry));
 
         // when then
         assertThatThrownBy(() -> paymentLinkTokenService.verifyToken(token))

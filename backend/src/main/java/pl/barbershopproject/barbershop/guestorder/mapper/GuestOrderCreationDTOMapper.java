@@ -10,6 +10,8 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
+
 public final class GuestOrderCreationDTOMapper {
 
     private GuestOrderCreationDTOMapper() {
@@ -37,7 +39,7 @@ public final class GuestOrderCreationDTOMapper {
                 .email(dto.email())
                 .offer(offer)
                 .bookedOffer(BookedOffer.from(offer))
-                .orderDate(LocalDateTime.now(clock))
+                .orderDate(LocalDateTime.now(clock.withZone(BUSINESS_ZONE)))
                 .visitDate(dto.visitDate())
                 .orderStatus(OrderStatus.NOWE)
                 .build();

@@ -11,6 +11,7 @@ import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +25,7 @@ public class RefundTransactionService {
 
     private final PaymentRepository paymentRepository;
     private final PaymentRefundRepository paymentRefundRepository;
+    private final Clock clock;
 
     @Transactional
     public RefundReservation reserveFullRefund(Long paymentId) {
@@ -45,7 +47,7 @@ public class RefundTransactionService {
                 .amount(payment.getAmount())
                 .currency(payment.getCurrency())
                 .refundStatus(RefundStatus.REQUESTED)
-                .requestedAt(Instant.now())
+                .requestedAt(Instant.now(clock))
                 .build();
 
         PaymentRefund savedRefund = paymentRefundRepository.saveAndFlush(refund);

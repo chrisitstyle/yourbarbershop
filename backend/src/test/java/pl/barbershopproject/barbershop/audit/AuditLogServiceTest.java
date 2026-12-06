@@ -28,7 +28,7 @@ class AuditLogServiceTest {
         // given
         AuditLog log1 = AuditLog.builder()
                 .id(1L)
-                .timestamp(OffsetDateTime.now())
+                .timestamp(OffsetDateTime.parse("2026-01-16T12:00:00Z"))
                 .actorEmail("admin@barbershop.pl")
                 .action(ActionType.ORDER_CREATED)
                 .entityType(EntityType.ORDER)

@@ -9,6 +9,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -36,6 +37,7 @@ public class RefundReconciliationScheduler {
 
     private final PaymentRefundRepository paymentRefundRepository;
     private final RefundReconciliationService refundReconciliationService;
+    private final Clock clock;
 
     @Value("${application.refunds.reconciliation.minimum-age-seconds:120}")
     private long minimumRefundAgeSeconds;
@@ -44,7 +46,7 @@ public class RefundReconciliationScheduler {
             fixedDelayString = "${application.refunds.reconciliation.delay-ms:300000}",
             initialDelayString = "${application.refunds.reconciliation.delay-ms:300000}")
     public void reconcileOutstandingRefunds() {
-        Instant requestedBefore = Instant.now()
+        Instant requestedBefore = clock.instant()
                 .minus(Duration.ofSeconds(minimumRefundAgeSeconds));
 
         Long lastProcessedRefundId = 0L;

@@ -33,6 +33,7 @@ import java.util.HexFormat;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
 
@@ -249,12 +250,13 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
                 .findFirst()
                 .orElseThrow();
 
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         Order order = Order.builder()
                 .user(userRepository.findByEmail("johndoe@example.com").orElseThrow())
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
-                .orderDate(LocalDateTime.now())
-                .visitDate(LocalDateTime.now().plusDays(30))
+                .orderDate(now)
+                .visitDate(now.plusDays(30))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -264,8 +266,8 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
                 .stripePaymentIntentId(PAYMENT_INTENT_ID)
                 .amount(new BigDecimal("80.00"))
                 .currency("PLN")
-                .createdAt(LocalDateTime.now())
-                .paidAt(LocalDateTime.now())
+                .createdAt(now)
+                .paidAt(now)
                 .build();
 
         payment.setOrder(order);
@@ -322,7 +324,7 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
     }
 
     private String createStripeSignature(String payload) throws Exception {
-        long timestamp = Instant.now().getEpochSecond();
+        long timestamp = clock.instant().getEpochSecond();
 
         Mac signatureCalculator = Mac.getInstance("HmacSHA256");
 

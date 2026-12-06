@@ -1,9 +1,11 @@
 package pl.barbershopproject.barbershop.auth;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,7 +25,9 @@ import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static com.github.dockerjava.zerodep.shaded.org.apache.commons.codec.digest.DigestUtils.sha256Hex;
@@ -40,10 +44,10 @@ class AuthServiceTest {
     private static final String ACCESS_TOKEN = "access-token";
     private static final String ENCODED_PASSWORD = "encoded-password";
     private static final String ENCODED_NEW_PASSWORD = "encoded-new-password";
-    private static final Instant VALID_PASSWORD_RESET_TOKEN_EXPIRY =
-            Instant.parse("2030-01-16T12:05:00Z");
     private static final Instant EXPIRED_PASSWORD_RESET_TOKEN_EXPIRY =
             Instant.parse("2020-01-16T12:00:00Z");
+
+    private final Clock clock = Clock.fixed(Instant.parse("2026-01-16T12:00:00Z"), ZoneOffset.UTC);
 
     @Mock
     private UserRepository userRepository;
@@ -66,8 +70,13 @@ class AuthServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
-    @InjectMocks
     private AuthService authService;
+
+    @BeforeEach
+    void setUp() {
+        authService = new AuthService(userRepository, passwordEncoder, jwtService, authenticationManager,
+                passwordResetTokenRepository, captchaService, eventPublisher, clock);
+    }
 
     @Test
     void register_ReturnsAuthResultAndPublishesEvent_WhenEmailIsFree() {
@@ -241,7 +250,7 @@ class AuthServiceTest {
         assertNotNull(savedToken.getToken());
         assertTrue(savedToken.getToken().matches("[0-9a-f]{64}"));
 
-        assertNotNull(savedToken.getExpiryDate());
+        assertEquals(clock.instant().plusSeconds(30 * 60L), savedToken.getExpiryDate());
 
         ArgumentCaptor<PasswordResetRequestedEvent> eventCaptor =
                 ArgumentCaptor.forClass(PasswordResetRequestedEvent.class);
@@ -281,8 +290,9 @@ class AuthServiceTest {
         verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
-    @Test
-    void resetPassword_UpdatesPasswordAndDeletesToken_WhenTokenIsValid() {
+    @ParameterizedTest
+    @ValueSource(longs = {0, 60})
+    void resetPassword_UpdatesPasswordAndDeletesToken_WhenTokenIsValid(long secondsUntilExpiry) {
         // given
         String rawToken = "valid-reset-token";
         String hashedToken = sha256Hex(rawToken);
@@ -293,7 +303,7 @@ class AuthServiceTest {
         PasswordResetToken passwordResetToken = createPasswordResetToken(
                 user,
                 hashedToken,
-                VALID_PASSWORD_RESET_TOKEN_EXPIRY
+                clock.instant().plusSeconds(secondsUntilExpiry)
         );
 
         ResetPasswordRequest request = createResetPasswordRequest(

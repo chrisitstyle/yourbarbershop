@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 /**
  * Verifies administrator-only refund lookup using persisted refund records
@@ -269,14 +270,15 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
     private PaymentRefund createRegisteredRefund(RefundStatus status) {
         Offer offer = getRequiredOffer();
 
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         Order order = Order.builder()
                 .user(userRepository
                         .findByEmail("johndoe@example.com")
                         .orElseThrow())
                 .offer(offer)
                 .bookedOffer(BookedOffer.from(offer))
-                .orderDate(LocalDateTime.now())
-                .visitDate(LocalDateTime.now().plusDays(30))
+                .orderDate(now)
+                .visitDate(now.plusDays(30))
                 .orderStatus(OrderStatus.ANULOWANE)
                 .build();
 
@@ -293,6 +295,7 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
     private PaymentRefund createGuestRefund() {
         Offer offer = getRequiredOffer();
 
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         GuestOrder guestOrder = GuestOrder.builder()
                 .firstname("Refund")
                 .lastname("Guest")
@@ -300,8 +303,8 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
                 .email("refund-lookup@example.test")
                 .offer(offer)
                 .bookedOffer(BookedOffer.from(offer))
-                .orderDate(LocalDateTime.now())
-                .visitDate(LocalDateTime.now().plusDays(30))
+                .orderDate(now)
+                .visitDate(now.plusDays(30))
                 .orderStatus(OrderStatus.ANULOWANE)
                 .build();
 
@@ -316,6 +319,7 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     private Payment createPayment(RefundStatus refundStatus) {
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         return Payment.builder()
                 .paymentMethod(PaymentMethod.KARTA_ONLINE)
                 .paymentStatus(
@@ -325,8 +329,8 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
                 .stripePaymentIntentId("pi_admin_refund_lookup")
                 .amount(new BigDecimal("80.00"))
                 .currency("PLN")
-                .createdAt(LocalDateTime.now())
-                .paidAt(LocalDateTime.now())
+                .createdAt(now)
+                .paidAt(now)
                 .build();
     }
 

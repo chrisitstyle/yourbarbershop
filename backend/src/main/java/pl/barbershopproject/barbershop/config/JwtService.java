@@ -4,12 +4,14 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 
 import javax.crypto.SecretKey;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
@@ -18,7 +20,10 @@ import java.util.Map;
 import java.util.function.Function;
 
 @Service
+@RequiredArgsConstructor
 public class JwtService {
+
+    private final Clock clock;
 
     @Value("${JWT_SECRET_KEY}")
     private String secretKey;
@@ -39,7 +44,7 @@ public class JwtService {
     }
 
     public String generateAccessToken(Map<String, Object> extraClaims, UserDetails userDetails) {
-        final Instant now = Instant.now();
+        final Instant now = clock.instant();
         final Instant expiry = now.plus(accessExpirationMinutes, ChronoUnit.MINUTES);
 
         return Jwts.builder()
@@ -67,7 +72,7 @@ public class JwtService {
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
-        final Instant now = Instant.now();
+        final Instant now = clock.instant();
         final Instant expiry = now.plus(expirationHours, ChronoUnit.HOURS);
 
         return Jwts.builder()
@@ -81,6 +86,7 @@ public class JwtService {
 
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
+                .clock(() -> Date.from(clock.instant()))
                 .verifyWith(getSignKey())
                 .build()
                 .parseSignedClaims(token)
@@ -101,7 +107,7 @@ public class JwtService {
     }
 
     public boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(Date.from(Instant.now()));
+        return extractExpiration(token).before(Date.from(clock.instant()));
     }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {

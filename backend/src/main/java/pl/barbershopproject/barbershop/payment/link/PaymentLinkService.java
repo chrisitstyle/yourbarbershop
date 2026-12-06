@@ -12,6 +12,8 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
+
 /**
  * Resolves signed customer payment links to an active Stripe Checkout URL.
  *
@@ -73,8 +75,8 @@ public class PaymentLinkService {
             );
         }
 
-        if (!payment.visitDate().isAfter(
-                LocalDateTime.now(clock))) {
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
+        if (!payment.visitDate().isAfter(now)) {
             throw new PaymentLinkUnavailableException(
                     "Nie można opłacić wizyty, której termin już minął");
         }

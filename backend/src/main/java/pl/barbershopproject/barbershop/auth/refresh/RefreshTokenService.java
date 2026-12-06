@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -26,13 +27,14 @@ public class RefreshTokenService {
     private static final int REFRESH_TOKEN_BYTES = 64;
 
     private final RefreshTokenRepository refreshTokenRepository;
+    private final Clock clock;
 
     @Value("${application.security.refresh-token-days:14}")
     private long refreshTokenDays;
 
     @Transactional
     public String createRefreshToken(User user, HttpServletRequest request) {
-        return createRefreshTokenInternal(user, request);
+        return createRefreshTokenInternal(user, request, clock.instant());
     }
 
     @Transactional
@@ -42,13 +44,14 @@ public class RefreshTokenService {
         RefreshToken oldToken = refreshTokenRepository.findForUpdateByTokenHash(oldTokenHash)
                 .orElseThrow(() -> unauthorized("Invalid refresh token"));
 
-        if (oldToken.isRevoked() || oldToken.isExpired()) {
+        Instant now = clock.instant();
+        if (oldToken.isRevoked() || oldToken.isExpired(now)) {
             throw unauthorized("Refresh token expired or revoked");
         }
 
-        oldToken.setRevokedAt(Instant.now());
+        oldToken.setRevokedAt(now);
 
-        String newRawToken = createRefreshTokenInternal(oldToken.getUser(), request);
+        String newRawToken = createRefreshTokenInternal(oldToken.getUser(), request, now);
         oldToken.setReplacedByTokenHash(hashToken(newRawToken));
 
         refreshTokenRepository.save(oldToken);
@@ -62,20 +65,21 @@ public class RefreshTokenService {
 
         refreshTokenRepository.findForUpdateByTokenHash(tokenHash).ifPresent(token -> {
             if (!token.isRevoked()) {
-                token.setRevokedAt(Instant.now());
+                token.setRevokedAt(clock.instant());
                 refreshTokenRepository.save(token);
             }
         });
     }
 
-    private String createRefreshTokenInternal(User user, HttpServletRequest request) {
+    private String createRefreshTokenInternal(User user, HttpServletRequest request, Instant now) {
         String rawToken = generateSecureToken();
         String tokenHash = hashToken(rawToken);
 
         RefreshToken refreshToken = RefreshToken.builder()
                 .tokenHash(tokenHash)
                 .user(user)
-                .expiresAt(Instant.now().plus(Duration.ofDays(refreshTokenDays)))
+                .createdAt(now)
+                .expiresAt(now.plus(Duration.ofDays(refreshTokenDays)))
                 .userAgent(request.getHeader("User-Agent"))
                 .ipAddress(resolveClientIp(request))
                 .build();
