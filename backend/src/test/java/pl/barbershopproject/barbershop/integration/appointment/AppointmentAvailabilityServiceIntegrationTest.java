@@ -6,7 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
 import pl.barbershopproject.barbershop.appointment.AppointmentSlot;
 import pl.barbershopproject.barbershop.appointment.AppointmentSlotRepository;
-import pl.barbershopproject.barbershop.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 

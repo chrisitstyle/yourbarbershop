@@ -8,7 +8,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
-import pl.barbershopproject.barbershop.exception.IdempotencyConflictException;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
 import pl.barbershopproject.barbershop.payment.*;
 
 import java.math.BigDecimal;

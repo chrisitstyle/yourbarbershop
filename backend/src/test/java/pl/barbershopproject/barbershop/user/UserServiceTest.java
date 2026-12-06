@@ -10,14 +10,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
-import pl.barbershopproject.barbershop.exception.EmailAlreadyExistsException;
-import pl.barbershopproject.barbershop.exception.SelfDeletionException;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
 import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
 import pl.barbershopproject.barbershop.user.dto.UserDTO;
 import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
+import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
+import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
 
 import java.util.List;

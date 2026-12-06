@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.idempotency.exception;
 
 /**
  * Indicates that an Idempotency-Key cannot be accepted because it was

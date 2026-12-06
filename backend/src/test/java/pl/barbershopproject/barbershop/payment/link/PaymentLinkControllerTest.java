@@ -13,8 +13,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import pl.barbershopproject.barbershop.config.JwtAuthFilter;
 import pl.barbershopproject.barbershop.config.JwtService;
-import pl.barbershopproject.barbershop.exception.InvalidPaymentLinkTokenException;
-import pl.barbershopproject.barbershop.exception.PaymentLinkUnavailableException;
+import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
+import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 
 import static org.mockito.Mockito.verify;

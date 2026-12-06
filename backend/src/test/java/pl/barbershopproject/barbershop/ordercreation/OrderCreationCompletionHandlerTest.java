@@ -2,9 +2,9 @@ package pl.barbershopproject.barbershop.ordercreation;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import pl.barbershopproject.barbershop.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyResolution;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.payment.PaymentCheckout;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;

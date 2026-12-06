@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.user.exception;
 
 public class EmailAlreadyExistsException extends RuntimeException {
 

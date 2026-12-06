@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.orderupdate;
+package pl.barbershopproject.barbershop.order.update;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -6,8 +6,10 @@ import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferChangeHandler;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
+import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
+import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
+import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.payment.Payment;
-import pl.barbershopproject.barbershop.utils.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;

@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.order.exception;
 
 /**
  * Thrown when an order status transition is not allowed because

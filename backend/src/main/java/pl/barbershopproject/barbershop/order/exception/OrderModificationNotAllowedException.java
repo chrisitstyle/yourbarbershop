@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.order.exception;
 
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 

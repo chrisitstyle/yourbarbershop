@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.appointment.exception;
 
 import java.time.LocalDateTime;
 

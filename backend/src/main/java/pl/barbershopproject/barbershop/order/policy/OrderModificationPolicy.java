@@ -1,13 +1,14 @@
-package pl.barbershopproject.barbershop.utils;
+package pl.barbershopproject.barbershop.order.policy;
 
 import org.springframework.stereotype.Component;
-import pl.barbershopproject.barbershop.exception.OrderDeletionNotAllowedException;
-import pl.barbershopproject.barbershop.exception.OrderModificationNotAllowedException;
-import pl.barbershopproject.barbershop.exception.OrderOfferChangeNotAllowedException;
-import pl.barbershopproject.barbershop.exception.OrderStatusChangeNotAllowedException;
+import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
+import pl.barbershopproject.barbershop.order.exception.OrderModificationNotAllowedException;
+import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
+import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.util.Objects;
 

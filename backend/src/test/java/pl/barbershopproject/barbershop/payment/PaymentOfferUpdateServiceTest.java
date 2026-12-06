@@ -2,10 +2,10 @@ package pl.barbershopproject.barbershop.payment;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import pl.barbershopproject.barbershop.exception.OrderOfferChangeNotAllowedException;
 import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
+import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.payment.update.PaymentOfferUpdateService;
-import pl.barbershopproject.barbershop.utils.OrderModificationPolicy;
 
 import java.math.BigDecimal;
 

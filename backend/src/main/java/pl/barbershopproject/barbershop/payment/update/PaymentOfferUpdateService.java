@@ -3,9 +3,9 @@ package pl.barbershopproject.barbershop.payment.update;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentOfferUpdater;
-import pl.barbershopproject.barbershop.utils.OrderModificationPolicy;
 
 import java.util.Objects;
 
