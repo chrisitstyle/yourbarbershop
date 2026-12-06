@@ -13,6 +13,7 @@ import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.*;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.Month;
 import java.time.ZoneOffset;
@@ -35,6 +36,8 @@ class PaymentCreationServiceTest {
     private static final LocalDateTime PAYMENT_CREATED_AT = LocalDateTime
             .of(2026, Month.AUGUST, 2, 20, 0);
 
+    private final Clock clock = Clock.fixed(Instant.parse("2026-08-02T18:00:00Z"), ZoneOffset.UTC);
+
     @Mock
     private PaymentRepository paymentRepository;
 
@@ -42,8 +45,6 @@ class PaymentCreationServiceTest {
 
     @BeforeEach
     void setUp() {
-        Clock clock = Clock.fixed(PAYMENT_CREATED_AT.toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
-
         paymentCreationService = new PaymentCreationService(paymentRepository, clock, " pln ");
     }
 
@@ -187,16 +188,12 @@ class PaymentCreationServiceTest {
 
     @Test
     void shouldRejectNullCurrency() {
-        Clock clock = Clock.fixed(PAYMENT_CREATED_AT.toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
-
         assertThatThrownBy(() -> new PaymentCreationService(paymentRepository, clock, null))
                 .isInstanceOf(NullPointerException.class).hasMessage("Waluta nie może być null");
     }
 
     @Test
     void shouldRejectBlankCurrency() {
-        Clock clock = Clock.fixed(PAYMENT_CREATED_AT.toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
-
         assertThatThrownBy(() -> new PaymentCreationService(paymentRepository, clock, "   "))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Waluta nie może być pusta");
     }

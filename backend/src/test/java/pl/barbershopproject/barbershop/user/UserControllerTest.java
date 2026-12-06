@@ -1,12 +1,12 @@
 package pl.barbershopproject.barbershop.user;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -18,12 +18,10 @@ import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.exception.SelfDeletionException;
 import pl.barbershopproject.barbershop.user.dto.*;
+import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
 import tools.jackson.databind.ObjectMapper;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneId;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -36,11 +34,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 OAuth2ClientWebSecurityAutoConfiguration.class
         })
 @AutoConfigureMockMvc(addFilters = false)
+@Import(TestClockConfig.class)
 class UserControllerTest {
 
     private static final String USER_EMAIL = "johndoe@example.com";
-    private static final ZoneId TEST_ZONE = ZoneId.of("Europe/Warsaw");
-    private static final Instant TEST_INSTANT = Instant.parse("2026-01-16T12:00:00Z");
 
     @Autowired
     private MockMvc mockMvc;
@@ -57,17 +54,8 @@ class UserControllerTest {
     @MockitoBean
     private StringRedisTemplate stringRedisTemplate;
 
-    @MockitoBean
-    private Clock clock;
-
     @Autowired
     private ObjectMapper objectMapper;
-
-    @BeforeEach
-    void setUp() {
-        lenient().when(clock.getZone()).thenReturn(TEST_ZONE);
-        lenient().when(clock.instant()).thenReturn(TEST_INSTANT);
-    }
 
     @Test
     void addUser_ReturnsCreated() throws Exception {

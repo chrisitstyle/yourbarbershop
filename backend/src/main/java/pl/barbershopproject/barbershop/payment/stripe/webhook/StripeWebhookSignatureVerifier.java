@@ -7,6 +7,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 
@@ -14,11 +15,12 @@ import java.util.Arrays;
 public class StripeWebhookSignatureVerifier {
 
     private static final long DEFAULT_TOLERANCE_SECONDS = 300;
-
     private final String webhookSecret;
+    private final Clock clock;
 
-    public StripeWebhookSignatureVerifier(@Value("${stripe.webhook-secret:}") String webhookSecret) {
+    public StripeWebhookSignatureVerifier(@Value("${stripe.webhook-secret:}") String webhookSecret, Clock clock) {
         this.webhookSecret = webhookSecret;
+        this.clock = clock;
     }
 
     public void verify(String payload, String stripeSignatureHeader) {
@@ -34,7 +36,7 @@ public class StripeWebhookSignatureVerifier {
         String signature = extractPart(stripeSignatureHeader, "v1");
 
         long eventTimestamp = Long.parseLong(timestamp);
-        long age = Math.abs(Instant.now().getEpochSecond() - eventTimestamp);
+        long age = Math.abs(Instant.now(clock).getEpochSecond() - eventTimestamp);
 
         if (age > DEFAULT_TOLERANCE_SECONDS) {
             throw new IllegalArgumentException("Webhook Stripe jest zbyt stary");

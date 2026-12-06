@@ -42,6 +42,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 class OrderCancellationIntegrationTest extends BaseIntegrationTest {
 
@@ -287,14 +288,15 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
     ) {
         Offer selectedOffer = getAvailableOffer();
 
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         Order order = Order.builder()
                 .user(userRepository
                         .findByEmail("johndoe@example.com")
                         .orElseThrow())
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
-                .orderDate(LocalDateTime.now())
-                .visitDate(LocalDateTime.now().plusDays(30))
+                .orderDate(now)
+                .visitDate(now.plusDays(30))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -312,6 +314,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
     ) {
         Offer selectedOffer = getAvailableOffer();
 
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         GuestOrder guestOrder = GuestOrder.builder()
                 .firstname("Refund")
                 .lastname("Integration")
@@ -319,8 +322,8 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
                 .email("refund-guest@example.test")
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
-                .orderDate(LocalDateTime.now())
-                .visitDate(LocalDateTime.now().plusDays(30))
+                .orderDate(now)
+                .visitDate(now.plusDays(30))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -336,6 +339,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
             PaymentMethod paymentMethod,
             PaymentStatus paymentStatus
     ) {
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         return Payment.builder()
                 .paymentMethod(paymentMethod)
                 .paymentStatus(paymentStatus)
@@ -344,10 +348,10 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
                                 : null)
                 .amount(new BigDecimal("80.00"))
                 .currency("PLN")
-                .createdAt(LocalDateTime.now())
+                .createdAt(now)
                 .paidAt(
                         paymentStatus == PaymentStatus.OPLACONA
-                                ? LocalDateTime.now()
+                                ? now
                                 : null)
                 .build();
     }

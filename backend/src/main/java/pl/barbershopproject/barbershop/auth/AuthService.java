@@ -26,7 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Objects;
@@ -46,6 +46,7 @@ public class AuthService {
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final CaptchaService captchaService;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     public AuthResult register(RegisterRequest request) {
         captchaService.verify(request.captchaToken());
@@ -111,7 +112,7 @@ public class AuthService {
             passwordResetToken.setToken(hashedToken);
             passwordResetToken.setUser(user);
             passwordResetToken.setExpiryDate(
-                    Instant.now().plusSeconds(PASSWORD_RESET_EXPIRATION_MINUTES * 60L)
+                    clock.instant().plusSeconds(PASSWORD_RESET_EXPIRATION_MINUTES * 60L)
             );
 
             passwordResetTokenRepository.save(passwordResetToken);
@@ -140,7 +141,7 @@ public class AuthService {
         PasswordResetToken passwordResetToken = passwordResetTokenRepository.findByToken(hashedToken)
                 .orElseThrow(() -> new InvalidPasswordTokenException("Invalid token"));
 
-        if (passwordResetToken.getExpiryDate().isBefore(Instant.now())) {
+        if (passwordResetToken.getExpiryDate().isBefore(clock.instant())) {
             passwordResetTokenRepository.delete(passwordResetToken);
             throw new InvalidPasswordTokenException("Token expired");
         }

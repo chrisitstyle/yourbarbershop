@@ -9,6 +9,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Date;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,11 +24,12 @@ class JwtServiceTest {
     private static final String SECRET_KEY =
             "AS23432423423432asdasfgfgXZXZzzzAAA12112D334XXXAAA1";
 
+    private final Clock clock = Clock.fixed(Instant.parse("2026-01-16T12:00:00Z"), ZoneOffset.UTC);
     private JwtService jwtService;
 
     @BeforeEach
     void setUp() {
-        jwtService = new JwtService();
+        jwtService = new JwtService(clock);
 
         ReflectionTestUtils.setField(jwtService, "secretKey", SECRET_KEY);
         ReflectionTestUtils.setField(jwtService, "accessExpirationMinutes", 15L);
@@ -191,13 +196,14 @@ class JwtServiceTest {
         String token = jwtService.generateAccessToken(principal);
 
         // when
-        Object expiration = jwtService.extractClaim(
+        Date expiration = jwtService.extractClaim(
                 token,
                 Claims::getExpiration
         );
 
         // then
-        assertNotNull(expiration);
+        assertEquals(clock.instant().plusSeconds(15 * 60L), expiration.toInstant());
+        assertEquals(clock.instant(), jwtService.extractClaim(token, Claims::getIssuedAt).toInstant());
     }
 
 }

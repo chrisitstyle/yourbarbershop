@@ -9,7 +9,6 @@ import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -29,7 +28,7 @@ import java.util.Objects;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 class IdempotencyRequest {
 
-    private static final String CLOCK_NULL_MESSAGE = "Clock nie może być null";
+    private static final String TIME_NULL_MESSAGE = "Czas nie może być null";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -96,11 +95,11 @@ class IdempotencyRequest {
             String idempotencyKey,
             String requestHash,
             Long ownerUserId,
-            Clock clock
+            LocalDateTime now
     ) {
         Objects.requireNonNull(operation, "Operacja idempotentna nie może być null");
 
-        Objects.requireNonNull(clock, CLOCK_NULL_MESSAGE);
+        Objects.requireNonNull(now, TIME_NULL_MESSAGE);
 
         String requiredKey = requireText(
                 idempotencyKey,
@@ -115,8 +114,6 @@ class IdempotencyRequest {
         if (requiredHash.length() != 64) {
             throw new IllegalArgumentException("Hash żądania musi mieć 64 znaki");
         }
-
-        LocalDateTime now = LocalDateTime.now(clock);
 
         IdempotencyRequest request = new IdempotencyRequest();
         request.operation = operation;
@@ -137,9 +134,9 @@ class IdempotencyRequest {
     void markResourceCreated(
             Long resourceId,
             PaymentCheckoutRequest checkoutRequest,
-            Clock clock
+            LocalDateTime now
     ) {
-        Objects.requireNonNull(clock, CLOCK_NULL_MESSAGE);
+        Objects.requireNonNull(now, TIME_NULL_MESSAGE);
 
         if (status != IdempotencyStatus.PROCESSING) {
             throw new IllegalStateException(
@@ -159,7 +156,7 @@ class IdempotencyRequest {
         this.currency = checkoutRequest.currency();
         this.productName = checkoutRequest.productName();
         this.status = IdempotencyStatus.RESOURCE_CREATED;
-        this.updatedAt = LocalDateTime.now(clock);
+        this.updatedAt = now;
     }
 
     /**
@@ -168,8 +165,8 @@ class IdempotencyRequest {
      * <p>The checkout URL remains null for payment methods that do not
      * require Stripe Checkout.</p>
      */
-    void markCompleted(String checkoutUrl, Clock clock) {
-        Objects.requireNonNull(clock, CLOCK_NULL_MESSAGE);
+    void markCompleted(String checkoutUrl, LocalDateTime now) {
+        Objects.requireNonNull(now, TIME_NULL_MESSAGE);
 
         if (status == IdempotencyStatus.COMPLETED) {
             if (Objects.equals(this.checkoutUrl, checkoutUrl)) {
@@ -182,8 +179,6 @@ class IdempotencyRequest {
         if (status != IdempotencyStatus.RESOURCE_CREATED) {
             throw new IllegalStateException("Nie można zakończyć żądania przed utworzeniem zasobu");
         }
-
-        LocalDateTime now = LocalDateTime.now(clock);
 
         this.checkoutUrl = checkoutUrl;
         this.status = IdempotencyStatus.COMPLETED;

@@ -8,6 +8,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 
+import java.time.Clock;
+import java.time.ZoneOffset;
+
 /**
  * listens to domain audit events and persists them asynchronously after transaction commit
  */
@@ -17,6 +20,7 @@ import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 public class AuditLogListener {
 
     private final AuditLogRepository auditLogRepository;
+    private final Clock clock;
 
     /**
      * handles published audit events asynchronously after database transaction commits
@@ -28,6 +32,7 @@ public class AuditLogListener {
     public void handleAuditEvent(AuditEvent event) {
         try {
             AuditLog auditLog = AuditLog.builder()
+                    .timestamp(clock.instant().atOffset(ZoneOffset.UTC))
                     .actorEmail(event.actorEmail() != null ? event.actorEmail() : "SYSTEM")
                     .action(event.action())
                     .entityType(event.entityType())

@@ -14,6 +14,7 @@ import pl.barbershopproject.barbershop.payment.*;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
@@ -209,7 +210,7 @@ class IdempotencyRequestServiceTest {
         request.markResourceCreated(
                 ORDER_ID,
                 checkoutRequest,
-                CLOCK);
+                LocalDateTime.now(CLOCK));
 
         givenPaymentWithStripeCheckoutIdempotencyKey();
 
@@ -246,13 +247,13 @@ class IdempotencyRequestServiceTest {
         request.markResourceCreated(
                 ORDER_ID,
                 checkoutRequest,
-                CLOCK);
+                LocalDateTime.now(CLOCK));
 
         givenPaymentWithStripeCheckoutIdempotencyKey();
 
         request.markCompleted(
                 CHECKOUT_URL,
-                CLOCK);
+                LocalDateTime.now(CLOCK));
 
         when(idempotencyRequestRepository
                 .findByOperationAndIdempotencyKey(
@@ -319,7 +320,7 @@ class IdempotencyRequestServiceTest {
         request.markResourceCreated(
                 ORDER_ID,
                 createCheckoutRequest(),
-                CLOCK
+                LocalDateTime.now(CLOCK)
         );
 
         when(idempotencyRequestRepository.findById(REQUEST_ID))
@@ -382,7 +383,7 @@ class IdempotencyRequestServiceTest {
                 IDEMPOTENCY_KEY,
                 requestHash,
                 ownerUserId,
-                CLOCK
+                LocalDateTime.now(CLOCK)
         );
 
         ReflectionTestUtils.setField(

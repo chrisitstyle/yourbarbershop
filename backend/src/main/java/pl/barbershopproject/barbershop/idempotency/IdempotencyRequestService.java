@@ -11,8 +11,11 @@ import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 /**
  * Persists and resolves Idempotency-Key records used during order creation.
@@ -73,7 +76,7 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
         request.markResourceCreated(
                 resourceId,
                 checkoutRequest,
-                clock);
+                LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
 
         idempotencyRequestRepository.save(request);
     }
@@ -87,7 +90,7 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
     ) {
         IdempotencyRequest request = getRequiredRequest(requestId);
 
-        request.markCompleted(checkoutUrl, clock);
+        request.markCompleted(checkoutUrl, LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
 
         idempotencyRequestRepository.save(request);
     }
@@ -124,7 +127,7 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
                 idempotencyKey,
                 requestHash,
                 ownerUserId,
-                clock
+                LocalDateTime.now(clock.withZone(BUSINESS_ZONE))
         );
 
         try {

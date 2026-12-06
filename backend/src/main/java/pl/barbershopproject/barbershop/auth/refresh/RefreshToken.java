@@ -45,18 +45,11 @@ public class RefreshToken {
     @Column(name = "ip_address", length = 64)
     private String ipAddress;
 
-    @PrePersist
-    void prePersist() {
-        if (createdAt == null) {
-            createdAt = Instant.now();
-        }
-    }
-
     public boolean isRevoked() {
         return revokedAt != null;
     }
 
-    public boolean isExpired() {
-        return expiresAt.isBefore(Instant.now());
+    public boolean isExpired(Instant now) {
+        return expiresAt.isBefore(now);
     }
 }

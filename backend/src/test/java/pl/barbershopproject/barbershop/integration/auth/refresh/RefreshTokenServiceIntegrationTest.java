@@ -57,7 +57,8 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
                 .orElseThrow();
 
         assertTrue(oldToken.isRevoked());
-        assertNotNull(oldToken.getRevokedAt());
+        assertEquals(clock.instant(), oldToken.getRevokedAt());
+        assertEquals(oldToken.getRevokedAt(), newToken.getCreatedAt());
 
         assertEquals(newToken.getTokenHash(),
                 oldToken.getReplacedByTokenHash());
@@ -76,6 +77,24 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
                         httpRequest));
 
         assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+    }
+
+    @Test
+    void rotationAcceptsTokenAtExpiryAndRejectsItAfterwards() {
+        String originalToken = createToken();
+        RefreshToken token = refreshTokenRepository.findByTokenHash(sha256(originalToken)).orElseThrow();
+        token.setExpiresAt(clock.instant().minusSeconds(1));
+        refreshTokenRepository.saveAndFlush(token);
+
+        MockHttpServletRequest request = request();
+        ResponseStatusException expired = assertThrows(ResponseStatusException.class,
+                () -> refreshTokenService.rotateRefreshToken(originalToken, request));
+        assertEquals(HttpStatus.UNAUTHORIZED, expired.getStatusCode());
+
+        token.setExpiresAt(clock.instant());
+        refreshTokenRepository.saveAndFlush(token);
+        RefreshTokenRotation rotation = refreshTokenService.rotateRefreshToken(originalToken, request);
+        assertNotEquals(originalToken, rotation.newRefreshToken());
     }
 
     @Test

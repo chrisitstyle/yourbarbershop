@@ -14,6 +14,8 @@ import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,7 +45,7 @@ class StripeWebhookServiceTest {
                 paymentRepository,
                 appointmentAvailabilityService,
                 eventPublisher,
-                Clock.systemUTC()
+                Clock.fixed(Instant.parse("2026-01-16T12:00:00Z"), ZoneOffset.UTC)
         );
     }
 

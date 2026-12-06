@@ -13,7 +13,7 @@ import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.refund.event.RefundSucceededEvent;
 import pl.barbershopproject.barbershop.user.User;
 
-import java.time.Instant;
+import java.time.Clock;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -33,6 +33,7 @@ public class StripeRefundStatusSynchronizer {
 
     private final PaymentRefundRepository paymentRefundRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     /**
      * Synchronizes a refund with the latest response received from Stripe.
@@ -80,7 +81,7 @@ public class StripeRefundStatusSynchronizer {
         paymentRefund.setFailureReason(stripeRefund.failureReason());
 
         if (isTerminalStatus(receivedStatus)) {
-            paymentRefund.setCompletedAt(Instant.now());
+            paymentRefund.setCompletedAt(clock.instant());
         } else {
             paymentRefund.setCompletedAt(null);
         }

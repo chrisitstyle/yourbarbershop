@@ -19,6 +19,8 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
+
 @Service
 @RequiredArgsConstructor
 public class StripeWebhookService {
@@ -62,7 +64,7 @@ public class StripeWebhookService {
 
             payment.setPaymentStatus(PaymentStatus.OPLACONA);
             payment.setStripePaymentIntentId(paymentIntentId);
-            payment.setPaidAt(LocalDateTime.now(clock));
+            payment.setPaidAt(LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
 
             paymentRepository.save(payment);
 
@@ -97,7 +99,7 @@ public class StripeWebhookService {
 
             payment.setPaymentStatus(PaymentStatus.OPLACONA);
             payment.setStripePaymentIntentId(paymentIntentId);
-            payment.setPaidAt(LocalDateTime.now(clock));
+            payment.setPaidAt(LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
 
             paymentRepository.save(payment);
 

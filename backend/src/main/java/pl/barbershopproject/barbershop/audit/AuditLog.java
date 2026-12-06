@@ -11,7 +11,6 @@ import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 
 /**
  * entity representing an audit log entry in MySQL
@@ -52,11 +51,4 @@ public class AuditLog {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(updatable = false)
     private String details;
-
-    @PrePersist
-    protected void onCreate() {
-        if (timestamp == null) {
-            timestamp = OffsetDateTime.now(ZoneOffset.UTC);
-        }
-    }
 }

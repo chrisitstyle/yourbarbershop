@@ -29,6 +29,7 @@ import java.util.List;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
 
@@ -211,12 +212,13 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
                 .findFirst()
                 .orElseThrow();
 
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         Order order = Order.builder()
                 .user(userRepository.findByEmail("johndoe@example.com").orElseThrow())
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
-                .orderDate(LocalDateTime.now())
-                .visitDate(LocalDateTime.now().plusDays(30))
+                .orderDate(now)
+                .visitDate(now.plusDays(30))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -226,8 +228,8 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
                 .stripePaymentIntentId(PAYMENT_INTENT_ID)
                 .amount(PAYMENT_AMOUNT)
                 .currency("PLN")
-                .createdAt(LocalDateTime.now())
-                .paidAt(LocalDateTime.now())
+                .createdAt(now)
+                .paidAt(now)
                 .build();
 
         payment.setOrder(order);

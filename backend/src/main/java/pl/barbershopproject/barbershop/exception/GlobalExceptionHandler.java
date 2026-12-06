@@ -16,6 +16,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
+
 /**
  * Global exception handler providing consistent JSON error responses ({@link ErrorDTO}) across the API.
  * <p>
@@ -139,7 +141,7 @@ public class GlobalExceptionHandler {
         ErrorDTO errorDTO = new ErrorDTO(
                 message,
                 status.name(),
-                LocalDateTime.now(clock)
+                LocalDateTime.now(clock.withZone(BUSINESS_ZONE))
         );
         return new ResponseEntity<>(errorDTO, status);
     }

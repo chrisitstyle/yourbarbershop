@@ -164,7 +164,7 @@ public final class OrderTestEntities {
     public static OrderCreationDTO createOrderCreationDTO() {
         return new OrderCreationDTO(
                 1L,
-                LocalDateTime.now().plusDays(7),
+                LocalDateTime.of(2026, Month.OCTOBER, 17, 17, 0),
                 PaymentMethod.GOTOWKA
         );
     }

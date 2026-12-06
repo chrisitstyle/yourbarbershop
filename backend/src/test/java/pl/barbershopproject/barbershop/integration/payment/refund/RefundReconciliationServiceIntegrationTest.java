@@ -23,13 +23,13 @@ import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Map;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
 
@@ -37,7 +37,6 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
     private static final String STRIPE_REFUND_ID = "re_reconciliation_test";
     private static final String REFUNDS_PATH = "/v1/refunds";
     private static final String SUCCEEDED_STATUS = "succeeded";
-    private static final Clock CLOCK = Clock.systemUTC();
 
     private static final WireMockServer stripeServer = new WireMockServer(options().dynamicPort());
 
@@ -49,11 +48,16 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
     static void configureStripeProperties(DynamicPropertyRegistry registry) {
         registry.add("stripe.api-base-url", stripeServer::baseUrl);
         registry.add("stripe.secret-key", () -> "sk_test_reconciliation");
-        registry.add("application.refunds.reconciliation.enabled", () -> "false");
+        registry.add("application.refunds.reconciliation.enabled", () -> "true");
+        registry.add("application.refunds.reconciliation.minimum-age-seconds", () -> "120");
+        registry.add("application.refunds.reconciliation.delay-ms", () -> "86400000");
     }
 
     @Autowired
     private RefundReconciliationService refundReconciliationService;
+
+    @Autowired
+    private RefundReconciliationScheduler scheduler;
 
     @Autowired
     private RefundTransactionService refundTransactionService;
@@ -87,6 +91,26 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void schedulerRecoversRefundOnlyAfterMinimumAge() {
+        RefundTestCase refund = createReservedRefund();
+        PaymentRefund stored = paymentRefundRepository.findById(refund.refundId()).orElseThrow();
+        stored.setRequestedAt(clock.instant().minusSeconds(120));
+        stored = paymentRefundRepository.saveAndFlush(stored);
+        stubRefundList(refund.refundId(), SUCCEEDED_STATUS);
+
+        scheduler.reconcileOutstandingRefunds();
+        stripeServer.verify(0, getRequestedFor(urlPathEqualTo(REFUNDS_PATH)));
+
+        stored.setRequestedAt(clock.instant().minusSeconds(121));
+        paymentRefundRepository.saveAndFlush(stored);
+        scheduler.reconcileOutstandingRefunds();
+
+        assertEquals(RefundStatus.SUCCEEDED,
+                paymentRefundRepository.findById(refund.refundId()).orElseThrow().getRefundStatus());
+        verifyNoRefundCreation();
+    }
+
+    @Test
     void shouldRecoverSuccessfulRefundWhenStripeRefundIdIsMissing() {
         RefundTestCase refundTestCase = createReservedRefund();
 
@@ -102,7 +126,8 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
                 .findById(refundTestCase.refundId())
                 .orElseThrow();
 
-        assertNotNull(storedRefund.getCompletedAt());
+        assertEquals(clock.instant(), storedRefund.getRequestedAt());
+        assertEquals(clock.instant(), storedRefund.getCompletedAt());
 
         Payment updatedPayment = paymentRepository
                 .findById(refundTestCase.paymentId())
@@ -271,7 +296,7 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
                 .findFirst()
                 .orElseThrow();
 
-        LocalDateTime now = LocalDateTime.now(CLOCK);
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
 
         Order order = Order.builder()
                 .user(userRepository
