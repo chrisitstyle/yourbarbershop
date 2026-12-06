@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.idempotency;
+package pl.barbershopproject.barbershop.idempotency.exception;
 
 /**
  * Signals a concurrent attempt to register the same Idempotency-Key.

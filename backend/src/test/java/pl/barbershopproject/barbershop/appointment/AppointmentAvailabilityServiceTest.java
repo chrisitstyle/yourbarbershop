@@ -7,7 +7,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
-import pl.barbershopproject.barbershop.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;

@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.order.exception;
 
 /**
  * Thrown when an offer assigned to an existing order cannot be changed

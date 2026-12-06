@@ -4,7 +4,7 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import pl.barbershopproject.barbershop.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;

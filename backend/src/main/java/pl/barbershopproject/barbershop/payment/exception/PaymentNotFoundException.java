@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.payment.exception;
 
 public class PaymentNotFoundException extends RuntimeException {
 

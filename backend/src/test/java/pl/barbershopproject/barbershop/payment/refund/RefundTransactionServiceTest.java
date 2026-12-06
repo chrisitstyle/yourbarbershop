@@ -10,13 +10,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import pl.barbershopproject.barbershop.exception.PaymentNotFoundException;
-import pl.barbershopproject.barbershop.exception.RefundNotAllowedException;
-import pl.barbershopproject.barbershop.exception.RefundNotFoundException;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotAllowedException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 
 import java.math.BigDecimal;
 import java.time.Clock;

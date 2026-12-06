@@ -2,8 +2,8 @@ package pl.barbershopproject.barbershop.ordercreation;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import pl.barbershopproject.barbershop.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.payment.PaymentCheckout;
 
 /**

@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.auth.exception;
 
 public class InvalidCaptchaException extends RuntimeException {
     public InvalidCaptchaException(String message) {

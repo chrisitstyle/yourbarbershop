@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.payment.link.exception;
 
 public class PaymentLinkUnavailableException extends RuntimeException {
     public PaymentLinkUnavailableException(String message) {

@@ -3,7 +3,7 @@ package pl.barbershopproject.barbershop.payment.link;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import pl.barbershopproject.barbershop.exception.InvalidPaymentLinkTokenException;
+import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;

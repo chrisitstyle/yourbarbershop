@@ -1,4 +1,4 @@
-package pl.barbershopproject.barbershop.exception;
+package pl.barbershopproject.barbershop.payment.refund.exception;
 
 public class RefundAlreadyExistsException extends RuntimeException {
 

@@ -4,7 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import pl.barbershopproject.barbershop.exception.InvalidPaymentLinkTokenException;
+import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 
 import java.time.Clock;
 import java.time.Instant;

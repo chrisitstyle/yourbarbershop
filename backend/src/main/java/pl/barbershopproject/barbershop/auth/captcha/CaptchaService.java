@@ -5,7 +5,7 @@ import lombok.Setter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
-import pl.barbershopproject.barbershop.exception.InvalidCaptchaException;
+import pl.barbershopproject.barbershop.auth.exception.InvalidCaptchaException;
 
 @Service
 @Getter

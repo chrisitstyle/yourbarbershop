@@ -9,8 +9,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
-import pl.barbershopproject.barbershop.exception.RefundAlreadyExistsException;
-import pl.barbershopproject.barbershop.exception.RefundNotAllowedException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -22,6 +20,8 @@ import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.refund.*;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotAllowedException;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 

@@ -15,15 +15,15 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
 import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
+import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.config.JwtService;
-import pl.barbershopproject.barbershop.exception.EmailAlreadyExistsException;
-import pl.barbershopproject.barbershop.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
+import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 
 import java.time.Clock;
 import java.time.Instant;

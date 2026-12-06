@@ -15,7 +15,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaClientConfig;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaResponse;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
-import pl.barbershopproject.barbershop.exception.InvalidCaptchaException;
+import pl.barbershopproject.barbershop.auth.exception.InvalidCaptchaException;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
