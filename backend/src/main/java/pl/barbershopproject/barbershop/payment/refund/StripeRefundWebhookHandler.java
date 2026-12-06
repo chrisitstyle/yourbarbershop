@@ -1,8 +1,8 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
-import tools.jackson.core.JacksonException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -28,7 +28,7 @@ public class StripeRefundWebhookHandler {
 
     public boolean handleVerifiedRefundEvent(String verifiedPayload) {
         JsonNode stripeEvent = parseStripeEvent(verifiedPayload);
-        String eventType = stripeEvent.path("type").asText();
+        String eventType = stripeEvent.path("type").asString("");
 
         if (!REFUND_EVENT_TYPES.contains(eventType)) {
             return false;
@@ -38,14 +38,14 @@ public class StripeRefundWebhookHandler {
                 .path("data")
                 .path("object")
                 .path("id")
-                .asText();
+                .asString("");
 
         if (!stripeRefundId.startsWith("re_")) {
-            throw new IllegalArgumentException(
-                    "Stripe webhook contains an invalid refund ID");
+            throw new IllegalArgumentException("Stripe webhook contains an invalid refund ID");
         }
 
-        StripeRefundClient.StripeRefundResponse stripeRefund = stripeRefundClient.retrieveRefund(stripeRefundId);
+        StripeRefundClient.StripeRefundResponse stripeRefund =
+                stripeRefundClient.retrieveRefund(stripeRefundId);
 
         Long paymentRefundId = findPaymentRefundId(stripeRefund);
 
@@ -96,8 +96,7 @@ public class StripeRefundWebhookHandler {
         try {
             return objectMapper.readTree(verifiedPayload);
         } catch (JacksonException exception) {
-            throw new IllegalArgumentException(
-                    "Invalid Stripe webhook payload",
+            throw new IllegalArgumentException("Invalid Stripe webhook payload",
                     exception);
         }
     }
