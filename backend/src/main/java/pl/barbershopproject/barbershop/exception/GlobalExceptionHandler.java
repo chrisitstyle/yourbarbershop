@@ -31,11 +31,16 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<String> handleBadCredentials() {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Nieprawidłowy email lub hasło");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body("Nieprawidłowy email lub hasło");
     }
 
-    @ExceptionHandler(NoSuchElementException.class)
-    public ResponseEntity<ErrorDTO> handleNotFound(NoSuchElementException ex) {
+    @ExceptionHandler({
+            NoSuchElementException.class,
+            PaymentNotFoundException.class,
+            RefundNotFoundException.class
+    })
+    public ResponseEntity<ErrorDTO> handleNotFound(RuntimeException ex) {
         return createErrorResponse(ex.getMessage(), HttpStatus.NOT_FOUND);
     }
 
@@ -94,9 +99,7 @@ public class GlobalExceptionHandler {
             OrderDeletionNotAllowedException.class,
             MissingPaymentException.class
     })
-    public ResponseEntity<ErrorDTO> handleOrderConflict(
-            RuntimeException ex
-    ) {
+    public ResponseEntity<ErrorDTO> handleOrderConflict(RuntimeException ex) {
         return createErrorResponse(
                 ex.getMessage(),
                 HttpStatus.CONFLICT
@@ -128,6 +131,17 @@ public class GlobalExceptionHandler {
         return createErrorResponse(
                 ex.getMessage(),
                 HttpStatus.CONFLICT);
+    }
+
+    @ExceptionHandler({
+            RefundAlreadyExistsException.class,
+            RefundNotAllowedException.class
+    })
+    public ResponseEntity<ErrorDTO> handleRefundConflict(RuntimeException ex) {
+        return createErrorResponse(
+                ex.getMessage(),
+                HttpStatus.CONFLICT
+        );
     }
 
     /**

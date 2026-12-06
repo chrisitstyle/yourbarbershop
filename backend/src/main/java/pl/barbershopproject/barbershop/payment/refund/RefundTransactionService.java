@@ -1,10 +1,12 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.exception.PaymentNotFoundException;
+import pl.barbershopproject.barbershop.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.exception.RefundNotAllowedException;
+import pl.barbershopproject.barbershop.exception.RefundNotFoundException;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
@@ -31,14 +33,12 @@ public class RefundTransactionService {
     public RefundReservation reserveFullRefund(Long paymentId) {
         Payment payment = paymentRepository
                 .findForUpdateByIdPayment(paymentId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found"));
+                .orElseThrow(PaymentNotFoundException::new);
 
         long amountInMinorUnits = validateRefundEligibility(payment);
 
         if (paymentRefundRepository.existsByPayment_IdPayment(paymentId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "A refund request already exists for this payment");
+            throw new RefundAlreadyExistsException();
         }
 
         PaymentRefund refund = PaymentRefund.builder()
@@ -79,8 +79,7 @@ public class RefundTransactionService {
     public RefundLookupTarget loadRefundForReconciliation(Long refundId) {
         PaymentRefund paymentRefund = paymentRefundRepository
                 .findById(refundId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Refund not found"));
+                .orElseThrow(RefundNotFoundException::new);
 
         return new RefundLookupTarget(
                 paymentRefund.getIdPaymentRefund(),
@@ -128,43 +127,39 @@ public class RefundTransactionService {
     private long validateRefundEligibility(Payment payment) {
         if (payment.getPaymentMethod() != PaymentMethod.KARTA_ONLINE
                 || payment.getPaymentStatus() != PaymentStatus.OPLACONA) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Only completed online payments can be refunded");
+
+            throw new RefundNotAllowedException("Only completed online payments can be refunded");
         }
 
         if (payment.getStripePaymentIntentId() == null
                 || payment.getStripePaymentIntentId().isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Stripe PaymentIntent is missing");
+
+            throw new RefundNotAllowedException("Stripe PaymentIntent is missing");
         }
 
         // this implementation supports PLN (two decimal places)
         if (!"PLN".equalsIgnoreCase(payment.getCurrency())
                 || payment.getAmount() == null
                 || payment.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Invalid payment amount or currency");
+
+            throw new RefundNotAllowedException("Invalid payment amount or currency");
         }
 
         try {
             return payment.getAmount()
                     .movePointRight(2)
                     .longValueExact();
-        } catch (ArithmeticException _) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Payment amount cannot be represented in grosze");
+        } catch (ArithmeticException exception) {
+            throw new RefundNotAllowedException(
+                    "Payment amount cannot be represented in grosze",
+                    exception);
         }
     }
 
     private PaymentRefund getRefundForUpdate(Long refundId) {
         return paymentRefundRepository
                 .findForUpdateByIdPaymentRefund(refundId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Refund not found"));
+                .orElseThrow(RefundNotFoundException::new);
     }
 
     public record RefundReservation(
