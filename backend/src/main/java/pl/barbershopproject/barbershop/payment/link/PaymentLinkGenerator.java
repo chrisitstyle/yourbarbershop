@@ -1,12 +1,12 @@
 package pl.barbershopproject.barbershop.payment.link;
 
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
 /**
@@ -17,47 +17,13 @@ import java.util.Objects;
  * the configured amount of time.</p>
  */
 @Service
+@RequiredArgsConstructor
+@EnableConfigurationProperties(PaymentLinkProperties.class)
 public class PaymentLinkGenerator {
 
     private final PaymentLinkTokenService paymentLinkTokenService;
     private final Clock clock;
-    private final String paymentLinkUrl;
-    private final long validityHours;
-
-    public PaymentLinkGenerator(
-            PaymentLinkTokenService paymentLinkTokenService,
-            Clock clock,
-            @Value("${payment.link-url}") String paymentLinkUrl,
-            @Value("${payment.link-validity-hours:24}") long validityHours
-    ) {
-        this.paymentLinkTokenService = Objects.requireNonNull(
-                paymentLinkTokenService,
-                "PaymentLinkTokenService nie może być null");
-
-        this.clock = Objects.requireNonNull(
-                clock,
-                "Clock nie może być null"
-        );
-
-        String requiredPaymentLinkUrl = Objects.requireNonNull(
-                paymentLinkUrl,
-                "Payment link URL nie może być null");
-
-        if (requiredPaymentLinkUrl.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Payment link URL nie może być pusty"
-            );
-        }
-
-        if (validityHours <= 0) {
-            throw new IllegalArgumentException(
-                    "Czas ważności linku płatniczego musi być większy od zera"
-            );
-        }
-
-        this.paymentLinkUrl = requiredPaymentLinkUrl;
-        this.validityHours = validityHours;
-    }
+    private final PaymentLinkProperties paymentLinkProperties;
 
     /**
      * Creates a complete frontend payment link for the given payment.
@@ -72,7 +38,7 @@ public class PaymentLinkGenerator {
         );
 
         Instant expiresAt = Instant.now(clock)
-                .plus(validityHours, ChronoUnit.HOURS);
+                .plus(paymentLinkProperties.linkValidity());
 
         String token = paymentLinkTokenService.createToken(
                 paymentId,
@@ -80,7 +46,7 @@ public class PaymentLinkGenerator {
         );
 
         return UriComponentsBuilder
-                .fromUriString(paymentLinkUrl)
+                .fromUriString(paymentLinkProperties.linkUrl())
                 .pathSegment(token)
                 .build()
                 .toUriString();

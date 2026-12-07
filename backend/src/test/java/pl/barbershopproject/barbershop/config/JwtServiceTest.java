@@ -5,11 +5,11 @@ import io.jsonwebtoken.ExpiredJwtException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
@@ -29,10 +29,7 @@ class JwtServiceTest {
 
     @BeforeEach
     void setUp() {
-        jwtService = new JwtService(clock);
-
-        ReflectionTestUtils.setField(jwtService, "secretKey", SECRET_KEY);
-        ReflectionTestUtils.setField(jwtService, "accessExpirationMinutes", 15L);
+        jwtService = new JwtService(clock, new JwtProperties(SECRET_KEY, Duration.ofHours(8), Duration.ofMinutes(15)));
     }
 
     @DisplayName("generateAccessToken should contain user email as subject")
@@ -170,20 +167,17 @@ class JwtServiceTest {
     @Test
     void isTokenValid_ShouldThrowExpiredJwtException_WhenTokenIsExpired() {
         // given
-        ReflectionTestUtils.setField(
-                jwtService,
-                "accessExpirationMinutes",
-                -1L
-        );
-
         UserPrincipal principal = createUserPrincipal();
 
         String token = jwtService.generateAccessToken(principal);
 
+        JwtService verifier = new JwtService(Clock.offset(clock, Duration.ofMinutes(16)),
+                new JwtProperties(SECRET_KEY, Duration.ofHours(8), Duration.ofMinutes(15)));
+
         // when + then
         assertThrows(
                 ExpiredJwtException.class,
-                () -> jwtService.isTokenValid(token, principal)
+                () -> verifier.isTokenValid(token, principal)
         );
     }
 

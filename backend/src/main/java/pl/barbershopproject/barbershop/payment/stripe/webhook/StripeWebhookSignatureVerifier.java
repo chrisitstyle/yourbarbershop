@@ -1,7 +1,7 @@
 package pl.barbershopproject.barbershop.payment.stripe.webhook;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -18,8 +18,8 @@ public class StripeWebhookSignatureVerifier {
     private final String webhookSecret;
     private final Clock clock;
 
-    public StripeWebhookSignatureVerifier(@Value("${stripe.webhook-secret:}") String webhookSecret, Clock clock) {
-        this.webhookSecret = webhookSecret;
+    public StripeWebhookSignatureVerifier(StripeProperties stripeProperties, Clock clock) {
+        this.webhookSecret = stripeProperties.webhookSecret();
         this.clock = clock;
     }
 

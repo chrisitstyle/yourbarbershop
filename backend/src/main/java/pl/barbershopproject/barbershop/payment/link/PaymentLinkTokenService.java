@@ -1,7 +1,6 @@
 package pl.barbershopproject.barbershop.payment.link;
 
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 
@@ -36,22 +35,13 @@ public class PaymentLinkTokenService {
 
     public PaymentLinkTokenService(
             Clock clock,
-            @Value("${payment.link-secret}") String secret
+            PaymentLinkProperties paymentLinkProperties
     ) {
         this.clock = Objects.requireNonNull(
                 clock,
                 "Clock nie może być null");
 
-        String requiredSecret = Objects.requireNonNull(
-                secret,
-                "Payment link secret nie może być null");
-
-        if (requiredSecret.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Payment link secret nie może być pusty");
-        }
-
-        this.secret = requiredSecret.getBytes(StandardCharsets.UTF_8);
+        this.secret = paymentLinkProperties.linkSecret().getBytes(StandardCharsets.UTF_8);
     }
 
     /**

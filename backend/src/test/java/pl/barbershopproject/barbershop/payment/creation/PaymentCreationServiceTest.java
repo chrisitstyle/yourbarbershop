@@ -12,6 +12,9 @@ import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.*;
 
+import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
+
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -45,7 +48,7 @@ class PaymentCreationServiceTest {
 
     @BeforeEach
     void setUp() {
-        paymentCreationService = new PaymentCreationService(paymentRepository, clock, " pln ");
+        paymentCreationService = new PaymentCreationService(paymentRepository, clock, stripeProperties(" pln "));
     }
 
     @Test
@@ -188,14 +191,19 @@ class PaymentCreationServiceTest {
 
     @Test
     void shouldRejectNullCurrency() {
-        assertThatThrownBy(() -> new PaymentCreationService(paymentRepository, clock, null))
+        assertThatThrownBy(() -> stripeProperties(null))
                 .isInstanceOf(NullPointerException.class).hasMessage("Waluta nie może być null");
     }
 
     @Test
     void shouldRejectBlankCurrency() {
-        assertThatThrownBy(() -> new PaymentCreationService(paymentRepository, clock, "   "))
+        assertThatThrownBy(() -> stripeProperties("   "))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Waluta nie może być pusta");
+    }
+
+    private StripeProperties stripeProperties(String currency) {
+        return new StripeProperties(URI.create("http://localhost"), "", "", currency,
+                "http://localhost/success", "http://localhost/cancel");
     }
 
     private void givenRepositoryReturnsPaymentWithId() {

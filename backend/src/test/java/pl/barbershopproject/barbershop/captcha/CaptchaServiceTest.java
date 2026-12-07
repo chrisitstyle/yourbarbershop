@@ -24,7 +24,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-@RestClientTest(CaptchaService.class)
+@RestClientTest(value = CaptchaService.class, properties = "google.recaptcha.secret=test-secret")
 @Import(CaptchaClientConfig.class)
 class CaptchaServiceTest {
 
@@ -42,8 +42,6 @@ class CaptchaServiceTest {
 
     @BeforeEach
     void setUp() {
-        captchaService.setRecaptchaSecret(SECRET);
-        captchaService.setRecaptchaVerifyUrl(VERIFY_URL);
         // reset mocked server before each test
         mockServer.reset();
     }

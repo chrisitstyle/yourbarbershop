@@ -7,6 +7,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
@@ -34,8 +35,7 @@ class PaymentLinkGeneratorTest {
         paymentLinkGenerator = new PaymentLinkGenerator(
                 paymentLinkTokenService,
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                "http://localhost:3000/payment",
-                24);
+                new PaymentLinkProperties("test-only", "http://localhost:3000/payment", Duration.ofDays(1)));
     }
 
     @Test

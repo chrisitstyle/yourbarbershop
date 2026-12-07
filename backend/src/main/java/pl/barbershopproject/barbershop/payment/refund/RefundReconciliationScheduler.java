@@ -3,14 +3,11 @@ package pl.barbershopproject.barbershop.payment.refund;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
@@ -39,15 +36,11 @@ public class RefundReconciliationScheduler {
     private final RefundReconciliationService refundReconciliationService;
     private final Clock clock;
 
-    @Value("${application.refunds.reconciliation.minimum-age-seconds:120}")
-    private long minimumRefundAgeSeconds;
+    private final RefundReconciliationProperties reconciliationProperties;
 
-    @Scheduled(
-            fixedDelayString = "${application.refunds.reconciliation.delay-ms:300000}",
-            initialDelayString = "${application.refunds.reconciliation.delay-ms:300000}")
     public void reconcileOutstandingRefunds() {
         Instant requestedBefore = clock.instant()
-                .minus(Duration.ofSeconds(minimumRefundAgeSeconds));
+                .minus(reconciliationProperties.minimumRefundAge());
 
         Long lastProcessedRefundId = 0L;
 

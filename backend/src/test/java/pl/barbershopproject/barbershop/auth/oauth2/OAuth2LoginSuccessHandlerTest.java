@@ -8,7 +8,6 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
-import org.springframework.test.util.ReflectionTestUtils;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshCookieService;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenService;
 import pl.barbershopproject.barbershop.user.Role;
@@ -39,10 +38,9 @@ class OAuth2LoginSuccessHandlerTest {
                 new OAuth2LoginSuccessHandler(
                         refreshTokenService,
                         refreshCookieService,
-                        List.of(googleStrategy)
+                        List.of(googleStrategy),
+                        FRONTEND_URL
                 );
-
-        ReflectionTestUtils.setField(successHandler, "frontendUrl", FRONTEND_URL);
 
         OAuth2User oAuth2User = createOAuth2User();
         OAuth2AuthenticationToken authentication = createAuthentication("google", oAuth2User);
@@ -91,10 +89,9 @@ class OAuth2LoginSuccessHandlerTest {
                 new OAuth2LoginSuccessHandler(
                         refreshTokenService,
                         refreshCookieService,
-                        List.of(googleStrategy)
+                        List.of(googleStrategy),
+                        FRONTEND_URL
                 );
-
-        ReflectionTestUtils.setField(successHandler, "frontendUrl", FRONTEND_URL);
 
         OAuth2User oAuth2User = createOAuth2User();
         OAuth2AuthenticationToken authentication = createAuthentication("facebook", oAuth2User);
@@ -134,10 +131,9 @@ class OAuth2LoginSuccessHandlerTest {
                 new OAuth2LoginSuccessHandler(
                         refreshTokenService,
                         refreshCookieService,
-                        List.of(googleStrategy, githubStrategy)
+                        List.of(googleStrategy, githubStrategy),
+                        FRONTEND_URL
                 );
-
-        ReflectionTestUtils.setField(successHandler, "frontendUrl", FRONTEND_URL);
 
         OAuth2User oAuth2User = createOAuth2User();
         OAuth2AuthenticationToken authentication = createAuthentication("github", oAuth2User);
