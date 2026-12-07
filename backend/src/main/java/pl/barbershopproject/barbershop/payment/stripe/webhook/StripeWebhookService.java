@@ -9,6 +9,7 @@ import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.order.event.OrderCreatedEvent;
 import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -60,6 +61,7 @@ public class StripeWebhookService {
                 return;
             }
 
+            validateSettlementCurrency(payment, session);
             String paymentIntentId = session.path("payment_intent").asString(null);
 
             payment.setPaymentStatus(PaymentStatus.OPLACONA);
@@ -95,6 +97,7 @@ public class StripeWebhookService {
                 return;
             }
 
+            validateSettlementCurrency(payment, paymentIntent);
             String paymentIntentId = paymentIntent.path("id").asString(null);
 
             payment.setPaymentStatus(PaymentStatus.OPLACONA);
@@ -105,6 +108,14 @@ public class StripeWebhookService {
 
             publishConfirmation(payment);
         });
+    }
+
+    private void validateSettlementCurrency(Payment payment, JsonNode stripeObject) {
+        JsonNode currency = stripeObject.path("currency");
+        if (!PaymentAmountConverter.isSupportedCurrency(payment.getCurrency())
+                || (!currency.isMissingNode() && !PaymentAmountConverter.isSupportedCurrency(currency.asString(null)))) {
+            throw new IllegalArgumentException("Only PLN payments can be settled");
+        }
     }
 
     private void handlePaymentIntentFailed(JsonNode paymentIntent) {

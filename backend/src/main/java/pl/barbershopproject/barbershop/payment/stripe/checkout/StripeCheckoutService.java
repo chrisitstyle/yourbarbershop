@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import tools.jackson.databind.JsonNode;
 
@@ -68,9 +69,11 @@ public class StripeCheckoutService {
                 "line_items[0][price_data][currency]",
                 request.currency().toLowerCase(Locale.ROOT));
 
+        BigDecimal checkoutAmount = request.amount()
+                .setScale(PaymentAmountConverter.PLN_FRACTION_DIGITS, RoundingMode.HALF_UP);
         body.add(
                 "line_items[0][price_data][unit_amount]",
-                toSmallestCurrencyUnit(request.amount()).toString());
+                Long.toString(PaymentAmountConverter.toMinorUnits(checkoutAmount, request.currency())));
 
         body.add(
                 "line_items[0][price_data][product_data][name]",
@@ -191,12 +194,5 @@ public class StripeCheckoutService {
                 checkoutUrl,
                 Instant.ofEpochSecond(expiresAt)
         );
-    }
-
-    private Long toSmallestCurrencyUnit(BigDecimal amount) {
-        return amount
-                .multiply(BigDecimal.valueOf(100))
-                .setScale(0, RoundingMode.HALF_UP)
-                .longValueExact();
     }
 }

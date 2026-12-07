@@ -49,6 +49,7 @@ public record PaymentCheckoutRequest(
         if (currency.isBlank()) {
             throw new IllegalArgumentException("Waluta nie może być pusta");
         }
+        PaymentAmountConverter.requireSupportedCurrency(currency);
 
         if (productName.isBlank()) {
             throw new IllegalArgumentException("Nazwa usługi nie może być pusta");
