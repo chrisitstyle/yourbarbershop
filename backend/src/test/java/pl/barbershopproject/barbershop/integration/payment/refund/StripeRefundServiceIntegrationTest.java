@@ -136,6 +136,27 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldLeaveReservedRefundUnsubmittedWhenStoredCurrencyIsUnsupported() {
+        Payment payment = createPaidOnlinePayment();
+        PaymentRefund refund = PaymentRefund.builder()
+                .payment(payment)
+                .refundStatus(RefundStatus.REQUESTED)
+                .idempotencyKey("unsupported-currency-refund")
+                .amount(payment.getAmount())
+                .currency("EUR")
+                .requestedAt(clock.instant())
+                .build();
+        long refundId = paymentRefundRepository.saveAndFlush(refund).getIdPaymentRefund();
+
+        RefundNotAllowedException exception = assertThrows(RefundNotAllowedException.class,
+                () -> stripeRefundService.submitReservedRefund(refundId));
+
+        assertEquals("Invalid payment amount or currency", exception.getMessage());
+        assertEquals(RefundStatus.REQUESTED, getRefund(payment.getIdPayment()).getRefundStatus());
+        stripeTestServer.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
     void shouldPersistPendingRefundWithoutMarkingPaymentAsRefunded() {
         Payment payment = createPaidOnlinePayment();
 
@@ -304,6 +325,6 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
                                 "Authorization",
                                 equalTo("Bearer sk_test_wiremock"))
                         .withRequestBody(containing("payment_intent=pi_refund_test"))
-                        .withRequestBody(containing("amount=8000")));
+                        .withFormParam("amount", equalTo("8000")));
     }
 }

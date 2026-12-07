@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
@@ -24,6 +25,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class RefundTransactionService {
+
+    private static final String INVALID_AMOUNT_OR_CURRENCY = "Invalid payment amount or currency";
 
     private final PaymentRepository paymentRepository;
     private final PaymentRefundRepository paymentRefundRepository;
@@ -100,13 +103,16 @@ public class RefundTransactionService {
             return Optional.empty();
         }
 
+        if (!PaymentAmountConverter.isSupportedCurrency(paymentRefund.getCurrency())) {
+            throw new RefundNotAllowedException(INVALID_AMOUNT_OR_CURRENCY);
+        }
+
         paymentRefund.setRefundStatus(RefundStatus.SUBMITTING);
 
         Payment payment = paymentRefund.getPayment();
 
-        long amountInMinorUnits = paymentRefund.getAmount()
-                .movePointRight(2)
-                .longValueExact();
+        long amountInMinorUnits = PaymentAmountConverter.toMinorUnits(
+                paymentRefund.getAmount(), paymentRefund.getCurrency());
 
         return Optional.of(new RefundReservation(
                 paymentRefund.getIdPaymentRefund(),
@@ -137,18 +143,15 @@ public class RefundTransactionService {
             throw new RefundNotAllowedException("Stripe PaymentIntent is missing");
         }
 
-        // this implementation supports PLN (two decimal places)
-        if (!"PLN".equalsIgnoreCase(payment.getCurrency())
+        if (!PaymentAmountConverter.isSupportedCurrency(payment.getCurrency())
                 || payment.getAmount() == null
                 || payment.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
 
-            throw new RefundNotAllowedException("Invalid payment amount or currency");
+            throw new RefundNotAllowedException(INVALID_AMOUNT_OR_CURRENCY);
         }
 
         try {
-            return payment.getAmount()
-                    .movePointRight(2)
-                    .longValueExact();
+            return PaymentAmountConverter.toMinorUnits(payment.getAmount(), payment.getCurrency());
         } catch (ArithmeticException exception) {
             throw new RefundNotAllowedException(
                     "Payment amount cannot be represented in grosze",

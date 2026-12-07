@@ -4,6 +4,8 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
@@ -51,11 +53,12 @@ class StripeCheckoutServiceTest {
         stripeMock.stop();
     }
 
-    @Test
-    void shouldCreateStripeCheckoutSession() {
+    @ParameterizedTest
+    @CsvSource({"80.00, 8000", "49.99, 4999", "10.001, 1000", "10.005, 1001"})
+    void shouldCreateStripeCheckoutSession(BigDecimal amount, String expectedUnitAmount) {
         stubSuccessfulCheckoutResponse();
 
-        PaymentCheckoutRequest request = createCheckoutRequest();
+        PaymentCheckoutRequest request = createCheckoutRequest(amount, "pLn");
 
         StripeCheckoutSessionResponse response =
                 stripeCheckoutService.createCheckoutSession(request);
@@ -63,7 +66,15 @@ class StripeCheckoutServiceTest {
         assertThat(response.sessionId()).isEqualTo(SESSION_ID);
         assertThat(response.checkoutUrl()).isEqualTo(CHECKOUT_URL);
 
-        verifyCheckoutRequest();
+        verifyCheckoutRequest(expectedUnitAmount);
+    }
+
+    @Test
+    void shouldRejectCheckoutInUnsupportedCurrencyBeforeContactingStripe() {
+        assertThatThrownBy(() -> createCheckoutRequest(BigDecimal.ONE, "EUR"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Only PLN is supported");
+        stripeMock.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test
@@ -130,13 +141,17 @@ class StripeCheckoutServiceTest {
     }
 
     private PaymentCheckoutRequest createCheckoutRequest() {
+        return createCheckoutRequest(new BigDecimal("80.00"), "PLN");
+    }
+
+    private PaymentCheckoutRequest createCheckoutRequest(BigDecimal amount, String currency) {
         return new PaymentCheckoutRequest(
                 15L,
                 PaymentMethod.KARTA_ONLINE,
                 PaymentStatus.OCZEKUJE_NA_PLATNOSC,
                 STRIPE_CHECKOUT_IDEMPOTENCY_KEY,
-                new BigDecimal("80.00"),
-                "PLN",
+                amount,
+                currency,
                 "Strzyżenie");
     }
 
@@ -164,7 +179,7 @@ class StripeCheckoutServiceTest {
         );
     }
 
-    private void verifyCheckoutRequest() {
+    private void verifyCheckoutRequest(String expectedUnitAmount) {
         stripeMock.verify(
                 postRequestedFor(urlEqualTo(CHECKOUT_ENDPOINT))
                         .withHeader("Authorization", equalTo("Bearer " + SECRET_KEY))
@@ -180,8 +195,7 @@ class StripeCheckoutServiceTest {
                                 "line_items%5B0%5D%5Bquantity%5D=1"))
                         .withRequestBody(containing(
                                 "line_items%5B0%5D%5Bprice_data%5D%5Bcurrency%5D=pln"))
-                        .withRequestBody(containing(
-                                "line_items%5B0%5D%5Bprice_data%5D%5Bunit_amount%5D=8000"))
+                        .withFormParam("line_items[0][price_data][unit_amount]", equalTo(expectedUnitAmount))
                         .withRequestBody(containing(
                                 "line_items%5B0%5D%5Bprice_data%5D%5Bproduct_data%5D%5Bname%5D=Strzy%C5%BCenie"))
                         .withRequestBody(containing(

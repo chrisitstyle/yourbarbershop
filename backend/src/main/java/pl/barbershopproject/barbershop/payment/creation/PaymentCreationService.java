@@ -1,6 +1,7 @@
 package pl.barbershopproject.barbershop.payment.creation;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
  * has been committed.</p>
  */
 @Service
+@Lazy(false)
 @Transactional(propagation = Propagation.MANDATORY) // requires an already active order transaction when creating and persisting a payment
 public class PaymentCreationService implements PaymentCreator {
 
@@ -153,6 +155,11 @@ public class PaymentCreationService implements PaymentCreator {
 
         if (normalizedCurrency.isEmpty()) {
             throw new IllegalArgumentException("Waluta nie może być pusta");
+        }
+
+        if (!PaymentAmountConverter.isSupportedCurrency(normalizedCurrency)) {
+            throw new IllegalArgumentException(
+                    "Invalid stripe.currency '" + normalizedCurrency + "'. Only PLN is supported.");
         }
 
         return normalizedCurrency.toUpperCase(Locale.ROOT);

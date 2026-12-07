@@ -4,6 +4,8 @@ package pl.barbershopproject.barbershop.payment.refund;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -23,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -159,6 +162,22 @@ class StripeRefundStatusSynchronizerTest {
         verify(eventPublisher, never()).publishEvent(any(RefundSucceededEvent.class));
     }
 
+    @ParameterizedTest
+    @CsvSource({"PLN, eur", "EUR, eur"})
+    void shouldRejectUnsupportedRefundCurrency(String storedCurrency, String stripeCurrency) {
+        PaymentRefund refund = createRegisteredRefund(RefundStatus.PENDING);
+        refund.setCurrency(storedCurrency);
+        mockRefundLookup(refund);
+        var stripeRefund = stripeRefundResponse("succeeded", stripeCurrency);
+
+        assertThatThrownBy(() -> synchronizer.synchronizeRefund(REFUND_ID, stripeRefund))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Stripe refund does not match the stored payment");
+        assertThat(refund.getRefundStatus()).isEqualTo(RefundStatus.PENDING);
+        assertThat(refund.getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
+        verify(eventPublisher, never()).publishEvent(any(RefundSucceededEvent.class));
+    }
+
     @Test
     void shouldNotPublishEventWhenCustomerEmailIsMissing() {
         PaymentRefund refund = createGuestRefund(RefundStatus.PENDING);
@@ -281,11 +300,15 @@ class StripeRefundStatusSynchronizerTest {
     private StripeRefundClient.StripeRefundResponse stripeRefundResponse(
             String status
     ) {
+        return stripeRefundResponse(status, "pln");
+    }
+
+    private StripeRefundClient.StripeRefundResponse stripeRefundResponse(String status, String currency) {
         return new StripeRefundClient.StripeRefundResponse(
                 "re_refund_notification_test",
                 status,
                 6500L,
-                "pln",
+                currency,
                 PAYMENT_INTENT_ID,
                 null,
                 Map.of("payment_refund_id", REFUND_ID.toString()));

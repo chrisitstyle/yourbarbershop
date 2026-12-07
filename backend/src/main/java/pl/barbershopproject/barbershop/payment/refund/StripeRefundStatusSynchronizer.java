@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.refund.event.RefundSucceededEvent;
 import pl.barbershopproject.barbershop.user.User;
@@ -217,19 +218,11 @@ public class StripeRefundStatusSynchronizer {
                 .getPayment()
                 .getStripePaymentIntentId();
 
-        long expectedAmountInMinorUnits = paymentRefund
-                .getAmount()
-                .movePointRight(2)
-                .longValueExact();
-
-        if (!Objects.equals(
-                expectedPaymentIntentId,
-                stripeRefund.paymentIntentId()
-        )
-                || expectedAmountInMinorUnits != stripeRefund.amount()
-                || !paymentRefund.getCurrency().equalsIgnoreCase(
-                stripeRefund.currency()
-        )) {
+        String currency = paymentRefund.getCurrency();
+        if (!PaymentAmountConverter.isSupportedCurrency(currency)
+                || PaymentAmountConverter.toMinorUnits(paymentRefund.getAmount(), currency) != stripeRefund.amount()
+                || !Objects.equals(expectedPaymentIntentId, stripeRefund.paymentIntentId())
+                || !currency.equalsIgnoreCase(stripeRefund.currency())) {
 
             throw new IllegalStateException("Stripe refund does not match the stored payment");
         }
