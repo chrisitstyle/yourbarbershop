@@ -1,6 +1,5 @@
 package pl.barbershopproject.barbershop.payment.creation;
 
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -27,7 +26,6 @@ import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
  */
 @Service
 @Lazy(false)
-@EnableConfigurationProperties(StripeProperties.class)
 @Transactional(propagation = Propagation.MANDATORY) // requires an already active order transaction when creating and persisting a payment
 public class PaymentCreationService implements PaymentCreator {
 

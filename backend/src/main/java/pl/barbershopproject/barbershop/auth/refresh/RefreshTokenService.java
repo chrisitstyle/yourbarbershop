@@ -2,7 +2,6 @@ package pl.barbershopproject.barbershop.auth.refresh;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,7 +18,6 @@ import java.util.Base64;
 import java.util.HexFormat;
 
 @Service
-@EnableConfigurationProperties(RefreshTokenProperties.class)
 @RequiredArgsConstructor
 public class RefreshTokenService {
 

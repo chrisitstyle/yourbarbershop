@@ -5,21 +5,24 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.web.client.RestClient;
+import pl.barbershopproject.barbershop.auth.captcha.CaptchaClientConfig;
 import pl.barbershopproject.barbershop.auth.captcha.RecaptchaProperties;
+import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenConfiguration;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenProperties;
+import pl.barbershopproject.barbershop.payment.link.PaymentLinkConfiguration;
 import pl.barbershopproject.barbershop.payment.link.PaymentLinkProperties;
 import pl.barbershopproject.barbershop.payment.refund.RefundReconciliationProperties;
 import pl.barbershopproject.barbershop.payment.refund.RefundReconciliationScheduler;
 import pl.barbershopproject.barbershop.payment.refund.RefundReconciliationSchedulingConfiguration;
+import pl.barbershopproject.barbershop.payment.stripe.StripeConfiguration;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 
@@ -36,12 +39,6 @@ class ConfigurationPropertiesBindingTest {
 
     private final String signingKey = Base64.getEncoder().encodeToString(new byte[32]);
     private final String credential = UUID.randomUUID().toString();
-
-    @TestConfiguration(proxyBeanMethods = false)
-    @EnableConfigurationProperties({RecaptchaProperties.class, RefreshTokenProperties.class,
-            PaymentLinkProperties.class, StripeProperties.class})
-    static class PaymentAndAuthenticationConfiguration {
-    }
 
     private ApplicationContextRunner withEnvironment(Map<String, Object> variables) {
         return new ApplicationContextRunner().withInitializer(context -> {
@@ -64,7 +61,10 @@ class ConfigurationPropertiesBindingTest {
                 "JWT_ACCESS_EXPIRATION_MINUTES", "7"))
                 .withPropertyValues("spring.config.location=file:./src/main/resources/")
                 .withInitializer(new ConfigDataApplicationContextInitializer())
-                .withUserConfiguration(PaymentAndAuthenticationConfiguration.class, TestClockConfig.class, JwtService.class);
+                .withBean(RestClient.Builder.class, RestClient::builder)
+                .withUserConfiguration(CaptchaClientConfig.class, RefreshTokenConfiguration.class,
+                        PaymentLinkConfiguration.class, StripeConfiguration.class,
+                        JwtConfiguration.class, TestClockConfig.class, JwtService.class);
     }
 
     @ParameterizedTest
@@ -107,15 +107,52 @@ class ConfigurationPropertiesBindingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"application.security.refresh-token-days=0", "payment.link-validity-hours=-1",
-            "JWT_ACCESS_EXPIRATION_MINUTES=0", "payment.link-secret=", "google.recaptcha.secret="})
+            "JWT_ACCESS_EXPIRATION_MINUTES=0", "payment.link-secret=", "google.recaptcha.secret=",
+            "stripe.secret-key=", "stripe.webhook-secret=", "application.security.refresh-cookie-same-site=invalid",
+            "application.security.refresh-cookie-same-site="})
     void shouldRejectInvalidConfigurationDuringBinding(String property) {
         withApplicationProperties().withPropertyValues(property).run(context ->
                 assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(BindValidationException.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"stripe.secret-key", "stripe.webhook-secret"})
+    void shouldRejectMissingStripeCredential(String missingProperty) {
+        String configuredProperty = "stripe.secret-key".equals(missingProperty)
+                ? "stripe.webhook-secret" : "stripe.secret-key";
+
+        withEnvironment(Map.of()).withUserConfiguration(StripeConfiguration.class)
+                .withPropertyValues(configuredProperty + "=" + credential)
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasRootCauseInstanceOf(BindValidationException.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Strict", "Lax", "lAx"})
+    void shouldAllowLocalHttpWithSupportedSameSitePolicy(String sameSite) {
+        withEnvironment(Map.of()).withUserConfiguration(RefreshTokenConfiguration.class)
+                .withPropertyValues("application.security.refresh-cookie-secure=false",
+                        "application.security.refresh-cookie-same-site=" + sameSite)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(RefreshTokenProperties.class).cookieSameSite()).isEqualTo(sameSite);
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"None", "none", "NONE"})
+    void shouldRejectInsecureSameSiteNoneCookie(String sameSite) {
+        withEnvironment(Map.of()).withUserConfiguration(RefreshTokenConfiguration.class)
+                .withPropertyValues("application.security.refresh-cookie-secure=false",
+                        "application.security.refresh-cookie-same-site=" + sameSite)
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                        .hasRootCauseMessage("SameSite=None requires a secure refresh cookie"));
+    }
+
     @Test
     void shouldRejectMissingJwtSigningKey() {
-        withEnvironment(Map.of()).withUserConfiguration(JwtService.class, TestClockConfig.class)
+        withEnvironment(Map.of()).withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class)
                 .run(context -> assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(BindValidationException.class));
     }
 
@@ -123,7 +160,7 @@ class ConfigurationPropertiesBindingTest {
     void shouldRejectWeakJwtSigningKeyWithoutDisclosingIt() {
         String weakSigningKey = Base64.getEncoder().encodeToString(new byte[8]);
         withEnvironment(Map.of("JWT_SECRET_KEY", weakSigningKey))
-                .withUserConfiguration(JwtService.class, TestClockConfig.class).run(context -> {
+                .withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class).run(context -> {
                     Throwable startupFailure = context.getStartupFailure();
                     assertThat(startupFailure)
                             .hasRootCauseMessage("JWT_SECRET_KEY must be a Base64-encoded key of at least 256 bits");
@@ -134,7 +171,7 @@ class ConfigurationPropertiesBindingTest {
     @Test
     void shouldUseLegacyTokenLifetimesByDefault() {
         withEnvironment(Map.of("JWT_SECRET_KEY", signingKey))
-                .withUserConfiguration(JwtService.class, TestClockConfig.class).run(context -> {
+                .withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class).run(context -> {
                     assertThat(context).hasNotFailed();
                     JwtProperties jwt = context.getBean(JwtProperties.class);
                     assertThat(jwt.tokenLifetime()).isEqualTo(Duration.ofHours(8));

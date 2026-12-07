@@ -202,7 +202,7 @@ class PaymentCreationServiceTest {
     }
 
     private StripeProperties stripeProperties(String currency) {
-        return new StripeProperties(URI.create("http://localhost"), "", "", currency,
+        return new StripeProperties(URI.create("http://localhost"), "sk_test_creation", "whsec_test_creation", currency,
                 "http://localhost/success", "http://localhost/cancel");
     }
 

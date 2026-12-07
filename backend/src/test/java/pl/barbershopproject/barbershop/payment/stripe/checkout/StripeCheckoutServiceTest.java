@@ -45,7 +45,7 @@ class StripeCheckoutServiceTest {
 
         stripeCheckoutService = new StripeCheckoutService(
                 RestClient.builder(),
-                new StripeProperties(URI.create(stripeMock.baseUrl()), SECRET_KEY, "", "PLN", SUCCESS_URL, CANCEL_URL));
+                new StripeProperties(URI.create(stripeMock.baseUrl()), SECRET_KEY, "whsec_test_checkout", "PLN", SUCCESS_URL, CANCEL_URL));
     }
 
     @AfterEach

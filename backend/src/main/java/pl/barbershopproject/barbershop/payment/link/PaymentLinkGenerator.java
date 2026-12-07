@@ -1,7 +1,6 @@
 package pl.barbershopproject.barbershop.payment.link;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -18,7 +17,6 @@ import java.util.Objects;
  */
 @Service
 @RequiredArgsConstructor
-@EnableConfigurationProperties(PaymentLinkProperties.class)
 public class PaymentLinkGenerator {
 
     private final PaymentLinkTokenService paymentLinkTokenService;

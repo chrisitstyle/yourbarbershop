@@ -6,8 +6,6 @@ import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.security.WeakKeyException;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.PropertySource;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -21,8 +19,6 @@ import java.util.Map;
 import java.util.function.Function;
 
 @Service
-@EnableConfigurationProperties(JwtProperties.class)
-@PropertySource("classpath:jwt.properties")
 public class JwtService {
 
     private final Clock clock;

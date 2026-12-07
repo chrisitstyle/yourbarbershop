@@ -15,8 +15,8 @@ import java.util.Objects;
 @ConfigurationProperties("stripe")
 public record StripeProperties(
         @DefaultValue("https://api.stripe.com") @NotNull URI apiBaseUrl,
-        @DefaultValue("") String secretKey,
-        @DefaultValue("") String webhookSecret,
+        @NotBlank String secretKey,
+        @NotBlank String webhookSecret,
         @DefaultValue("pln") String currency,
         @DefaultValue("http://localhost:3000?payment=success") @NotBlank String successUrl,
         @DefaultValue("http://localhost:3000?payment=cancel") @NotBlank String cancelUrl
