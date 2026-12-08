@@ -14,7 +14,7 @@
 /*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
 /*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
 
--- Dumping structure for table barbershop-with-roles.offer
+-- Dumping structure for table yourbarbershop.offer
 CREATE TABLE IF NOT EXISTS `offer` (
     `id_offer` bigint NOT NULL AUTO_INCREMENT,
     `kind` varchar(45) NOT NULL,
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS `offer` (
     PRIMARY KEY (`id_offer`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Dumping structure for table barbershop-with-roles.user
+-- Dumping structure for table yourbarbershop.user
 CREATE TABLE IF NOT EXISTS `user` (
     `id_user` bigint NOT NULL AUTO_INCREMENT,
     `firstname` varchar(200) NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS `user` (
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
--- Dumping structure for table barbershop-with-roles.guest_order
+-- Dumping structure for table yourbarbershop.guest_order
 CREATE TABLE IF NOT EXISTS `guest_order` (
   `id_guest_order` bigint NOT NULL AUTO_INCREMENT,
   `firstname` varchar(45) NOT NULL,
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS `guest_order` (
   CONSTRAINT `fk_guest_order_offer` FOREIGN KEY (`id_offer`) REFERENCES `offer` (`id_offer`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Dumping structure for table barbershop-with-roles.user_order
+-- Dumping structure for table yourbarbershop.user_order
 CREATE TABLE IF NOT EXISTS `user_order` (
    `id_order` bigint NOT NULL AUTO_INCREMENT,
    `id_user` bigint DEFAULT NULL,
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS `user_order` (
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
--- Dumping structure for table barbershop-with-roles.password_reset_token
+-- Dumping structure for table yourbarbershop.password_reset_token
 CREATE TABLE IF NOT EXISTS `password_reset_token` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `token` varchar(255) NOT NULL,
