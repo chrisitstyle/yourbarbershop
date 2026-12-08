@@ -8,14 +8,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.annotation.RateLimited;
+import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.auth.otp.EmailLoginCodeRequest;
 import pl.barbershopproject.barbershop.auth.otp.EmailLoginCodeService;
 import pl.barbershopproject.barbershop.auth.otp.EmailLoginCodeVerifyRequest;
@@ -103,7 +102,7 @@ public class AuthController {
             String refreshToken
     ) {
         if (refreshToken == null || refreshToken.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing refresh token");
+            throw new InvalidRefreshTokenException("Missing refresh token");
         }
 
         RefreshTokenRotation rotation = refreshTokenService.rotateRefreshToken(refreshToken, request);

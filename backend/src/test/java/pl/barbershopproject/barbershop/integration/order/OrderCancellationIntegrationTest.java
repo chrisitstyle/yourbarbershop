@@ -3,9 +3,7 @@ package pl.barbershopproject.barbershop.integration.order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderRepository;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
@@ -25,6 +23,7 @@ import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.payment.refund.RefundResult;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.payment.refund.StripeRefundService;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -187,16 +186,14 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
     void shouldPreserveCancellationWhenStripeSubmissionFails() {
         Order order = createRegisteredOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
 
-        when(stripeRefundService.submitReservedRefund(anyLong()))
-                .thenThrow(new ResponseStatusException(
-                        HttpStatus.BAD_GATEWAY,
-                        "Stripe is unavailable"));
+        RefundReconciliationRequiredException failure = new RefundReconciliationRequiredException(
+                new IllegalStateException("Stripe is unavailable"));
+        when(stripeRefundService.submitReservedRefund(anyLong())).thenThrow(failure);
 
         long orderId = order.getIdOrder();
 
-        assertThrows(ResponseStatusException.class,
-                () -> orderCancellationService.cancelRegisteredOrder(
-                        orderId));
+        assertSame(failure, assertThrows(RefundReconciliationRequiredException.class,
+                () -> orderCancellationService.cancelRegisteredOrder(orderId)));
 
         Order cancelledOrder = orderRepository
                 .findById(orderId)

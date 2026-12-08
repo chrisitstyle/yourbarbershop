@@ -2,10 +2,9 @@ package pl.barbershopproject.barbershop.auth.refresh;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.user.User;
 
 import java.nio.charset.StandardCharsets;
@@ -39,11 +38,11 @@ public class RefreshTokenService {
         String oldTokenHash = hashToken(rawRefreshToken);
 
         RefreshToken oldToken = refreshTokenRepository.findForUpdateByTokenHash(oldTokenHash)
-                .orElseThrow(() -> unauthorized("Invalid refresh token"));
+                .orElseThrow(() -> new InvalidRefreshTokenException("Invalid refresh token"));
 
         Instant now = clock.instant();
         if (oldToken.isRevoked() || oldToken.isExpired(now)) {
-            throw unauthorized("Refresh token expired or revoked");
+            throw new InvalidRefreshTokenException("Refresh token expired or revoked");
         }
 
         oldToken.setRevokedAt(now);
@@ -113,9 +112,5 @@ public class RefreshTokenService {
         }
 
         return request.getRemoteAddr();
-    }
-
-    private ResponseStatusException unauthorized(String message) {
-        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, message);
     }
 }

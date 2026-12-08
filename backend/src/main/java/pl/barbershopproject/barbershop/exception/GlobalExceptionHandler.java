@@ -12,6 +12,7 @@ import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTake
 import pl.barbershopproject.barbershop.auth.exception.InvalidCaptchaException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidEmailLoginCodeException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
+import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
@@ -22,8 +23,10 @@ import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundExceptio
 import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotAllowedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
 
@@ -74,6 +77,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidEmailLoginCodeException.class)
     public ResponseEntity<ErrorDTO> handleInvalidEmailLoginCode(InvalidEmailLoginCodeException ex) {
         return createErrorResponse(ex.getMessage(), HttpStatus.UNAUTHORIZED);
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    public ResponseEntity<ErrorDTO> handleInvalidRefreshToken(InvalidRefreshTokenException exception) {
+        return createErrorResponse(exception.getMessage(), HttpStatus.UNAUTHORIZED);
     }
 
     @ExceptionHandler({AccessDeniedException.class, SelfDeletionException.class})
@@ -154,6 +162,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({
             RefundAlreadyExistsException.class,
+            RefundAlreadySubmittedException.class,
             RefundNotAllowedException.class
     })
     public ResponseEntity<ErrorDTO> handleRefundConflict(RuntimeException ex) {
@@ -161,6 +170,11 @@ public class GlobalExceptionHandler {
                 ex.getMessage(),
                 HttpStatus.CONFLICT
         );
+    }
+
+    @ExceptionHandler(RefundReconciliationRequiredException.class)
+    public ResponseEntity<ErrorDTO> handleRefundReconciliationRequired(RefundReconciliationRequiredException exception) {
+        return createErrorResponse(exception.getMessage(), HttpStatus.BAD_GATEWAY);
     }
 
     /**

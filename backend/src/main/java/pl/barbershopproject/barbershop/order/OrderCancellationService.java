@@ -3,12 +3,12 @@ package pl.barbershopproject.barbershop.order;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderService;
 import pl.barbershopproject.barbershop.payment.refund.RefundResult;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.payment.refund.RefundTransactionService;
 import pl.barbershopproject.barbershop.payment.refund.StripeRefundService;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import static pl.barbershopproject.barbershop.order.AdminCancellationResult.ReservationType;
@@ -59,11 +59,7 @@ public class OrderCancellationService {
         try {
             return stripeRefundService.submitReservedRefund(refundId);
 
-        } catch (ResponseStatusException exception) {
-            if (exception.getStatusCode().value() != 502) {
-                throw exception;
-            }
-
+        } catch (RefundReconciliationRequiredException exception) {
             RefundTransactionService.RefundLookupTarget persistedRefund = refundTransactionService
                     .loadRefundForReconciliation(refundId);
 

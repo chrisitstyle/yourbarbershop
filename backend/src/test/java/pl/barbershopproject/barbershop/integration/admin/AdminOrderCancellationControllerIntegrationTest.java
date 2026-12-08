@@ -21,8 +21,10 @@ import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundExceptio
 import pl.barbershopproject.barbershop.payment.refund.RefundResult;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotAllowedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.util.NoSuchElementException;
@@ -190,6 +192,9 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                 Arguments.of(new PaymentNotFoundException(), HttpStatus.NOT_FOUND),
                 Arguments.of(new RefundNotFoundException(), HttpStatus.NOT_FOUND),
                 Arguments.of(new RefundAlreadyExistsException(), HttpStatus.CONFLICT),
+                Arguments.of(new RefundAlreadySubmittedException(), HttpStatus.CONFLICT),
+                Arguments.of(new RefundReconciliationRequiredException(new IllegalStateException("Stripe unavailable")),
+                        HttpStatus.BAD_GATEWAY),
                 Arguments.of(new RefundNotAllowedException("Stripe PaymentIntent is missing"), HttpStatus.CONFLICT));
     }
 
