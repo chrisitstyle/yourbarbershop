@@ -2,10 +2,10 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 
 /**
  * Coordinates full Stripe refunds without holding a database transaction
@@ -34,9 +34,7 @@ public class StripeRefundService {
     public RefundResult submitReservedRefund(Long refundId) {
         RefundTransactionService.RefundReservation refundReservation =
                 refundTransactionService.claimRefundForSubmission(refundId)
-                        .orElseThrow(() -> new ResponseStatusException(
-                                HttpStatus.CONFLICT,
-                                "Refund has already been submitted"));
+                        .orElseThrow(RefundAlreadySubmittedException::new);
 
         try {
             StripeRefundClient.StripePaymentIntentResponse paymentIntent = stripeRefundClient
@@ -57,10 +55,7 @@ public class StripeRefundService {
         } catch (RestClientException | IllegalStateException exception) {
             refundTransactionService.markReconciliationRequired(refundReservation.refundId());
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Refund outcome requires verification with Stripe",
-                    exception);
+            throw new RefundReconciliationRequiredException(exception);
         }
     }
 

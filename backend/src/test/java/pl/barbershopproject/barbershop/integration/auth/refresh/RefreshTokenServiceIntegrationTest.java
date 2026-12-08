@@ -3,11 +3,10 @@ package pl.barbershopproject.barbershop.integration.auth.refresh;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshToken;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenRepository;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenRotation;
@@ -70,13 +69,22 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
 
         MockHttpServletRequest httpRequest = request();
 
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
+        InvalidRefreshTokenException exception = assertThrows(
+                InvalidRefreshTokenException.class,
                 () -> refreshTokenService.rotateRefreshToken(
                         originalToken,
                         httpRequest));
 
-        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+        assertEquals("Refresh token expired or revoked", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectUnknownRefreshToken() {
+        MockHttpServletRequest request = request();
+        InvalidRefreshTokenException exception = assertThrows(InvalidRefreshTokenException.class,
+                () -> refreshTokenService.rotateRefreshToken("unknown-token", request));
+
+        assertEquals("Invalid refresh token", exception.getMessage());
     }
 
     @Test
@@ -87,9 +95,9 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
         refreshTokenRepository.saveAndFlush(token);
 
         MockHttpServletRequest request = request();
-        ResponseStatusException expired = assertThrows(ResponseStatusException.class,
+        InvalidRefreshTokenException expired = assertThrows(InvalidRefreshTokenException.class,
                 () -> refreshTokenService.rotateRefreshToken(originalToken, request));
-        assertEquals(HttpStatus.UNAUTHORIZED, expired.getStatusCode());
+        assertEquals("Refresh token expired or revoked", expired.getMessage());
 
         token.setExpiresAt(clock.instant());
         refreshTokenRepository.saveAndFlush(token);
@@ -113,13 +121,13 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
 
         MockHttpServletRequest httpRequest = request();
 
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
+        InvalidRefreshTokenException exception = assertThrows(
+                InvalidRefreshTokenException.class,
                 () -> refreshTokenService.rotateRefreshToken(
                         originalToken,
                         httpRequest));
 
-        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+        assertEquals("Refresh token expired or revoked", exception.getMessage());
     }
 
     @Test
@@ -145,7 +153,7 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
                 return refreshTokenService.rotateRefreshToken(
                         originalToken,
                         request());
-            } catch (ResponseStatusException exception) {
+            } catch (InvalidRefreshTokenException exception) {
                 return exception;
             }
         };
@@ -167,19 +175,19 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
                     .count();
 
             long rejectedRotations = Stream.of(firstResult, secondResult)
-                    .filter(ResponseStatusException.class::isInstance)
+                    .filter(InvalidRefreshTokenException.class::isInstance)
                     .count();
 
             assertEquals(1L, successfulRotations);
             assertEquals(1L, rejectedRotations);
 
-            ResponseStatusException rejected =
-                    (ResponseStatusException) Stream.of(firstResult, secondResult)
-                            .filter(ResponseStatusException.class::isInstance)
+            InvalidRefreshTokenException rejected =
+                    (InvalidRefreshTokenException) Stream.of(firstResult, secondResult)
+                            .filter(InvalidRefreshTokenException.class::isInstance)
                             .findFirst()
                             .orElseThrow();
 
-            assertEquals(HttpStatus.UNAUTHORIZED, rejected.getStatusCode());
+            assertEquals("Refresh token expired or revoked", rejected.getMessage());
 
             RefreshTokenRotation successful =
                     (RefreshTokenRotation) Stream.of(firstResult, secondResult)

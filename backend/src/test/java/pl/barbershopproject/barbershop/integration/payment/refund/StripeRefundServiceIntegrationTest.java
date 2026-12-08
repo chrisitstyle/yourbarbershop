@@ -5,10 +5,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.HttpServerErrorException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -21,7 +20,9 @@ import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.refund.*;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotAllowedException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -157,7 +158,7 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void shouldPersistPendingRefundWithoutMarkingPaymentAsRefunded() {
+    void shouldKeepRefundPendingAndRejectResubmission() {
         Payment payment = createPaidOnlinePayment();
 
         stubSuccessfulPaymentIntent();
@@ -174,6 +175,15 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
         assertEquals(PaymentStatus.OPLACONA, updatedPayment.getPaymentStatus());
 
         assertNull(getRefund(payment.getIdPayment()).getCompletedAt());
+
+        Long refundId = refundResult.refundId();
+        RefundAlreadySubmittedException exception = assertThrows(RefundAlreadySubmittedException.class,
+                () -> stripeRefundService.submitReservedRefund(refundId));
+
+        assertEquals("Refund has already been submitted", exception.getMessage());
+        assertEquals(RefundStatus.PENDING, getRefund(payment.getIdPayment()).getRefundStatus());
+        stripeTestServer.verify(1, getRequestedFor(urlEqualTo("/v1/payment_intents/" + PAYMENT_INTENT_ID)));
+        verifyRefundRequestCount(1);
     }
 
     @Test
@@ -192,12 +202,13 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
 
         long paymentId = payment.getIdPayment();
 
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
+        RefundReconciliationRequiredException exception = assertThrows(
+                RefundReconciliationRequiredException.class,
                 () -> stripeRefundService.requestFullRefund(
                         paymentId));
 
-        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+        assertEquals("Refund outcome requires verification with Stripe", exception.getMessage());
+        assertInstanceOf(HttpServerErrorException.class, exception.getCause());
 
         PaymentRefund savedRefund = getRefund(payment.getIdPayment());
 
@@ -234,16 +245,40 @@ class StripeRefundServiceIntegrationTest extends BaseIntegrationTest {
 
         long paymentId = payment.getIdPayment();
 
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
+        RefundReconciliationRequiredException exception = assertThrows(
+                RefundReconciliationRequiredException.class,
                 () -> stripeRefundService.requestFullRefund(paymentId));
 
-        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+        assertEquals("Refund outcome requires verification with Stripe", exception.getMessage());
+        assertInstanceOf(IllegalStateException.class, exception.getCause());
+        assertEquals("Stripe PaymentIntent does not match the stored payment", exception.getCause().getMessage());
 
         assertEquals(RefundStatus.RECONCILIATION_REQUIRED,
                 getRefund(payment.getIdPayment()).getRefundStatus());
 
         verifyRefundRequestCount(0);
+    }
+
+    @Test
+    void shouldRequireReconciliationWhenStripeReturnsRefundWithoutId() {
+        long paymentId = createPaidOnlinePayment().getIdPayment();
+        stubSuccessfulPaymentIntent();
+        stripeTestServer.stubFor(post(urlEqualTo("/v1/refunds")).willReturn(okJson("""
+                {
+                  "status": "succeeded",
+                  "amount": 8000,
+                  "currency": "pln",
+                  "payment_intent": "pi_refund_test"
+                }
+                """)));
+
+        RefundReconciliationRequiredException exception = assertThrows(RefundReconciliationRequiredException.class,
+                () -> stripeRefundService.requestFullRefund(paymentId));
+
+        assertInstanceOf(IllegalStateException.class, exception.getCause());
+        assertEquals("Stripe refund response does not match the requested refund", exception.getCause().getMessage());
+        assertEquals(RefundStatus.RECONCILIATION_REQUIRED, getRefund(paymentId).getRefundStatus());
+        verifyRefundRequestCount(1);
     }
 
     private Payment createPaidOnlinePayment() {

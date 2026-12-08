@@ -3,8 +3,11 @@ package pl.barbershopproject.barbershop.exception;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +28,33 @@ class GlobalExceptionHandlerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getBody()).isEqualTo(new ErrorDTO("Refund not found", "NOT_FOUND", warsawTime));
+    }
+
+    @Test
+    void shouldReturnInvalidRefreshTokenWithLocalTimestamp() {
+        ResponseEntity<ErrorDTO> response = handler.handleInvalidRefreshToken(
+                new InvalidRefreshTokenException("Invalid refresh token"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isEqualTo(new ErrorDTO("Invalid refresh token", "UNAUTHORIZED", warsawTime));
+    }
+
+    @Test
+    void shouldReturnAlreadySubmittedRefundWithLocalTimestamp() {
+        ResponseEntity<ErrorDTO> response = handler.handleRefundConflict(new RefundAlreadySubmittedException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isEqualTo(new ErrorDTO("Refund has already been submitted", "CONFLICT", warsawTime));
+    }
+
+    @Test
+    void shouldReturnReconciliationMessageWithoutTechnicalCause() {
+        ResponseEntity<ErrorDTO> response = handler.handleRefundReconciliationRequired(
+                new RefundReconciliationRequiredException(new IllegalStateException("Internal Stripe details")));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody()).isEqualTo(new ErrorDTO(
+                "Refund outcome requires verification with Stripe", "BAD_GATEWAY", warsawTime));
     }
 
     @Test
