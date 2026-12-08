@@ -2,7 +2,6 @@ package pl.barbershopproject.barbershop.auth.refresh;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,7 +13,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -29,8 +27,7 @@ public class RefreshTokenService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final Clock clock;
 
-    @Value("${application.security.refresh-token-days:14}")
-    private long refreshTokenDays;
+    private final RefreshTokenProperties refreshTokenProperties;
 
     @Transactional
     public String createRefreshToken(User user, HttpServletRequest request) {
@@ -79,7 +76,7 @@ public class RefreshTokenService {
                 .tokenHash(tokenHash)
                 .user(user)
                 .createdAt(now)
-                .expiresAt(now.plus(Duration.ofDays(refreshTokenDays)))
+                .expiresAt(now.plus(refreshTokenProperties.tokenLifetime()))
                 .userAgent(request.getHeader("User-Agent"))
                 .ipAddress(resolveClientIp(request))
                 .build();

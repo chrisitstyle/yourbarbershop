@@ -4,8 +4,8 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
-import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
+import io.jsonwebtoken.io.DecodingException;
+import io.jsonwebtoken.security.WeakKeyException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -13,26 +13,28 @@ import pl.barbershopproject.barbershop.security.UserPrincipal;
 import javax.crypto.SecretKey;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
 @Service
-@RequiredArgsConstructor
 public class JwtService {
 
     private final Clock clock;
 
-    @Value("${JWT_SECRET_KEY}")
-    private String secretKey;
+    private final JwtProperties jwtProperties;
+    private final SecretKey signingKey;
 
-    @Value("${JWT_EXPIRATION_HOURS:8}")
-    private long expirationHours;
-
-    @Value("${JWT_ACCESS_EXPIRATION_MINUTES:15}")
-    private long accessExpirationMinutes;
+    public JwtService(Clock clock, JwtProperties jwtProperties) {
+        this.clock = clock;
+        this.jwtProperties = jwtProperties;
+        try {
+            this.signingKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtProperties.signingSecret()));
+        } catch (DecodingException | WeakKeyException exception) {
+            throw new IllegalArgumentException("JWT_SECRET_KEY must be a Base64-encoded key of at least 256 bits");
+        }
+    }
 
     public String generateAccessToken(UserPrincipal principal) {
         Map<String, Object> extraClaims = new HashMap<>();
@@ -45,21 +47,17 @@ public class JwtService {
 
     public String generateAccessToken(Map<String, Object> extraClaims, UserDetails userDetails) {
         final Instant now = clock.instant();
-        final Instant expiry = now.plus(accessExpirationMinutes, ChronoUnit.MINUTES);
+        final Instant expiry = now.plus(jwtProperties.accessTokenLifetime());
 
         return Jwts.builder()
                 .claims(extraClaims)
                 .subject(userDetails.getUsername())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
-                .signWith(getSignKey(), Jwts.SIG.HS256)
+                .signWith(signingKey, Jwts.SIG.HS256)
                 .compact();
     }
 
-
-    private SecretKey getSignKey() {
-        return Keys.hmacShaKeyFor(Decoders.BASE64.decode(secretKey));
-    }
 
     @Deprecated
     public String generateToken(UserPrincipal principal) {
@@ -73,21 +71,21 @@ public class JwtService {
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
         final Instant now = clock.instant();
-        final Instant expiry = now.plus(expirationHours, ChronoUnit.HOURS);
+        final Instant expiry = now.plus(jwtProperties.tokenLifetime());
 
         return Jwts.builder()
                 .claims(extraClaims)
                 .subject(userDetails.getUsername())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
-                .signWith(getSignKey(), Jwts.SIG.HS256)
+                .signWith(signingKey, Jwts.SIG.HS256)
                 .compact();
     }
 
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
                 .clock(() -> Date.from(clock.instant()))
-                .verifyWith(getSignKey())
+                .verifyWith(signingKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();

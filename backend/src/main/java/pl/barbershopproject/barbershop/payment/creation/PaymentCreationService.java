@@ -1,6 +1,5 @@
 package pl.barbershopproject.barbershop.payment.creation;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -9,10 +8,10 @@ import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.*;
+import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -37,7 +36,7 @@ public class PaymentCreationService implements PaymentCreator {
     public PaymentCreationService(
             PaymentRepository paymentRepository,
             Clock clock,
-            @Value("${stripe.currency:pln}") String currency
+            StripeProperties stripeProperties
     ) {
         this.paymentRepository = Objects.requireNonNull(
                 paymentRepository,
@@ -46,7 +45,7 @@ public class PaymentCreationService implements PaymentCreator {
 
         this.clock = Objects.requireNonNull(clock,"Clock nie może być null");
 
-        this.currency = normalizeCurrency(currency);
+        this.currency = stripeProperties.currency();
     }
 
     @Override
@@ -149,19 +148,4 @@ public class PaymentCreationService implements PaymentCreator {
         return paymentMethod == PaymentMethod.KARTA_ONLINE;
     }
 
-    private String normalizeCurrency(String currency) {
-        String normalizedCurrency = Objects.requireNonNull(currency, "Waluta nie może być null")
-                .trim();
-
-        if (normalizedCurrency.isEmpty()) {
-            throw new IllegalArgumentException("Waluta nie może być pusta");
-        }
-
-        if (!PaymentAmountConverter.isSupportedCurrency(normalizedCurrency)) {
-            throw new IllegalArgumentException(
-                    "Invalid stripe.currency '" + normalizedCurrency + "'. Only PLN is supported.");
-        }
-
-        return normalizedCurrency.toUpperCase(Locale.ROOT);
-    }
 }

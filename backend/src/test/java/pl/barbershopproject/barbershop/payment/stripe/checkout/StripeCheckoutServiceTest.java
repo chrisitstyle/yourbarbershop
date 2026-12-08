@@ -12,7 +12,10 @@ import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 
+import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
+
 import java.math.BigDecimal;
+import java.net.URI;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -42,10 +45,7 @@ class StripeCheckoutServiceTest {
 
         stripeCheckoutService = new StripeCheckoutService(
                 RestClient.builder(),
-                stripeMock.baseUrl(),
-                SECRET_KEY,
-                SUCCESS_URL,
-                CANCEL_URL);
+                new StripeProperties(URI.create(stripeMock.baseUrl()), SECRET_KEY, "whsec_test_checkout", "PLN", SUCCESS_URL, CANCEL_URL));
     }
 
     @AfterEach

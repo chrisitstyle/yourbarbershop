@@ -2,7 +2,6 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -10,6 +9,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriBuilder;
+import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
 import java.util.List;
 import java.util.Map;
@@ -24,14 +24,13 @@ public class StripeRefundClient {
 
     public StripeRefundClient(
             RestClient.Builder restClientBuilder,
-            @Value("${stripe.api-base-url}") String stripeApiBaseUrl,
-            @Value("${stripe.secret-key}") String stripeSecretKey
+            StripeProperties stripeProperties
     ) {
         this.stripeRestClient = restClientBuilder
-                .baseUrl(stripeApiBaseUrl)
+                .baseUrl(stripeProperties.apiBaseUrl().toString())
                 .defaultHeader(
                         HttpHeaders.AUTHORIZATION,
-                        "Bearer " + stripeSecretKey)
+                        "Bearer " + stripeProperties.secretKey())
                 .build();
     }
 

@@ -29,17 +29,18 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
     private final RefreshCookieService refreshCookieService;
     private final Map<String, OAuth2UserStrategy> strategies;
 
-    @Value("${application.security.frontend-url-localhost:http://localhost:3000}")
-    private String frontendUrl;
+    private final String frontendUrl;
 
     // The constructor injects a list of all beans implementing the OAuth2UserStrategy interface
     public OAuth2LoginSuccessHandler(
             RefreshTokenService refreshTokenService,
             RefreshCookieService refreshCookieService,
-            List<OAuth2UserStrategy> strategyList
+            List<OAuth2UserStrategy> strategyList,
+            @Value("${application.security.frontend-url-localhost:http://localhost:3000}") String frontendUrl
     ) {
         this.refreshTokenService = refreshTokenService;
         this.refreshCookieService = refreshCookieService;
+        this.frontendUrl = frontendUrl;
         this.strategies = strategyList.stream()
                 .collect(Collectors.toMap(
                         OAuth2UserStrategy::getProviderName,

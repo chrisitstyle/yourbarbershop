@@ -1,6 +1,5 @@
 package pl.barbershopproject.barbershop.payment.stripe.checkout;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -9,6 +8,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
+import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -32,22 +32,15 @@ public class StripeCheckoutService {
 
     public StripeCheckoutService(
             RestClient.Builder restClientBuilder,
-            @Value("${stripe.api-base-url:https://api.stripe.com}")
-            String apiBaseUrl,
-            @Value("${stripe.secret-key:}")
-            String secretKey,
-            @Value("${stripe.success-url:http://localhost:3000?payment=success}")
-            String successUrl,
-            @Value("${stripe.cancel-url:http://localhost:3000?payment=cancel}")
-            String cancelUrl
+            StripeProperties stripeProperties
     ) {
         this.restClient = restClientBuilder
-                .baseUrl(apiBaseUrl)
-                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + secretKey)
+                .baseUrl(stripeProperties.apiBaseUrl().toString())
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + stripeProperties.secretKey())
                 .build();
 
-        this.successUrl = successUrl;
-        this.cancelUrl = cancelUrl;
+        this.successUrl = stripeProperties.successUrl();
+        this.cancelUrl = stripeProperties.cancelUrl();
     }
 
     public StripeCheckoutSessionResponse createCheckoutSession(

@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
@@ -25,7 +26,8 @@ class PaymentLinkTokenServiceTest {
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
-        paymentLinkTokenService = new PaymentLinkTokenService(clock,"payment-link-test-secret");
+        paymentLinkTokenService = new PaymentLinkTokenService(clock,
+                new PaymentLinkProperties("payment-link-test-secret", "http://localhost/payment", Duration.ofDays(1)));
     }
 
     @Test
