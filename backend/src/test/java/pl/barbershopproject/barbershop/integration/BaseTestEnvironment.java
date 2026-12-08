@@ -14,7 +14,7 @@ public abstract class BaseTestEnvironment {
     @ServiceConnection
     @SuppressWarnings("resource")
     static final MySQLContainer<?> mysqlContainer = new MySQLContainer<>("mysql:8.0")
-                    .withDatabaseName("barbershop-with-roles")
+                    .withDatabaseName("yourbarbershop")
                     .withUsername("test")
                     .withPassword("test");
 

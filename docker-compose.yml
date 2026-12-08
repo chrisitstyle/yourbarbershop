@@ -29,6 +29,7 @@ services:
       valkey:
         condition: service_healthy
     environment:
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:mysql://database:3306/${MYSQL_DATABASE:-yourbarbershop}}
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       VALKEY_HOST: ${VALKEY_HOST:-valkey}
       VALKEY_PORT: ${VALKEY_PORT:-6379}
@@ -58,10 +59,10 @@ services:
       - "3306:3306"
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-yourbarbershop}
     volumes:
-      - barbershop-with-roles_db_data:/var/lib/mysql
-    #      - ./backend/src/main/resources/data/barbershop-with-roles_dump.sql:/docker-entrypoint-initdb.d/init.sql
+      - yourbarbershop_db_data:/var/lib/mysql
+    #      - ./backend/src/main/resources/data/yourbarbershop_dump.sql:/docker-entrypoint-initdb.d/init.sql
     networks:
       - app-network
     healthcheck:
@@ -79,5 +80,5 @@ networks:
     driver: bridge
 
 volumes:
-  barbershop-with-roles_db_data:
+  yourbarbershop_db_data:
   barbershop-valkey_data:

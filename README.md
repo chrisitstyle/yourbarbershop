@@ -94,14 +94,14 @@ cd yourbarbershop
 
 YourBarbershop uses **Flyway** for automatic database setup. You no longer need to manually import SQL dumps.
 
-- **Automated (Docker):** Simply run `make up` / `make up-nc` or `docker-compose up`. Flyway will automatically create the schema and populate sample data.
+- **Fresh Docker environment:** Configure the root `.env` from `.env_example` and run `docker compose up -d --build`. On an empty MySQL volume, the image creates the database selected by `MYSQL_DATABASE` (default `yourbarbershop`). Flyway creates the tables and the dev profile loads sample data.
 
-- **Manual:** Create an empty database named `barbershop-with-roles`. On application startup, Flyway will detect the empty database and run all migrations found in `src/main/resources/db/migration`.
+- **Manual:** Create an empty database named `yourbarbershop`. On application startup, Flyway will detect the empty database and run all migrations found in `src/main/resources/db/migration`.
 
 ```bash
 # Create MySQL database
 mysql -u root -p
-CREATE DATABASE barbershop_with_roles;
+CREATE DATABASE yourbarbershop;
 ```
 
 > **Note**: The SQL dump includes sample users for testing:
@@ -112,7 +112,7 @@ CREATE DATABASE barbershop_with_roles;
 **Note on Profiles:**
 
 - **Default Profile:** Runs core migrations (schema).
-- **Dev Profile:** Additionally runs repeatable migrations from db/migration/dev to populate the database with sample users and orders for testing.
+- **Dev Profile:** Additionally runs repeatable migrations from `db/dev-migration` to populate the database with sample users and orders for testing.
 
 **3. Configure Supabase**
 
@@ -252,7 +252,7 @@ Update `backend/src/main/resources/application.properties` to use these environm
 
 ```properties
 # Database configuration
-spring.datasource.url=jdbc:mysql://localhost:3306/barbershop_with_roles
+spring.datasource.url=jdbc:mysql://localhost:3306/${MYSQL_DATABASE:yourbarbershop}?sessionVariables=sql_mode='NO_ENGINE_SUBSTITUTION'&jdbcCompliantTruncation=false
 spring.datasource.username=${MYSQL_USERNAME}
 spring.datasource.password=${MYSQL_PASSWORD}
 
@@ -544,7 +544,6 @@ VITE_API_URL=SPRING_API_URL
 VITE_RECAPTCHA_SITE_KEY=your-recaptcha-site-key-frontend
 
 # Backend
-SPRING_DATASOURCE_URL=jdbc:mysql://database:3306/barbershop-with-roles
 SPRING_DATASOURCE_USERNAME=db-username
 SPRING_DATASOURCE_PASSWORD=db-password
 JWT_SECRET_KEY=generate-your-secret-key
@@ -565,7 +564,7 @@ REFUND_RECONCILIATION_ENABLED=true
 
 # Database
 MYSQL_ROOT_PASSWORD=your-root-password
-MYSQL_DATABASE=barbershop-with-roles
+MYSQL_DATABASE=yourbarbershop
 
 # Mail
 MAIL_USERNAME=email-address
@@ -593,10 +592,12 @@ PAYMENT_LINK_URL=http://localhost:3000/payment
 
 > **Note**: For local Stripe webhook testing with Docker, keep the backend exposed on `http://localhost:8080` and run `make stripe-listen` from your host machine. You can also run `stripe listen --api-key sk_test_your_secret_key --forward-to http://localhost:8080/stripe/webhook` manually.
 
+Compose uses `MYSQL_DATABASE` for both MySQL initialization and the backend JDBC URL on host `database`. Set `SPRING_DATASOURCE_URL` only when supplying a complete connection URL. An explicit URL takes precedence.
+
 Then run:
 
 ```bash
-docker-compose up -d
+docker compose up -d --build
 ```
 
 **Using Makefile** - For convenience, you can use the provided Makefile commands:
@@ -608,7 +609,7 @@ make up
 # Build and start all containers WITHOUT using cache (fresh build)
 make up-nc
 
-# Stop and remove all containers and volumes
+# Stop the stack and keep its named volumes
 make down
 
 # Start the local Stripe webhook listener
@@ -618,7 +619,7 @@ make stripe-listen
 make stripe-trigger
 ```
 
-The `make up` command automatically removes old volumes, rebuilds containers, and starts the stack. Use `make up-nc` when you want to force Docker to ignore cached layers and build everything from scratch.
+The `make up` command rebuilds and starts the stack with its named volumes preserved. Use `make up-nc` when you want to force Docker to ignore cached layers and build everything from scratch.
 
 The Stripe Makefile commands use variables loaded from the root `.env` file:
 
