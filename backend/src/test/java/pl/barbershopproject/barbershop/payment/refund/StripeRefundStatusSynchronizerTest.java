@@ -135,6 +135,21 @@ class StripeRefundStatusSynchronizerTest {
     }
 
     @Test
+    void shouldNotRepeatNotificationWhenReconciliationConfirmsPreviousSuccess() {
+        PaymentRefund refund = createRegisteredRefund(RefundStatus.PENDING);
+        mockRefundLookup(refund);
+        synchronizer.synchronizeRefund(REFUND_ID, stripeRefundResponse("succeeded"));
+        synchronizer.synchronizeRefund(REFUND_ID, stripeRefundResponse("failed"));
+        assertThat(refund.getRefundStatus()).isEqualTo(RefundStatus.RECONCILIATION_REQUIRED);
+
+        synchronizer.synchronizeRefund(REFUND_ID, stripeRefundResponse("succeeded"));
+
+        assertThat(refund.getRefundStatus()).isEqualTo(RefundStatus.SUCCEEDED);
+        assertThat(refund.getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.ZWROCONA);
+        verify(eventPublisher).publishEvent(any(RefundSucceededEvent.class));
+    }
+
+    @Test
     void shouldNotPublishEventForPendingRefund() {
         PaymentRefund refund = createRegisteredRefund(RefundStatus.REQUESTED);
 

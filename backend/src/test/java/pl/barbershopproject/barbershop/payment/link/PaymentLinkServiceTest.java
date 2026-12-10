@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -60,12 +61,14 @@ class PaymentLinkServiceTest {
         );
     }
 
-    @Test
-    void shouldReturnExistingCheckoutUrl_WhenStripeSessionIsOpen() {
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldReturnExistingCheckoutUrl_WhenStripeSessionIsOpen(PaymentMethod method) {
         // given
         mockPaymentLinkToken();
         PaymentLinkPaymentData payment =
-                pendingPayment(SESSION_ID);
+                new PaymentLinkPaymentData(checkoutRequest(PaymentStatus.OCZEKUJE_NA_PLATNOSC, method),
+                        SESSION_ID, OrderStatus.NOWE, futureVisitDate(), NOW.plusSeconds(900));
 
         when(paymentQueryService.getPayment(PAYMENT_ID))
                 .thenReturn(payment);
@@ -152,7 +155,7 @@ class PaymentLinkServiceTest {
                         ),
                         SESSION_ID,
                         OrderStatus.ANULOWANE,
-                        futureVisitDate()
+                        futureVisitDate(), NOW.plusSeconds(900)
                 );
 
         when(paymentQueryService.getPayment(PAYMENT_ID))
@@ -219,14 +222,37 @@ class PaymentLinkServiceTest {
         mockPaymentLinkToken();
         PaymentCheckoutRequest checkout = checkoutRequest(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
         when(paymentQueryService.getPayment(PAYMENT_ID)).thenReturn(
-                new PaymentLinkPaymentData(checkout, null, OrderStatus.NOWE, localTime),
-                new PaymentLinkPaymentData(checkout, null, OrderStatus.NOWE, localTime.plusSeconds(1)));
+                new PaymentLinkPaymentData(checkout, null, OrderStatus.NOWE, localTime, instant.plusSeconds(900)),
+                new PaymentLinkPaymentData(checkout, null, OrderStatus.NOWE, localTime.plusSeconds(1), instant.plusSeconds(900)));
         when(paymentCheckout.createCheckoutIfRequired(checkout)).thenReturn(CHECKOUT_URL);
 
         assertThatThrownBy(() -> service.resolveCheckoutUrl(TOKEN))
                 .isInstanceOf(PaymentLinkUnavailableException.class)
                 .hasMessage("Nie można opłacić wizyty, której termin już minął");
         assertThat(service.resolveCheckoutUrl(TOKEN)).isEqualTo(CHECKOUT_URL);
+    }
+
+    @Test
+    void shouldNotRecreateMissingSessionAfterStripeMayHavePrunedItsKey() {
+        PaymentLinkPaymentData payment = new PaymentLinkPaymentData(
+                checkoutRequest(PaymentStatus.OCZEKUJE_NA_PLATNOSC, PaymentMethod.BLIK_ONLINE),
+                null, OrderStatus.NOWE, futureVisitDate(), NOW.minus(Duration.ofHours(24)));
+        when(paymentQueryService.getPayment(PAYMENT_ID)).thenReturn(payment);
+
+        assertThatThrownBy(() -> paymentLinkService.resolveForPayment(PAYMENT_ID))
+                .isInstanceOf(PaymentLinkUnavailableException.class);
+        verifyNoInteractions(paymentCheckout, stripeCheckoutService);
+    }
+
+    @Test
+    void rejectUrlIfHoldExpiresWhileWaitingForStripe() {
+        var before = pendingPayment(null);
+        var expired = new PaymentLinkPaymentData(before.checkoutRequest(), SESSION_ID, before.orderStatus(),
+                before.visitDate(), NOW);
+        when(paymentQueryService.getPayment(PAYMENT_ID)).thenReturn(before, expired);
+        when(paymentCheckout.createCheckoutIfRequired(before.checkoutRequest())).thenReturn(CHECKOUT_URL);
+        assertThatThrownBy(() -> paymentLinkService.resolveForPayment(PAYMENT_ID))
+                .isInstanceOf(PaymentLinkUnavailableException.class);
     }
 
     private void mockPaymentLinkToken() {
@@ -253,16 +279,20 @@ class PaymentLinkServiceTest {
                 checkoutRequest(paymentStatus),
                 sessionId,
                 OrderStatus.NOWE,
-                futureVisitDate()
+                futureVisitDate(), NOW.plusSeconds(900)
         );
     }
 
     private PaymentCheckoutRequest checkoutRequest(
             PaymentStatus paymentStatus
     ) {
+        return checkoutRequest(paymentStatus, PaymentMethod.KARTA_ONLINE);
+    }
+
+    private PaymentCheckoutRequest checkoutRequest(PaymentStatus paymentStatus, PaymentMethod method) {
         return new PaymentCheckoutRequest(
                 PAYMENT_ID,
-                PaymentMethod.KARTA_ONLINE,
+                method,
                 paymentStatus,
                 STRIPE_CHECKOUT_IDEMPOTENCY_KEY,
                 BigDecimal.valueOf(80),

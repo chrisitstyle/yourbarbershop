@@ -29,7 +29,7 @@ import { StatusBadge } from "../components/common/StatusBadge";
 import AdminOrderCancellationModal from "./AdminOrderCancellationModal";
 import AdminRefundDetailsModal from "./AdminRefundDetailsModal";
 import { getOrderModificationRules } from "./utils/orderModificationRules";
-import { canAdminCancelReservation } from "./utils/adminOrderCancellationRules";
+import { canAdminCancelReservation, canLookUpRefund } from "./utils/adminOrderCancellationRules";
 
 import "./styles/AdminTables.css";
 
@@ -63,7 +63,7 @@ const guestOrderFields = [
   "paymentStatus",
 ];
 
-const STATUS_FIELDS = new Set(["orderStatus", "paymentStatus"]);
+const STATUS_FIELDS = new Set(["orderStatus", "paymentMethod", "paymentStatus"]);
 
 /**
  * Displays a guest reservation and its available
@@ -96,10 +96,6 @@ const GuestOrderRow = memo(function GuestOrderRow({
   const { isTerminalOrder } = getOrderModificationRules(guestOrder);
 
   const cancellationAllowed = canAdminCancelReservation(guestOrder);
-
-  const hasPotentialOnlineRefund =
-    guestOrder.orderStatus === "ANULOWANE" &&
-    guestOrder.paymentMethod === "KARTA_ONLINE";
 
   const editButtonTitle = isTerminalOrder
     ? t("admin.orderRules.terminal")
@@ -167,7 +163,7 @@ const GuestOrderRow = memo(function GuestOrderRow({
           )}
 
           {/* Refund details for cancelled online payments */}
-          {hasPotentialOnlineRefund && (
+          {canLookUpRefund(guestOrder) && (
             <span title={t("admin.refundHistory.viewReservationRefund")}>
               <button
                 type="button"

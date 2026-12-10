@@ -180,6 +180,7 @@ public final class OrderConfirmationEmailTemplate {
 
         return switch (paymentMethod) {
             case "GOTOWKA" -> "Gotówka na miejscu";
+            case "BLIK_ONLINE" -> "BLIK";
             case "KARTA_ONLINE" -> "Karta online";
             case "KARTA_NA_MIEJSCU" -> "Karta na miejscu";
             default -> paymentMethod;

@@ -8,9 +8,11 @@ import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.*;
+import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -32,11 +34,13 @@ public class PaymentCreationService implements PaymentCreator {
     private final PaymentRepository paymentRepository;
     private final Clock clock;
     private final String currency;
+    private final CheckoutReconciliationProperties checkoutProperties;
 
     public PaymentCreationService(
             PaymentRepository paymentRepository,
             Clock clock,
-            StripeProperties stripeProperties
+            StripeProperties stripeProperties,
+            CheckoutReconciliationProperties checkoutProperties
     ) {
         this.paymentRepository = Objects.requireNonNull(
                 paymentRepository,
@@ -46,6 +50,7 @@ public class PaymentCreationService implements PaymentCreator {
         this.clock = Objects.requireNonNull(clock,"Clock nie może być null");
 
         this.currency = stripeProperties.currency();
+        this.checkoutProperties = checkoutProperties;
     }
 
     @Override
@@ -95,7 +100,10 @@ public class PaymentCreationService implements PaymentCreator {
                 "PaymentMethod nie może być null"
         );
 
+        Instant deadline = paymentMethod.isOnlinePayment() ? clock.instant().plus(checkoutProperties.hold()) : null;
         return Payment.builder()
+                .checkoutHoldUntil(deadline)
+                .checkoutNextCheckAt(deadline)
                 .paymentMethod(paymentMethod)
                 .paymentStatus(initialStatus(paymentMethod))
                 .stripeCheckoutIdempotencyKey(
@@ -107,7 +115,7 @@ public class PaymentCreationService implements PaymentCreator {
     }
 
     private String createStripeCheckoutIdempotencyKey(PaymentMethod paymentMethod) {
-        return requiresOnlineCheckout(paymentMethod) ? UUID.randomUUID().toString() : null;
+        return paymentMethod.isOnlinePayment() ? UUID.randomUUID().toString() : null;
     }
 
     private PaymentCreationResult savePayment(
@@ -137,15 +145,8 @@ public class PaymentCreationService implements PaymentCreator {
     private PaymentStatus initialStatus(
             PaymentMethod paymentMethod
     ) {
-        return requiresOnlineCheckout(paymentMethod)
+        return paymentMethod.isOnlinePayment()
                 ? PaymentStatus.OCZEKUJE_NA_PLATNOSC
                 : PaymentStatus.NIE_WYMAGANA;
     }
-
-    private boolean requiresOnlineCheckout(
-            PaymentMethod paymentMethod
-    ) {
-        return paymentMethod == PaymentMethod.KARTA_ONLINE;
-    }
-
 }

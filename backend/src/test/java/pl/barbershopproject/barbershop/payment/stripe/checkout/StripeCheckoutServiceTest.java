@@ -6,16 +6,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
-
+import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
+import pl.barbershopproject.barbershop.payment.checkout.CheckoutPost;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
 import java.math.BigDecimal;
 import java.net.URI;
+import java.time.Clock;
+import java.time.Instant;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -43,9 +48,15 @@ class StripeCheckoutServiceTest {
         stripeMock = new WireMockServer(options().dynamicPort());
         stripeMock.start();
 
+        var attempts = Mockito.mock(CheckoutAttemptStore.class);
+        Mockito.when(attempts.begin(ArgumentMatchers.anyLong(), ArgumentMatchers.anyString(),
+                ArgumentMatchers.anyMap())).thenAnswer(call ->
+                new CheckoutAttemptStore.Start(
+                        new CheckoutPost(call.getArgument(1),
+                                call.getArgument(2), Instant.now()), null));
         stripeCheckoutService = new StripeCheckoutService(
                 RestClient.builder(),
-                new StripeProperties(URI.create(stripeMock.baseUrl()), SECRET_KEY, "whsec_test_checkout", "PLN", SUCCESS_URL, CANCEL_URL));
+                new StripeProperties(URI.create(stripeMock.baseUrl()), SECRET_KEY, "whsec_test_checkout", "PLN", SUCCESS_URL, CANCEL_URL), attempts, Clock.systemUTC());
     }
 
     @AfterEach
@@ -66,7 +77,23 @@ class StripeCheckoutServiceTest {
         assertThat(response.sessionId()).isEqualTo(SESSION_ID);
         assertThat(response.checkoutUrl()).isEqualTo(CHECKOUT_URL);
 
-        verifyCheckoutRequest(expectedUnitAmount);
+        verifyCheckoutRequest(expectedUnitAmount, "card");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2.00, 200", "999999.99, 99999999"})
+    void shouldCreateBlikCheckoutAtAmountLimits(BigDecimal amount, String expectedMinorUnits) {
+        stubSuccessfulCheckoutResponse();
+        stripeCheckoutService.createCheckoutSession(createCheckoutRequest(amount, "PLN", PaymentMethod.BLIK_ONLINE));
+        verifyCheckoutRequest(expectedMinorUnits, "blik");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1.99, PLN", "1000000.00, PLN", "80.00, EUR"})
+    void shouldRejectInvalidBlikAmountOrCurrency(BigDecimal amount, String currency) {
+        assertThatThrownBy(() -> createCheckoutRequest(amount, currency, PaymentMethod.BLIK_ONLINE))
+                .isInstanceOf(IllegalArgumentException.class);
+        stripeMock.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test
@@ -145,9 +172,13 @@ class StripeCheckoutServiceTest {
     }
 
     private PaymentCheckoutRequest createCheckoutRequest(BigDecimal amount, String currency) {
+        return createCheckoutRequest(amount, currency, PaymentMethod.KARTA_ONLINE);
+    }
+
+    private PaymentCheckoutRequest createCheckoutRequest(BigDecimal amount, String currency, PaymentMethod method) {
         return new PaymentCheckoutRequest(
                 15L,
-                PaymentMethod.KARTA_ONLINE,
+                method,
                 PaymentStatus.OCZEKUJE_NA_PLATNOSC,
                 STRIPE_CHECKOUT_IDEMPOTENCY_KEY,
                 amount,
@@ -179,13 +210,14 @@ class StripeCheckoutServiceTest {
         );
     }
 
-    private void verifyCheckoutRequest(String expectedUnitAmount) {
+    private void verifyCheckoutRequest(String expectedUnitAmount, String stripeType) {
         stripeMock.verify(
                 postRequestedFor(urlEqualTo(CHECKOUT_ENDPOINT))
                         .withHeader("Authorization", equalTo("Bearer " + SECRET_KEY))
                         .withHeader("Idempotency-Key", equalTo(IDEMPOTENCY_KEY))
                         .withRequestBody(containing("mode=payment"))
-                        .withRequestBody(containing("payment_method_types%5B0%5D=card"))
+                        .withFormParam("payment_method_types[0]", equalTo(stripeType))
+                        .withFormParam("payment_method_types[1]", absent())
                         .withRequestBody(containing(
                                 "success_url=http%3A%2F%2Flocalhost%3A3000%2Fpayment%2Fsuccess"
                         ))
@@ -248,7 +280,7 @@ class StripeCheckoutServiceTest {
 
         assertThat(result.expiresAt())
                 .isEqualTo(
-                        java.time.Instant.ofEpochSecond(1786125600)
+                        Instant.ofEpochSecond(1786125600)
                 );
 
         assertThat(result.isOpen()).isTrue();

@@ -89,13 +89,9 @@ public class StripeRefundStatusSynchronizer {
 
         Payment payment = paymentRefund.getPayment();
 
-        if (receivedStatus == RefundStatus.SUCCEEDED) {
+        if (receivedStatus == RefundStatus.SUCCEEDED && payment.getPaymentStatus() != PaymentStatus.ZWROCONA) {
             payment.setPaymentStatus(PaymentStatus.ZWROCONA);
-
-            if (currentStatus != RefundStatus.SUCCEEDED) {
-                publishRefundSucceededNotification(paymentRefund);
-            }
-
+            publishRefundSucceededNotification(paymentRefund);
         } else if (
                 (receivedStatus == RefundStatus.FAILED
                         || receivedStatus == RefundStatus.CANCELED)

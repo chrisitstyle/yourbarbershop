@@ -2,7 +2,7 @@ package pl.barbershopproject.barbershop.email.template;
 
 /**
  * Builds plain-text and HTML email content for reservations
- * awaiting an online card payment.
+ * awaiting an online payment.
  */
 public final class OnlinePaymentPendingEmailTemplate {
 

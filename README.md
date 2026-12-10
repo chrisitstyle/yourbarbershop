@@ -17,7 +17,7 @@ The application provides comprehensive management tools:
 - **Photo Gallery** - Showcase barber portfolio and work examples stored in Supabase
 - **Password Recovery** - Secure password reset functionality
 - **Guest Orders** - Allow non-registered customers to book appointments
-- **Stripe Online Payments & Refunds** - Secure online card payments via Stripe Checkout, webhook-based payment confirmation, payment retry links, automated refunds for administrator-cancelled reservations, and refund status reconciliation
+- **Stripe Online Payments & Refunds** - Secure online card and BLIK payments via Stripe Checkout, webhook-based payment confirmation, payment retry links, automated refunds for administrator-cancelled reservations, and refund status reconciliation
 - **Payment Management** - Store payment method, payment status, Stripe Checkout Session ID, Payment Intent ID, amount, currency, and paid timestamp in a dedicated `payment` table
 - **Refund History Dashboard** - View refund statistics, filter refund records, search by reservation ID, and inspect refund details
 - **Email Notifications System** - Automated appointment notifications, payment links, login codes, and successful refund confirmations
@@ -45,7 +45,7 @@ The application provides comprehensive management tools:
 - **Valkey (Redis)** - High-performance data structure store used for efficient caching and short-lived email login OTP data
 - **OAuth2, JWT & Refresh Tokens** - Secure authentication with external providers, short-lived access tokens, and HttpOnly refresh-token cookies
 - **Google reCAPTCHA API** - Server-side validation of user interactions
-- **Stripe API** - Online card payments with Stripe Checkout and webhook-based payment status updates
+- **Stripe API** - Online card and BLIK payments with Stripe Checkout and webhook-based payment status updates
 - **Gradle** - Build automation tool
 - **MySQL** - Relational database management
 - **Lombok** - Reduce boilerplate code
@@ -161,7 +161,9 @@ To enable bot protection, you need to generate API keys from Google:
 
 **6. Configure Stripe Payments**
 
-To enable online card payments, create or use a Stripe account in test mode and copy your test **Secret key** from the Stripe Dashboard.
+To enable online card and BLIK payments, create or use a Stripe account in test mode and copy your test **Secret key** from the Stripe Dashboard.
+
+Enable BLIK under **Settings → Payments → Payment methods** for the relevant sandbox account and configuration. Configure the event destination for `POST /stripe/webhook` to send `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `refund.created`, `refund.updated` and `refund.failed`. Configure API v1 snapshot events and use the signing secret for that destination. For a matched local payment the handler requires `data.object.payment_method_types` to contain its single configured method. BLIK confirms immediately, so the delayed-method Checkout events are unnecessary. [BLIK in Checkout](https://docs.stripe.com/payments/blik/accept-a-payment?payment-ui=checkout) · [Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
 
 For local webhook testing, install and log in to the Stripe CLI. Then run the listener with the same Stripe secret key that your backend uses.
 
@@ -331,7 +333,7 @@ The OTP flow also includes request cooldowns and verification attempt limits to 
 
 ### Stripe payment flow
 
-YourBarbershop supports online card payments for registered user orders and guest orders through Stripe Checkout.
+YourBarbershop supports online card and BLIK payments for registered user orders and guest orders through Stripe Checkout.
 
 Payment-related data is stored in a dedicated `payment` table instead of directly inside `user_order` or `guest_order`. Each payment is connected to either a registered user order or a guest order.
 
@@ -340,6 +342,7 @@ Supported payment methods:
 - `GOTOWKA` - cash payment on site
 - `KARTA_NA_MIEJSCU` - card payment on site
 - `KARTA_ONLINE` - online card payment through Stripe Checkout
+- `BLIK_ONLINE` - BLIK through Stripe Checkout
 
 Supported payment statuses:
 
@@ -353,11 +356,12 @@ Supported payment statuses:
 Online payment flow:
 
 1. The customer selects a service, visit date, and payment method.
-2. For `KARTA_ONLINE`, the backend creates an order and a related payment record.
+2. For either online method, the backend creates an order and a related payment record.
 3. The backend creates a Stripe Checkout Session and returns `checkoutUrl` to the frontend.
 4. The frontend redirects the customer to Stripe Checkout.
 5. Stripe sends webhook events to `POST /stripe/webhook`.
-6. After `checkout.session.completed` or `payment_intent.succeeded`, the backend updates the payment status to `OPLACONA`, stores the Stripe Payment Intent ID, and sets `paid_at`.
+6. The signed webhook must identify the local online payment and match its amount and PLN currency. A `paid` Checkout Session or a `succeeded` PaymentIntent settles a pending payment and sets `paid_at`. Returning to the success page only displays instructions.
+7. Expiry cancels the active reservation and releases its slot once. For a late capture on a closed reservation, staff can find the payment and Stripe intent IDs, amount, and previous statuses under `PAYMENT_CAPTURE_REQUIRES_REVIEW` in the admin audit log. The payment and audit entry commit together. Staff must check the charge and refund history before initiating a refund in Stripe. It never reopens a slot or sends a booking confirmation. An expired payment keeps its terminal status.
 
 Payment retry flow:
 
@@ -367,7 +371,32 @@ Payment retry flow:
 4. The backend validates the signed token and verifies the current order and payment state.
 5. If the existing Stripe Checkout Session is still open, its URL is reused.
 6. Invalid, expired, cancelled, or already paid payment links are rejected.
-7. Failed card attempts do not mark the entire payment as failed, allowing the customer to retry while the Checkout Session remains available.
+7. A retry or signed payment link returns a Checkout URL only during the persisted local payment hold. If the response was lost, the backend can replay the original request within the safe window described below.
+8. Failed card or BLIK attempts do not mark the entire payment as failed, allowing the customer to retry while the Checkout Session remains available.
+
+#### Abandoned online reservations
+
+Both card and BLIK reservations have a persisted UTC payment deadline. Before contacting Stripe, the backend commits the original POST parameters (including both redirects), the complete idempotency key and the attempt start time. All instances sharing the database must use the same Stripe account and mode and synchronized clocks. During the V12 cutover, drain older backend instances before accepting bookings with the new version. V12 gives existing pending sessions a 24-hour grace period and routes missing legacy session IDs to review because their original request is unavailable.
+
+| Environment variable | Default | Operational effect |
+| --- | --- | --- |
+| `CHECKOUT_RECONCILIATION_ENABLED` | `true` | Enables scheduled recovery. With it disabled, local deadlines still deny links, but abandoned bookings can retain slots until the worker resumes. |
+| `CHECKOUT_RECONCILIATION_INTERVAL` | `1m` | Poll after the previous batch completes. A short interval keeps expiry close to the deadline. |
+| `CHECKOUT_HOLD` | `15m` | Time to pay a new online booking. The deadline is fixed at creation so later configuration changes do not extend existing holds. |
+| `CHECKOUT_BATCH_SIZE` | `50` | Limits work per pass and database load. |
+| `CHECKOUT_MAX_ATTEMPTS` | `6` | Bounds automatic recovery when the provider is unavailable. |
+| `CHECKOUT_RETRY_DELAY` | `2m` | Spaces retries and permits another instance to reclaim interrupted work. |
+| `CHECKOUT_INTERVENTION_TIME` | `1h` | Time from escalation to required operator investigation. Monitor the incident endpoint for approaching or overdue deadlines. |
+
+A worker first claims a payment under a database lock, commits, then calls Stripe. Replays use the stored request for up to 23 hours from the first attempt, leaving an hour of margin before Stripe can prune the key. A cached Stripe error can recur on every replay. The application preserves the slot on inconclusive results. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
+
+After the deadline, a booking whose creation attempt never started can expire under the lock. Otherwise the worker recovers or retrieves the session, checks ownership, amount, PLN currency and payment method, expires an open session and reads its final state. A matching `expired/unpaid` session releases the slot. A matching `complete/paid` session settles through the same transition as the webhook. A previously delivered Stripe URL may remain payable between the local deadline and remote expiry. A payment that wins that race retains its booking. A capture on a previously cancelled booking creates a `PAYMENT_CAPTURE_REQUIRES_REVIEW` audit entry. [Checkout Sessions](https://docs.stripe.com/api/checkout/sessions) · [Expire a session](https://docs.stripe.com/api/checkout/sessions/expire)
+
+**Operator procedure** (administrator bearer token, available in OpenAPI)
+
+1. Read `GET /admin/checkout-incidents?page=0&size=50`. Investigate by `checkoutReviewDueAt`. Compare the local payment ID with Stripe metadata, request logs, the payment intent and any charges in the correct account and mode.
+2. With a matching session ID, submit `POST /admin/checkout-incidents/{id}/verify-session` with `{"sessionId":"cs_..."}` after the hold. The backend checks the session directly in Stripe before expiring or settling it. A response of `UNKNOWN` leaves the incident open.
+3. When no session ID can be recovered, obtain and retain **Stripe Support confirmation that no payable session, pending payment or captured charge exists** for the original request. After 48 hours from the first attempt (or V12 cutover for a legacy payment), submit `POST /admin/checkout-incidents/{id}/confirm-absence` with `{"stripeSupportCase":"<support case reference>"}`. The time bound covers even the last permitted replay and a full remote session lifetime. The backend checks local state under lock and records the operator, time and case reference. This operation relies on the operator's verification of the case. A missing ID, a timeout or an empty Dashboard search is insufficient evidence. [Stripe session lifetime](https://docs.stripe.com/api/checkout/sessions/create)
 
 #### Administrative cancellation and Stripe refunds
 
@@ -401,7 +430,7 @@ Standard order update endpoints cannot be used to set the
 **Refund processing:**
 
 Refund statuses are synchronized using Stripe webhooks and
-background reconciliation.
+background reconciliation. A full BLIK refund can take up to 120 minutes. While Stripe reports `pending` the payment stays paid. Only `succeeded` marks it refunded and triggers the confirmation email. On `failed`, review the refund in the administrator dashboard. [BLIK refund timing](https://docs.stripe.com/payments/blik) · [Refund events](https://docs.stripe.com/api/refunds)
 
 Supported refund statuses:
 
@@ -485,6 +514,8 @@ make stripe-trigger
 ```
 
 This is useful for checking whether the webhook endpoint accepts Stripe events. A triggered sample event may not update a specific local `payment` row unless its metadata contains a matching `paymentId`.
+
+To test BLIK, create a registered or guest reservation in the sandbox with a price between **2.00 and 999,999.99 PLN**. Choose BLIK and enter any six-digit test code on Stripe's hosted page. To simulate a declined attempt, enter a sandbox email ending in `insufficient_funds@example.com` on Checkout. After returning, check the webhook-driven status and email. Retry from the signed link in the pending-payment email. The application never handles the BLIK code. [Stripe sandbox scenarios](https://docs.stripe.com/payments/blik/accept-a-payment?payment-ui=checkout)
 
 Use Stripe's test card for local testing:
 

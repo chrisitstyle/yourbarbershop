@@ -4,7 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
-import pl.barbershopproject.barbershop.payment.PaymentCheckout;
+import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
+import pl.barbershopproject.barbershop.payment.link.PaymentLinkService;
 
 /**
  * Completes the shared post-transaction processing for idempotent order creation.
@@ -15,7 +16,7 @@ import pl.barbershopproject.barbershop.payment.PaymentCheckout;
 @RequiredArgsConstructor
 public class OrderCreationCompletionHandler {
 
-    private final PaymentCheckout paymentCheckout;
+    private final PaymentLinkService paymentLinkService;
     private final IdempotencyRequestManager idempotencyRequestManager;
 
     /**
@@ -34,16 +35,24 @@ public class OrderCreationCompletionHandler {
         }
 
         if (transactionResult.isCompleted()) {
+            if (transactionResult.checkoutUrl() != null) {
+                paymentLinkService.requirePayable(transactionResult.checkoutRequest().paymentId());
+            }
             return transactionResult.checkoutUrl();
         }
 
-        String checkoutUrl = paymentCheckout.createCheckoutIfRequired(
-                        transactionResult.checkoutRequest());
+        PaymentCheckoutRequest request = transactionResult.checkoutRequest();
+        String checkoutUrl = request.requiresOnlineCheckout()
+                ? paymentLinkService.resolveForPayment(request.paymentId())
+                : null;
 
         idempotencyRequestManager.markCompleted(
                 transactionResult.idempotencyRequestId(),
                 checkoutUrl);
 
+        if (checkoutUrl != null) {
+            paymentLinkService.requirePayable(request.paymentId());
+        }
         return checkoutUrl;
     }
 }

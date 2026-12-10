@@ -1,3 +1,6 @@
+export const isOnlinePayment = (method) =>
+  method === "KARTA_ONLINE" || method === "BLIK_ONLINE";
+
 // utility helper to get translated payment method options
 export const getPaymentMethods = (t) => [
   {
@@ -12,4 +15,5 @@ export const getPaymentMethods = (t) => [
     value: "KARTA_ONLINE",
     label: t("orders.paymentCardOnline", "Karta online"),
   },
+  { value: "BLIK_ONLINE", label: t("enums.BLIK_ONLINE") },
 ];

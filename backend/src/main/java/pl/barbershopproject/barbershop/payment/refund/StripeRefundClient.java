@@ -5,6 +5,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -18,6 +20,7 @@ import java.util.Map;
  * Handles HTTP communication with Stripe for payment refunds.
  */
 @Component
+@Transactional(propagation = Propagation.NEVER)
 public class StripeRefundClient {
 
     private final RestClient stripeRestClient;

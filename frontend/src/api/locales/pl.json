@@ -8,6 +8,8 @@
     "ADMIN": "Administrator",
 
     "GOTOWKA": "Gotówka",
+    "PAYMENT_CAPTURE_REQUIRES_REVIEW": "Wpłata wymagająca sprawdzenia",
+    "BLIK_ONLINE": "BLIK",
     "KARTA_ONLINE": "Karta online",
     "KARTA_NA_MIEJSCU": "Karta na miejscu",
 
@@ -526,10 +528,10 @@
     "or": "lub"
   },
   "payment": {
-    "successTitle": "Płatność zakończona sukcesem",
-    "successMessage": "Dziękujemy! Twoja płatność została przyjęta. Szczegóły rezerwacji zostały wysłane na adres e-mail.",
+    "successTitle": "Powrót ze Stripe Checkout",
+    "successMessage": "Gdy Stripe potwierdzi płatność, wyślemy potwierdzenie rezerwacji e-mailem.",
     "cancelTitle": "Płatność nie została ukończona",
-    "cancelMessage": "Proces płatności został przerwany. Możesz wrócić i spróbować ponownie.",
+    "cancelMessage": "Aby ponowić tę płatność, otwórz link do płatności z wiadomości e-mail dotyczącej rezerwacji.",
     "goToProfile": "Przejdź do profilu",
     "goHome": "Wróć na stronę główną",
     "tryAgain": "Spróbuj ponownie",
@@ -543,8 +545,6 @@
     "secureCheckout": "Bezpieczna płatność",
     "retrySecurityInfo": "Link umożliwia dostęp wyłącznie do płatności powiązanej z Twoją rezerwacją.",
     "stripeNotice": "Płatność zostanie bezpiecznie obsłużona przez Stripe.",
-    "paymentConfirmed": "Płatność potwierdzona",
-    "successToastMessage": "Twoja płatność została pomyślnie przyjęta.",
     "successInfo": "Możesz teraz bezpiecznie opuścić tę stronę."
   }
 }

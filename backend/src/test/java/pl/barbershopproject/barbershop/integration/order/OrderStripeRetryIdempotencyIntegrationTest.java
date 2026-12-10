@@ -8,7 +8,8 @@ import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -112,13 +113,14 @@ class OrderStripeRetryIdempotencyIntegrationTest extends BaseIntegrationTest {
     }
 
     @DisplayName("Should reuse existing order and payment when Stripe checkout is retried after connection failure")
-    @Test
-    void shouldReuseExistingOrderAndPayment_WhenStripeCheckoutIsRetriedAfterConnectionFailure()
+    @ParameterizedTest
+    @CsvSource({"KARTA_ONLINE, card", "BLIK_ONLINE, blik"})
+    void shouldReuseExistingOrderAndPayment_WhenStripeCheckoutIsRetriedAfterConnectionFailure(String method, String stripeType)
             throws Exception {
         // given
         String token = tokenFor(USER_EMAIL);
         Long offerId = firstOfferId();
-        ObjectNode request = createOrderRequest(offerId, VISIT_DATE);
+        ObjectNode request = createOrderRequest(offerId, VISIT_DATE, method);
 
         // when then
         assertThatThrownBy(() ->
@@ -153,7 +155,7 @@ class OrderStripeRetryIdempotencyIntegrationTest extends BaseIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.paymentMethod").value("KARTA_ONLINE"))
+                .andExpect(jsonPath("$.paymentMethod").value(method))
                 .andExpect(jsonPath("$.paymentStatus").value("OCZEKUJE_NA_PLATNOSC"))
                 .andExpect(jsonPath("$.checkoutUrl").value(CHECKOUT_URL))
                 .andReturn();
@@ -171,9 +173,22 @@ class OrderStripeRetryIdempotencyIntegrationTest extends BaseIntegrationTest {
         assertThat(paymentCheckoutSessionId(paymentId)).isEqualTo(SESSION_ID);
         assertThat(idempotencyCheckoutUrl()).isEqualTo(CHECKOUT_URL);
 
+        ObjectNode changedMethod = request.deepCopy().put("paymentMethod",
+                "BLIK_ONLINE".equals(method) ? "KARTA_ONLINE" : "BLIK_ONLINE");
+        mockMvc.perform(post("/orders")
+                        .header("Authorization", bearer(token))
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changedMethod)))
+                .andExpect(status().isConflict());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT payment_method FROM payment WHERE id_payment = ?",
+                String.class, paymentId)).isEqualTo(method);
+
         stripeMock.verify(
                 2,
                 postRequestedFor(urlEqualTo(CHECKOUT_ENDPOINT))
+                        .withFormParam("payment_method_types[0]", equalTo(stripeType))
                         .withHeader(
                                 "Authorization",
                                 equalTo("Bearer " + STRIPE_SECRET_KEY)
@@ -218,12 +233,12 @@ class OrderStripeRetryIdempotencyIntegrationTest extends BaseIntegrationTest {
 
     private ObjectNode createOrderRequest(
             Long offerId,
-            LocalDateTime visitDate
+            LocalDateTime visitDate, String method
     ) {
         return objectMapper.createObjectNode()
                 .put("idOffer", offerId)
                 .put("visitDate", visitDate.toString())
-                .put("paymentMethod", "KARTA_ONLINE");
+                .put("paymentMethod", method);
     }
 
     private String tokenFor(String email) {

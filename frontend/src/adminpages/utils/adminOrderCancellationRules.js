@@ -1,3 +1,5 @@
+import { isOnlinePayment } from "../../utils/paymentMethods";
+
 const ON_SITE_PAYMENT_METHODS = new Set(["GOTOWKA", "KARTA_NA_MIEJSCU"]);
 
 /**
@@ -19,7 +21,7 @@ export const canAdminCancelReservation = (reservation) => {
   const { paymentMethod, paymentStatus } = reservation;
 
   const isPaidOnlineReservation =
-    paymentMethod === "KARTA_ONLINE" && paymentStatus === "OPLACONA";
+    isOnlinePayment(paymentMethod) && paymentStatus === "OPLACONA";
 
   const isUnpaidOnSiteReservation =
     ON_SITE_PAYMENT_METHODS.has(paymentMethod) &&
@@ -27,3 +29,6 @@ export const canAdminCancelReservation = (reservation) => {
 
   return isPaidOnlineReservation || isUnpaidOnSiteReservation;
 };
+
+export const canLookUpRefund = (reservation) =>
+  reservation?.orderStatus === "ANULOWANE" && isOnlinePayment(reservation.paymentMethod);

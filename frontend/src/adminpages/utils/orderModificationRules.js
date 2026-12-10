@@ -1,3 +1,5 @@
+import { isOnlinePayment } from "../../utils/paymentMethods";
+
 const TERMINAL_ORDER_STATUSES = new Set(["ZREALIZOWANE", "ANULOWANE"]);
 
 const BLOCKED_OFFER_PAYMENT_STATUSES = new Set(["OPLACONA", "ZWROCONA"]);
@@ -36,7 +38,7 @@ export const getOrderModificationRules = (order = {}) => {
    * Offer changes are therefore temporarily blocked.
    */
   const isPendingOnlinePayment =
-    paymentMethod === "KARTA_ONLINE" &&
+    isOnlinePayment(paymentMethod) &&
     paymentStatus === "OCZEKUJE_NA_PLATNOSC";
 
   const isOfferChangeBlocked =
@@ -49,7 +51,7 @@ export const getOrderModificationRules = (order = {}) => {
    */
   const isPaymentSettled =
     paymentStatus === "OPLACONA" ||
-    (paymentMethod !== "KARTA_ONLINE" && paymentStatus === "NIE_WYMAGANA");
+    (!isOnlinePayment(paymentMethod) && paymentStatus === "NIE_WYMAGANA");
 
   // Only active reservations with settled payments can be completed.
   const canComplete = !isTerminalOrder && isPaymentSettled;

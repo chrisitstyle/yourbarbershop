@@ -19,6 +19,7 @@ import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
 import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.refund.RefundTransactionService;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -32,6 +33,7 @@ public class GuestOrderService {
     private static final String GUEST_ORDER_NOT_FOUND_MSG = "Nie znaleziono zamówienia gościa o ID: ";
 
     private final GuestOrderRepository guestOrderRepository;
+    private final PaymentRepository paymentRepository;
     private final AppointmentReservation appointmentReservation;
     private final GuestOrderEvents guestOrderEvents;
     private final OrderUpdateCoordinator orderUpdateCoordinator;
@@ -254,6 +256,7 @@ previousOrderStatus);
     }
 
     private GuestOrder getRequiredGuestOrderForUpdate(Long guestOrderId) {
+        paymentRepository.findForUpdateByGuestOrder_IdGuestOrder(guestOrderId);
         return guestOrderRepository
                 .findForUpdateByIdGuestOrder(guestOrderId)
                 .orElseThrow(() -> new NoSuchElementException(

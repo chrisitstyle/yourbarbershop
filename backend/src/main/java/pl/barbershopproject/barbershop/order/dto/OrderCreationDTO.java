@@ -18,7 +18,7 @@ public record OrderCreationDTO(
         @Future(message = "Data wizyty musi być w przyszłości")
         LocalDateTime visitDate,
 
-        @Schema(description = "Chosen payment method", example = "GOTOWKA_NA_MIEJSCU")
+        @Schema(description = "Payment method for this reservation. BLIK uses hosted Stripe Checkout in PLN.", example = "BLIK_ONLINE")
         @NotNull(message = "Metoda płatności jest wymagana")
         PaymentMethod paymentMethod
 ) {

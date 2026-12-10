@@ -21,6 +21,7 @@ import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
 import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.refund.RefundTransactionService;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
@@ -44,6 +45,7 @@ class OrderService {
     private final CurrentUserProvider currentUserProvider;
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
+    private final PaymentRepository paymentRepository;
     private final AppointmentReservation appointmentReservation;
     private final OrderEvents orderEvents;
     private final OrderCreationTransaction orderCreationTransaction;
@@ -276,6 +278,7 @@ class OrderService {
     }
 
     private Order getRequiredOrderForUpdate(Long orderId) {
+        paymentRepository.findForUpdateByOrder_IdOrder(orderId);
         return orderRepository.findForUpdateByIdOrder(orderId)
                 .orElseThrow(() -> new NoSuchElementException(
                         ORDER_NOT_FOUND_MSG + orderId + DOES_NOT_EXIST_MSG));

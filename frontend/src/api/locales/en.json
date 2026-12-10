@@ -8,6 +8,8 @@
     "ADMIN": "Administrator",
 
     "GOTOWKA": "Cash",
+    "PAYMENT_CAPTURE_REQUIRES_REVIEW": "Payment capture requires review",
+    "BLIK_ONLINE": "BLIK",
     "KARTA_ONLINE": "Card online",
     "KARTA_NA_MIEJSCU": "Card on site",
 
@@ -526,10 +528,10 @@
     "or": "or"
   },
   "payment": {
-    "successTitle": "Payment completed successfully",
-    "successMessage": "Thank you! Your payment has been accepted. Reservation details have been sent to your email address.",
+    "successTitle": "Back from Stripe Checkout",
+    "successMessage": "Once Stripe confirms your payment, we will email your booking confirmation.",
     "cancelTitle": "Payment was not completed",
-    "cancelMessage": "The payment process was cancelled. You can go back and try again.",
+    "cancelMessage": "To retry this payment, open the payment link in your booking email.",
     "goToProfile": "Go to profile",
     "goHome": "Go back home",
     "tryAgain": "Try again",
@@ -543,8 +545,6 @@
     "secureCheckout": "Secure payment",
     "retrySecurityInfo": "This link only provides access to the payment associated with your reservation.",
     "stripeNotice": "Your payment will be securely processed by Stripe.",
-    "paymentConfirmed": "Payment confirmed",
-    "successToastMessage": "Your payment has been successfully received.",
     "successInfo": "You can now safely leave this page."
   }
 }

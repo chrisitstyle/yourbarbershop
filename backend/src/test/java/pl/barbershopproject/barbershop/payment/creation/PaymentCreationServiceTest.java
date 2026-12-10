@@ -11,11 +11,12 @@ import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.*;
-
+import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.Month;
@@ -48,18 +49,22 @@ class PaymentCreationServiceTest {
 
     @BeforeEach
     void setUp() {
-        paymentCreationService = new PaymentCreationService(paymentRepository, clock, stripeProperties(" pln "));
+        paymentCreationService = new PaymentCreationService(paymentRepository, clock, stripeProperties(" pln "),
+                new CheckoutReconciliationProperties(
+                        Duration.ofMinutes(15), Duration.ofMinutes(1), 50, 6,
+                        Duration.ofMinutes(2), Duration.ofHours(1)));
     }
 
-    @Test
-    void shouldCreateOnlinePaymentForOrder() {
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldCreateOnlinePaymentForOrder(PaymentMethod method) {
         Offer offer = createOffer();
 
         Order order = orderBuilder().offer(offer).bookedOffer(createBookedOffer(offer)).build();
 
         givenRepositoryReturnsPaymentWithId();
 
-        PaymentCreationResult result = paymentCreationService.createForOrder(order, PaymentMethod.KARTA_ONLINE);
+        PaymentCreationResult result = paymentCreationService.createForOrder(order, method);
 
         Payment payment = result.payment();
         PaymentCheckoutRequest checkoutRequest = result.checkoutRequest();
@@ -67,8 +72,11 @@ class PaymentCreationServiceTest {
         assertThat(payment.getIdPayment()).isEqualTo(PAYMENT_ID);
         assertThat(payment.getOrder()).isSameAs(order);
         assertThat(payment.getGuestOrder()).isNull();
-        assertThat(payment.getPaymentMethod()).isEqualTo(PaymentMethod.KARTA_ONLINE);
+        assertThat(payment.getPaymentMethod()).isEqualTo(method);
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
+        assertThat(payment.getCheckoutHoldUntil()).isEqualTo(clock.instant().plus(Duration.ofMinutes(15)));
+        assertThat(payment.getCheckoutNextCheckAt()).isEqualTo(payment.getCheckoutHoldUntil());
+        assertThat(payment.getCheckoutAttemptStartedAt()).isNull();
         assertThat(payment.getAmount()).isEqualByComparingTo(order.getBookedOffer().getPrice());
         assertThat(payment.getCurrency()).isEqualTo("PLN");
         assertThat(payment.getCreatedAt()).isEqualTo(PAYMENT_CREATED_AT);
@@ -79,7 +87,7 @@ class PaymentCreationServiceTest {
         assertThat(order.getPayment()).isSameAs(payment);
 
         assertThat(checkoutRequest.paymentId()).isEqualTo(PAYMENT_ID);
-        assertThat(checkoutRequest.paymentMethod()).isEqualTo(PaymentMethod.KARTA_ONLINE);
+        assertThat(checkoutRequest.paymentMethod()).isEqualTo(method);
         assertThat(checkoutRequest.paymentStatus()).isEqualTo(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
         assertThat(checkoutRequest.amount()).isEqualByComparingTo(order.getBookedOffer().getPrice());
         assertThat(checkoutRequest.currency()).isEqualTo("PLN");
@@ -89,8 +97,9 @@ class PaymentCreationServiceTest {
         verify(paymentRepository).saveAndFlush(same(payment));
     }
 
-    @Test
-    void shouldCreateOnlinePaymentForGuestOrder() {
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldCreateOnlinePaymentForGuestOrder(PaymentMethod method) {
         Offer offer = createOffer();
 
         GuestOrder guestOrder = guestOrderBuilder().offer(offer).bookedOffer(createBookedOffer(offer)).build();
@@ -98,7 +107,7 @@ class PaymentCreationServiceTest {
         givenRepositoryReturnsPaymentWithId();
 
         PaymentCreationResult result = paymentCreationService
-                .createForGuestOrder(guestOrder, PaymentMethod.KARTA_ONLINE);
+                .createForGuestOrder(guestOrder, method);
 
         Payment payment = result.payment();
         PaymentCheckoutRequest checkoutRequest = result.checkoutRequest();
@@ -106,8 +115,11 @@ class PaymentCreationServiceTest {
         assertThat(payment.getIdPayment()).isEqualTo(PAYMENT_ID);
         assertThat(payment.getOrder()).isNull();
         assertThat(payment.getGuestOrder()).isSameAs(guestOrder);
-        assertThat(payment.getPaymentMethod()).isEqualTo(PaymentMethod.KARTA_ONLINE);
+        assertThat(payment.getPaymentMethod()).isEqualTo(method);
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
+        assertThat(payment.getCheckoutHoldUntil()).isEqualTo(clock.instant().plus(Duration.ofMinutes(15)));
+        assertThat(payment.getCheckoutNextCheckAt()).isEqualTo(payment.getCheckoutHoldUntil());
+        assertThat(payment.getCheckoutAttemptStartedAt()).isNull();
         assertThat(payment.getAmount()).isEqualByComparingTo(guestOrder.getBookedOffer().getPrice());
         assertThat(payment.getCurrency()).isEqualTo("PLN");
         assertThat(payment.getCreatedAt()).isEqualTo(PAYMENT_CREATED_AT);
@@ -140,6 +152,8 @@ class PaymentCreationServiceTest {
 
         assertThat(payment.getPaymentMethod()).isEqualTo(paymentMethod);
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.NIE_WYMAGANA);
+        assertThat(payment.getCheckoutHoldUntil()).isNull();
+        assertThat(payment.getCheckoutNextCheckAt()).isNull();
         assertThat(payment.getStripeCheckoutSessionId()).isNull();
 
         assertThat(checkoutRequest.paymentMethod()).isEqualTo(paymentMethod);

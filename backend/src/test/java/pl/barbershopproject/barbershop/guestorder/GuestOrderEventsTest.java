@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.guestorder;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.context.ApplicationEventPublisher;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -28,8 +30,9 @@ class GuestOrderEventsTest {
         guestOrderEvents = new GuestOrderEvents(eventPublisher);
     }
 
-    @Test
-    void shouldPublishOnlinePaymentPendingEvent_ForOnlinePayment() {
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldPublishOnlinePaymentPendingEvent_ForOnlinePayment(PaymentMethod method) {
         // given
         Offer offer = mock(Offer.class);
         BookedOffer bookedOffer = mock(BookedOffer.class);
@@ -53,7 +56,7 @@ class GuestOrderEventsTest {
 
         when(payment.getIdPayment()).thenReturn(15L);
         when(payment.getPaymentMethod())
-                .thenReturn(PaymentMethod.KARTA_ONLINE);
+                .thenReturn(method);
 
         // when
         guestOrderEvents.created(guestOrder, payment);

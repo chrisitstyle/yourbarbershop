@@ -8,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
-import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 
 import java.time.Clock;
@@ -202,7 +201,7 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
     private String getStripeCheckoutIdempotencyKey(
             IdempotencyRequest request
     ) {
-        if (request.getPaymentMethod() != PaymentMethod.KARTA_ONLINE) {
+        if (!request.getPaymentMethod().isOnlinePayment()) {
             return null;
         }
 

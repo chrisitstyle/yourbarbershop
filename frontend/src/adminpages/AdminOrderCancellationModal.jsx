@@ -1,3 +1,5 @@
+import { isOnlinePayment } from "../utils/paymentMethods";
+
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Modal, Spinner } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
@@ -96,7 +98,7 @@ const AdminOrderCancellationModal = ({
           .join(" ");
 
   const isPaidOnlineReservation =
-    reservation?.paymentMethod === "KARTA_ONLINE" &&
+    isOnlinePayment(reservation?.paymentMethod) &&
     reservation?.paymentStatus === "OPLACONA";
 
   const cancellationAllowed = canAdminCancelReservation(reservation);

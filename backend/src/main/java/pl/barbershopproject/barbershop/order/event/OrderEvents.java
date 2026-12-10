@@ -8,7 +8,6 @@ import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.Payment;
-import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.event.OnlinePaymentPendingEvent;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -30,7 +29,7 @@ public class OrderEvents {
     /**
      * Publishes events associated with the creation of an order.
      *
-     * <p>An audit event is always published. For online card payments,
+     * <p>An audit event is always published. For online payments,
      * an event requesting the customer to complete the payment is published.
      * For offline payment methods, an order confirmation event is published.</p>
      *
@@ -51,7 +50,7 @@ public class OrderEvents {
                 )
         ));
 
-        if (payment.getPaymentMethod() == PaymentMethod.KARTA_ONLINE) {
+        if (payment.getPaymentMethod().isOnlinePayment()) {
             publishOnlinePaymentPending(order, payment);
             return;
         }

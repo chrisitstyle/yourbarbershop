@@ -16,6 +16,7 @@ const TONE_MAP = {
   ADMIN: "danger",
   // PaymentMethod
   GOTOWKA: "secondary",
+  BLIK_ONLINE: "info",
   KARTA_ONLINE: "info",
   KARTA_NA_MIEJSCU: "secondary",
   // PaymentStatus
@@ -26,6 +27,7 @@ const TONE_MAP = {
   WYGASLA: "dark",
   ZWROCONA: "info",
   // ActionType (audit log actions)
+  PAYMENT_CAPTURE_REQUIRES_REVIEW: "warning",
   ORDER_CREATED: "success",
   ORDER_UPDATED: "info",
   ORDER_DELETED: "danger",

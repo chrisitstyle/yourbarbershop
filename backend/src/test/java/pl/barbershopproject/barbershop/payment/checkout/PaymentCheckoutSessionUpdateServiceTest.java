@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.payment.checkout;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,14 +34,14 @@ class PaymentCheckoutSessionUpdateServiceTest {
 
     @BeforeEach
     void setUp() {
-        checkoutSessionUpdateService = new PaymentCheckoutSessionUpdateService(paymentRepository);
+        checkoutSessionUpdateService = new PaymentCheckoutSessionUpdateService(paymentRepository, mock(EntityManager.class));
     }
 
     @Test
     void shouldAssignStripeCheckoutSessionToOnlinePayment() {
         Payment payment = createPayment(PaymentMethod.KARTA_ONLINE);
 
-        when(paymentRepository.findById(PAYMENT_ID))
+        when(paymentRepository.findForUpdateByIdPayment(PAYMENT_ID))
                 .thenReturn(Optional.of(payment));
 
         checkoutSessionUpdateService.assignSession(
@@ -53,7 +54,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
 
         InOrder inOrder = inOrder(paymentRepository);
 
-        inOrder.verify(paymentRepository).findById(PAYMENT_ID);
+        inOrder.verify(paymentRepository).findForUpdateByIdPayment(PAYMENT_ID);
         inOrder.verify(paymentRepository).save(payment);
         inOrder.verifyNoMoreInteractions();
     }
@@ -71,7 +72,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
     ) {
         Payment payment = createPayment(paymentMethod);
 
-        when(paymentRepository.findById(PAYMENT_ID))
+        when(paymentRepository.findForUpdateByIdPayment(PAYMENT_ID))
                 .thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> checkoutSessionUpdateService.assignSession(
@@ -86,13 +87,13 @@ class PaymentCheckoutSessionUpdateServiceTest {
 
         assertThat(payment.getStripeCheckoutSessionId()).isNull();
 
-        verify(paymentRepository).findById(PAYMENT_ID);
+        verify(paymentRepository).findForUpdateByIdPayment(PAYMENT_ID);
         verify(paymentRepository, never()).save(payment);
     }
 
     @Test
     void shouldThrowExceptionWhenPaymentDoesNotExist() {
-        when(paymentRepository.findById(PAYMENT_ID))
+        when(paymentRepository.findForUpdateByIdPayment(PAYMENT_ID))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() ->
@@ -105,7 +106,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
                         "Nie znaleziono płatności o ID: " + PAYMENT_ID
                 );
 
-        verify(paymentRepository).findById(PAYMENT_ID);
+        verify(paymentRepository).findForUpdateByIdPayment(PAYMENT_ID);
         verify(paymentRepository, never()).save(
                 org.mockito.ArgumentMatchers.any(Payment.class));
     }
@@ -171,7 +172,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
         Payment payment = createPayment(PaymentMethod.KARTA_ONLINE);
         payment.setStripeCheckoutSessionId(SESSION_ID);
 
-        when(paymentRepository.findById(PAYMENT_ID))
+        when(paymentRepository.findForUpdateByIdPayment(PAYMENT_ID))
                 .thenReturn(Optional.of(payment));
 
         checkoutSessionUpdateService.assignSession(PAYMENT_ID, SESSION_ID);
@@ -179,7 +180,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
         assertThat(payment.getStripeCheckoutSessionId())
                 .isEqualTo(SESSION_ID);
 
-        verify(paymentRepository).findById(PAYMENT_ID);
+        verify(paymentRepository).findForUpdateByIdPayment(PAYMENT_ID);
         verify(paymentRepository, never()).save(any(Payment.class));
     }
 
@@ -188,7 +189,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
         Payment payment = createPayment(PaymentMethod.KARTA_ONLINE);
         payment.setStripeCheckoutSessionId(SESSION_ID);
 
-        when(paymentRepository.findById(PAYMENT_ID))
+        when(paymentRepository.findForUpdateByIdPayment(PAYMENT_ID))
                 .thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() ->
@@ -203,7 +204,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
         assertThat(payment.getStripeCheckoutSessionId())
                 .isEqualTo(SESSION_ID);
 
-        verify(paymentRepository).findById(PAYMENT_ID);
+        verify(paymentRepository).findForUpdateByIdPayment(PAYMENT_ID);
         verify(paymentRepository, never()).save(any(Payment.class));
     }
 }

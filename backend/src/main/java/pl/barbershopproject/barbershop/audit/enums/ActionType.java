@@ -14,6 +14,8 @@ public enum ActionType {
     GUEST_ORDER_UPDATED,
     GUEST_ORDER_DELETED,
 
+    PAYMENT_CAPTURE_REQUIRES_REVIEW,
+
     // offer actions
     OFFER_CREATED,
     OFFER_UPDATED,

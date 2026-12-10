@@ -15,18 +15,11 @@ const PaymentCancel = () => {
             </h4>
 
             <p className="mb-0">
-              {t(
-                "payment.cancelMessage",
-                "Proces płatności został przerwany. Możesz wrócić i spróbować ponownie.",
-              )}
+              {t("payment.cancelMessage")}
             </p>
           </Alert>
 
           <div className="d-flex justify-content-center gap-2 mt-4">
-            <Button as={Link} to="/register-order" variant="dark">
-              {t("payment.tryAgain", "Spróbuj ponownie")}
-            </Button>
-
             <Button as={Link} to="/" variant="outline-dark">
               {t("payment.goHome", "Wróć na stronę główną")}
             </Button>

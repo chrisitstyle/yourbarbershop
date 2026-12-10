@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.payment.stripe.checkout;
 
+import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
+
 import java.time.Instant;
 
 /**
@@ -21,6 +23,25 @@ public record StripeCheckoutSessionDetails(
         String checkoutUrl,
         Instant expiresAt
 ) {
+
+    public String payableUrl(String expectedId, Instant now) {
+        if (!expectedId.equals(sessionId)) {
+            throw new IllegalStateException("Stripe zwrócił inną sesję Checkout");
+        }
+        if (status == StripeCheckoutSessionStatus.COMPLETE) {
+            throw new PaymentLinkUnavailableException("Płatność została już zakończona");
+        }
+        if (!isOpen() || !now.isBefore(expiresAt)) {
+            throw new PaymentLinkUnavailableException("Sesja płatności wygasła");
+        }
+        if (!"unpaid".equals(paymentStatus)) {
+            throw new PaymentLinkUnavailableException("Sesja nie oczekuje na płatność");
+        }
+        if (checkoutUrl == null || checkoutUrl.isBlank()) {
+            throw new IllegalStateException("Otwarta sesja Stripe nie zawiera adresu Checkout");
+        }
+        return checkoutUrl;
+    }
 
     /**
      * Checks whether the Checkout Session is still open

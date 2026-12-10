@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
-import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
@@ -131,7 +130,7 @@ public class RefundTransactionService {
     }
 
     private long validateRefundEligibility(Payment payment) {
-        if (payment.getPaymentMethod() != PaymentMethod.KARTA_ONLINE
+        if (!payment.getPaymentMethod().isOnlinePayment()
                 || payment.getPaymentStatus() != PaymentStatus.OPLACONA) {
 
             throw new RefundNotAllowedException("Only completed online payments can be refunded");
