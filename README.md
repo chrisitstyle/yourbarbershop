@@ -607,10 +607,13 @@ cd backend
 
 **9. Install and run the frontend**
 
+Use Node.js 24 and Corepack to select the pnpm version pinned in frontend/package.json.
+On Vercel, set the root directory to frontend and enable Corepack with ENABLE_EXPERIMENTAL_COREPACK=1.
+
 ```bash
 cd frontend
-
-pnpm install
+corepack enable pnpm
+pnpm install --frozen-lockfile
 pnpm start
 
 # Or run in development mode with Vite

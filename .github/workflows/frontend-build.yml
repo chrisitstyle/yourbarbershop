@@ -45,11 +45,10 @@ jobs:
           # The workflow does not push commits or tags.
           persist-credentials: false
 
-      # Keep the package-manager version aligned with DockerFileFrontend.
-      - name: Set up pnpm 11.11.0
+      - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 11.11.0
+          package_json_file: frontend/package.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
