@@ -59,7 +59,8 @@ class OnlinePaymentNotificationListenerTest {
                                 0
                         ),
                         "Strzyżenie",
-                        BigDecimal.valueOf(80)
+                        BigDecimal.valueOf(80),
+                        java.time.Instant.parse("2030-01-01T10:12:34Z")
                 );
 
         when(paymentLinkGenerator.createLink(PAYMENT_ID))
@@ -88,12 +89,14 @@ class OnlinePaymentNotificationListenerTest {
                 .contains("Jan")
                 .contains("Strzyżenie")
                 .contains("80")
+                .contains("01.01.2030 11:12:34")
                 .contains(PAYMENT_LINK);
 
         assertThat(htmlCaptor.getValue())
                 .contains("Jan")
                 .contains("Strzyżenie")
                 .contains("80")
+                .contains("01.01.2030 11:12:34")
                 .contains(PAYMENT_LINK)
                 .contains("Przejdź do płatności");
     }

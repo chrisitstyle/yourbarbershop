@@ -382,7 +382,7 @@ Both card and BLIK reservations have a persisted UTC payment deadline. Before co
 | --- | --- | --- |
 | `CHECKOUT_RECONCILIATION_ENABLED` | `true` | Enables scheduled recovery. With it disabled, local deadlines still deny links, but abandoned bookings can retain slots until the worker resumes. |
 | `CHECKOUT_RECONCILIATION_INTERVAL` | `1m` | Poll after the previous batch completes. A short interval keeps expiry close to the deadline. |
-| `CHECKOUT_HOLD` | `15m` | Time to pay a new online booking. The deadline is fixed at creation so later configuration changes do not extend existing holds. |
+| `CHECKOUT_HOLD` | `15m` | Time to pay a new online booking. Guest and customer forms show the configured duration for BLIK and online cards. The email includes the booking deadline in Warsaw time. The signed payment page counts down from the stored deadline using server time and checks payment status again at expiry. The deadline is fixed at creation so later configuration changes do not extend existing holds. |
 | `CHECKOUT_BATCH_SIZE` | `50` | Limits work per pass and database load. |
 | `CHECKOUT_MAX_ATTEMPTS` | `6` | Bounds automatic recovery when the provider is unavailable. |
 | `CHECKOUT_RETRY_DELAY` | `2m` | Spaces retries and permits another instance to reclaim interrupted work. |

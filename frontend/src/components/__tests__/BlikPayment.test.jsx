@@ -12,6 +12,8 @@ import RegisterOrderLoggedForm from "../RegisterOrderLoggedForm";
 import RegisterOrderWithoutAccForm from "../RegisterOrderWithoutAccForm";
 import StatusBadge from "../common/StatusBadge";
 
+vi.mock("../../api/paymentService", () => ({ getCheckoutHold: async () => ({ seconds: 75 }) }));
+
 vi.mock("../../hooks/useOffers", () => ({ default: () => ({ offers: [] }) }));
 
 it.each([
@@ -38,5 +40,13 @@ it.each([
   expect(within(select).getAllByRole("option")).toHaveLength(4);
   await userEvent.selectOptions(select, within(select).getByRole("option", { name: "BLIK" }));
   expect(select).toHaveValue("BLIK_ONLINE");
+  const notice = i18n.t("payment.holdNotice", { time: "01:15" });
+  expect(await screen.findByText(notice)).toBeVisible();
+  await userEvent.selectOptions(select, "KARTA_ONLINE");
+  expect(screen.getByText(notice)).toBeVisible();
+  for (const method of ["KARTA_NA_MIEJSCU", "GOTOWKA"]) {
+    await userEvent.selectOptions(select, method);
+    expect(screen.queryByText(notice)).toBeNull();
+  }
   expect(screen.getByText("BLIK", { selector: "span" })).toBeVisible();
 });

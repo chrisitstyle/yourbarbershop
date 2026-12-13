@@ -77,7 +77,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
                     p.idPayment, p.paymentMethod, p.paymentStatus, p.stripeCheckoutIdempotencyKey,
                     p.amount, p.currency, coalesce(o.bookedOffer.name, g.bookedOffer.name)),
                 p.stripeCheckoutSessionId, coalesce(o.orderStatus, g.orderStatus), coalesce(o.visitDate, g.visitDate),
-                case when p.checkoutReviewDueAt is null then p.checkoutHoldUntil else null end)
+                p.checkoutHoldUntil, p.checkoutReviewDueAt)
             from Payment p left join p.order o left join p.guestOrder g where p.idPayment = :paymentId
             """)
     Optional<PaymentLinkPaymentData> findPaymentLinkSnapshot(long paymentId);

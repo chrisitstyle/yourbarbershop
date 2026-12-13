@@ -653,6 +653,13 @@
     "or": "or"
   },
   "payment": {
+    "holdNotice": "Time to pay after booking: {{time}} (min:sec).",
+    "underReview": "Your payment is under review.",
+    "holdHint": "Your booking email will include the payment deadline.",
+    "deadline": "Pay by {{date}}.",
+    "remaining": "Time remaining:",
+    "deadlinePassed": "The payment deadline has passed.",
+    "statusError": "Could not check the payment status. Refresh the page to try again.",
     "successTitle": "Back from Stripe Checkout",
     "successMessage": "Once Stripe confirms your payment, we will email your booking confirmation.",
     "cancelTitle": "Payment was not completed",

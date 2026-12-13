@@ -9,6 +9,8 @@ import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutSer
 import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutSessionDetails;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
+import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
+
 import java.time.Clock;
 import java.time.LocalDateTime;
 
@@ -44,6 +46,12 @@ public class PaymentLinkService {
         PaymentLinkToken paymentLinkToken = paymentLinkTokenService.verifyToken(token);
 
         return resolveForPayment(paymentLinkToken.paymentId());
+    }
+
+    public PaymentLinkStatusDTO getStatus(String token) {
+        var payment = paymentQueryService.getPayment(paymentLinkTokenService.verifyToken(token).paymentId());
+        return new PaymentLinkStatusDTO(payment.holdUntil(), clock.instant(), payment.checkoutRequest().paymentStatus(),
+                payment.orderStatus(), payment.reviewDueAt() != null);
     }
 
     /** Resolves Checkout for a verified link or an already authorized reservation request. */
@@ -88,7 +96,7 @@ public class PaymentLinkService {
 
         switch (checkoutRequest.paymentStatus()) {
             case OCZEKUJE_NA_PLATNOSC -> {
-                if (payment.holdUntil() == null || !clock.instant().isBefore(payment.holdUntil())) {
+                if (payment.reviewDueAt() != null || payment.holdUntil() == null || !clock.instant().isBefore(payment.holdUntil())) {
                     throw new PaymentLinkUnavailableException("Minął termin płatności online");
                 }
             }

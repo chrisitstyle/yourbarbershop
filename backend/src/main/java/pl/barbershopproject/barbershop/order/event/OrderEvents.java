@@ -135,7 +135,8 @@ public class OrderEvents {
                 order.getUser().getFirstname(),
                 order.getVisitDate(),
                 order.getBookedOffer().getName(),
-                order.getBookedOffer().getPrice()
+                order.getBookedOffer().getPrice(),
+                payment.getCheckoutHoldUntil()
         ));
     }
 }

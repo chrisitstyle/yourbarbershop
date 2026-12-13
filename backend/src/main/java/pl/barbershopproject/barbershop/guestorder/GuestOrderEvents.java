@@ -138,7 +138,8 @@ class GuestOrderEvents {
                 guestOrder.getFirstname(),
                 guestOrder.getVisitDate(),
                 guestOrder.getBookedOffer().getName(),
-                guestOrder.getBookedOffer().getPrice()
+                guestOrder.getBookedOffer().getPrice(),
+                payment.getCheckoutHoldUntil()
         ));
     }
 }

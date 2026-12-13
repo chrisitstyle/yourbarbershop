@@ -1,6 +1,7 @@
 package pl.barbershopproject.barbershop.payment.event;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 /**
@@ -22,6 +23,7 @@ public record OnlinePaymentPendingEvent(
         String firstname,
         LocalDateTime visitDate,
         String offerName,
-        BigDecimal offerCost
+        BigDecimal offerCost,
+        Instant holdUntil
 ) {
 }

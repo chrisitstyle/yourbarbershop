@@ -653,6 +653,13 @@
     "or": "lub"
   },
   "payment": {
+    "holdNotice": "Czas na płatność od rezerwacji: {{time}} (min:s).",
+    "underReview": "Trwa weryfikacja płatności.",
+    "holdHint": "Termin płatności znajdziesz w wiadomości e-mail po rezerwacji.",
+    "deadline": "Termin płatności: {{date}}.",
+    "remaining": "Pozostały czas:",
+    "deadlinePassed": "Termin płatności minął.",
+    "statusError": "Nie udało się sprawdzić stanu płatności. Odśwież stronę, aby spróbować ponownie.",
     "successTitle": "Powrót ze Stripe Checkout",
     "successMessage": "Gdy Stripe potwierdzi płatność, wyślemy potwierdzenie rezerwacji e-mailem.",
     "cancelTitle": "Płatność nie została ukończona",

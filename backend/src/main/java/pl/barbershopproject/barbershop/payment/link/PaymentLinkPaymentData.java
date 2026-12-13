@@ -20,6 +20,7 @@ public record PaymentLinkPaymentData(
         String stripeCheckoutSessionId,
         OrderStatus orderStatus,
         LocalDateTime visitDate,
-        Instant holdUntil
+        Instant holdUntil,
+        Instant reviewDueAt
 ) {
 }

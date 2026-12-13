@@ -15,6 +15,7 @@ import pl.barbershopproject.barbershop.payment.event.OnlinePaymentPendingEvent;
 import pl.barbershopproject.barbershop.user.User;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.Month;
 
@@ -59,6 +60,8 @@ class OrderEventsTest {
         when(order.getBookedOffer()).thenReturn(bookedOffer);
         when(order.getVisitDate()).thenReturn(visitDate);
 
+        Instant deadline = Instant.parse("2030-01-01T10:12:34Z");
+        when(payment.getCheckoutHoldUntil()).thenReturn(deadline);
         when(payment.getIdPayment()).thenReturn(15L);
         when(payment.getPaymentMethod())
                 .thenReturn(method);
@@ -71,12 +74,13 @@ class OrderEventsTest {
                 argThat((Object event) ->
                         event instanceof OnlinePaymentPendingEvent(
                                 Long paymentId, String email, String firstname, LocalDateTime date, String offerName,
-                                BigDecimal offerCost
+                                BigDecimal offerCost, Instant holdUntil
                         )
                                 && paymentId.equals(15L)
                                 && email.equals("customer@example.com")
                                 && firstname.equals("Jan")
                                 && date.equals(visitDate)
+                                && deadline.equals(holdUntil)
                                 && offerName.equals("Strzyżenie")
                                 && offerCost.compareTo(
                                 BigDecimal.valueOf(80)

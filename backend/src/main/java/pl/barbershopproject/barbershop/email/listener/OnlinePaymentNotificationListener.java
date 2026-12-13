@@ -10,6 +10,8 @@ import pl.barbershopproject.barbershop.email.template.OnlinePaymentPendingEmailT
 import pl.barbershopproject.barbershop.payment.link.PaymentLinkGenerator;
 import pl.barbershopproject.barbershop.payment.event.OnlinePaymentPendingEvent;
 
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
+
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
@@ -42,6 +44,9 @@ public class OnlinePaymentNotificationListener {
 
         String formattedDate = event.visitDate().format(POLISH_FORMATTER);
 
+        String deadline = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss z", Locale.forLanguageTag("pl"))
+                .withZone(BUSINESS_ZONE).format(event.holdUntil());
+
         String offerCost =
                 String.valueOf(event.offerCost());
 
@@ -53,6 +58,7 @@ public class OnlinePaymentNotificationListener {
                         formattedDate,
                         event.offerName(),
                         offerCost,
+                        deadline,
                         paymentLink
                 ),
                 OnlinePaymentPendingEmailTemplate.html(
@@ -60,6 +66,7 @@ public class OnlinePaymentNotificationListener {
                         formattedDate,
                         event.offerName(),
                         offerCost,
+                        deadline,
                         paymentLink
                 )
         );

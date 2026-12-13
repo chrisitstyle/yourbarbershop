@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.payment.link;
 
 import org.junit.jupiter.api.Test;
+import java.time.Duration;
+import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -40,6 +42,9 @@ class PaymentLinkControllerTest {
     private PaymentLinkService paymentLinkService;
 
     @MockitoBean
+    private CheckoutReconciliationProperties checkoutProperties;
+
+    @MockitoBean
     private JwtService jwtService;
 
     @MockitoBean
@@ -47,6 +52,15 @@ class PaymentLinkControllerTest {
 
     @MockitoBean
     private StringRedisTemplate stringRedisTemplate;
+
+    @Test
+    void holdReflectsConfiguredDuration() throws Exception {
+        when(checkoutProperties.hold()).thenReturn(Duration.ofSeconds(75));
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/payments/link/hold"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.seconds").value(75));
+    }
 
     @Test
     void resolveCheckout_ReturnsCheckoutUrl() throws Exception {
