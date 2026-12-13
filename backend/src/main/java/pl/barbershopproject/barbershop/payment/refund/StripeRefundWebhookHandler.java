@@ -47,6 +47,9 @@ public class StripeRefundWebhookHandler {
         StripeRefundClient.StripeRefundResponse stripeRefund =
                 stripeRefundClient.retrieveRefund(stripeRefundId);
 
+        if (stripeRefund == null || !stripeRefundId.equals(stripeRefund.id())) {
+            throw new IllegalStateException("Stripe returned a different refund");
+        }
         Long paymentRefundId = findPaymentRefundId(stripeRefund);
 
         if (paymentRefundId != null) {

@@ -27,6 +27,11 @@ public record RefundSucceededEvent(
         String customerEmail,
         String customerFirstname,
         BigDecimal amount,
-        String currency
+        String currency,
+        boolean lateCapture
 ) {
+    public RefundSucceededEvent(Long refundId, Long reservationId, ReservationType reservationType, String customerEmail,
+                                String customerFirstname, BigDecimal amount, String currency) {
+        this(refundId, reservationId, reservationType, customerEmail, customerFirstname, amount, currency, false);
+    }
 }

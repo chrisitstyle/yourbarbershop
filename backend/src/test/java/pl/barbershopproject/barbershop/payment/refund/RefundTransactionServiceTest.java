@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -9,6 +10,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
@@ -46,7 +48,7 @@ class RefundTransactionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new RefundTransactionService(payments, refunds, clock);
+        service = new RefundTransactionService(payments, refunds, clock, Mockito.mock(EntityManager.class), Mockito.mock(LateRefundAudit.class));
     }
 
     @Test

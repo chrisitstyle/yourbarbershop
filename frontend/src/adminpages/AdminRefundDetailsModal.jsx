@@ -1,5 +1,6 @@
 import { Alert, Badge, Button, Modal, Spinner } from "react-bootstrap";
 import { useQuery } from "@tanstack/react-query";
+import { refundReasonKey } from "./utils/refundReason";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -134,7 +135,7 @@ const RefundDetailRow = ({ label, value }) => (
  * @param {object|null} props.refund - Selected refund history entry.
  * @param {Function} [props.onRefundUpdated] - Called after a successful manual refresh.
  */
-const AdminRefundDetailsModal = ({ show, onHide, refund, onRefundUpdated }) => {
+const AdminRefundDetailsModal = ({ show, onHide, refund, onRefundUpdated, onOpenIncident }) => {
   const { t, i18n } = useTranslation();
 
   const refundId = refund?.refundId;
@@ -296,6 +297,22 @@ const AdminRefundDetailsModal = ({ show, onHide, refund, onRefundUpdated }) => {
                 label={t("admin.refundDetails.refundId")}
                 value={`#${refundDetails.refundId}`}
               />
+
+              <RefundDetailRow
+                label={t("admin.refundHistory.reason")}
+                value={t(refundReasonKey(refundDetails.lateCaptureIncidentId))}
+              />
+
+              {refundDetails.lateCaptureIncidentId != null && (
+                <RefundDetailRow
+                  label={t("admin.refundDetails.incidentId")}
+                  value={onOpenIncident ? (
+                    <Button variant="link" className="p-0" onClick={() => onOpenIncident(refundDetails.lateCaptureIncidentId)}>
+                      {t("admin.incidents.openIncident", { id: refundDetails.lateCaptureIncidentId })}
+                    </Button>
+                  ) : `#${refundDetails.lateCaptureIncidentId}`}
+                />
+              )}
 
               <RefundDetailRow
                 label={t("admin.refundDetails.paymentId")}

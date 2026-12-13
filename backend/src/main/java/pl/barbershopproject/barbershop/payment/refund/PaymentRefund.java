@@ -5,8 +5,8 @@ import lombok.*;
 import pl.barbershopproject.barbershop.payment.Payment;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
-
 
 /**
  * Represents a refund associated with a payment.
@@ -67,6 +67,19 @@ public class PaymentRefund {
 
     @Column(name = "failure_reason", length = 1000)
     private String failureReason;
+
+    @Column(name = "late_capture_id", unique = true)
+    private Long lateCaptureId;
+
+    @Column(name = "first_submission_at")
+    private Instant firstSubmissionAt;
+
+    public Instant submissionDeadline() {
+        return firstSubmissionAt == null ? null : firstSubmissionAt.plus(Duration.ofHours(23));
+    }
+
+    @Column(name = "last_submission_at")
+    private Instant lastSubmissionAt;
 
     @Version
     @Column(name = "version", nullable = false)

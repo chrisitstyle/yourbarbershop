@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -19,6 +20,12 @@ import java.util.Optional;
  */
 public interface PaymentRefundRepository extends JpaRepository<PaymentRefund, Long>,
         JpaSpecificationExecutor<PaymentRefund> {
+
+    @Query(value = """
+            SELECT p.id_payment FROM payment p WHERE p.id_payment =
+            (SELECT r.id_payment FROM payment_refund r WHERE r.id_payment_refund=:refundId) FOR UPDATE
+            """, nativeQuery = true)
+    Long lockPaymentForRefund(Long refundId);
 
     Optional<PaymentRefund> findByStripeRefundId(String stripeRefundId);
 

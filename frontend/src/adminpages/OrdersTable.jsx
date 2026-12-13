@@ -207,7 +207,7 @@ const OrderRow = memo(function OrderRow({
  * @param {object} props - Component properties.
  * @param {Function} props.onDeleteOrder - Deletes a reservation.
  */
-const OrdersTable = ({ onDeleteOrder }) => {
+const OrdersTable = ({ onDeleteOrder, onOpenIncident }) => {
   const { orders, isLoading, error, refetch } = useOrders();
 
   const navigate = useNavigate();
@@ -436,6 +436,7 @@ const OrdersTable = ({ onDeleteOrder }) => {
 
       {/* Existing read-only refund details modal */}
       <AdminRefundDetailsModal
+        onOpenIncident={onOpenIncident}
         show={selectedRefund !== null}
         onHide={closeRefundDetails}
         refund={selectedRefund}

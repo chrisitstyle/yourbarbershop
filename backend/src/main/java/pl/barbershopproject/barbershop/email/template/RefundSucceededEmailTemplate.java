@@ -40,7 +40,7 @@ public final class RefundSucceededEmailTemplate {
 
                 Potwierdzamy, że zwrot płatności za anulowaną
                 rezerwację w YourBarbershop został pomyślnie
-                zrealizowany przez Stripe.
+                zrealizowany przez Stripe.%s
 
                 Kwota zwrotu: %s
                 Rezerwacja: %s
@@ -59,6 +59,7 @@ public final class RefundSucceededEmailTemplate {
                 To jest wiadomość automatyczna.
                 """.formatted(
                 customerFirstname(event),
+                lateCaptureMessage(event),
                 formatAmount(event),
                 reservationDescription(event),
                 event.refundId());
@@ -150,7 +151,7 @@ public final class RefundSucceededEmailTemplate {
                                           line-height:1.7;">
                                   Potwierdzamy, że zwrot płatności
                                   za anulowaną rezerwację został
-                                  pomyślnie zrealizowany przez Stripe.
+                                  pomyślnie zrealizowany przez Stripe.%s
                                 </p>
 
                                 <table role="presentation"
@@ -266,6 +267,7 @@ public final class RefundSucceededEmailTemplate {
                 </html>
                 """.formatted(
                 safeFirstname,
+                lateCaptureMessage(event),
                 safeFormattedAmount,
                 safeReservationDescription,
                 safeRefundId);
@@ -277,6 +279,10 @@ public final class RefundSucceededEmailTemplate {
      * @param event refund notification event
      * @return customer first name or a generic salutation
      */
+    private static String lateCaptureMessage(RefundSucceededEvent event) {
+        return event.lateCapture() ? " Zwróciliśmy spóźnioną wpłatę. Rezerwacja pozostaje anulowana." : "";
+    }
+
     private static String customerFirstname(
             RefundSucceededEvent event
     ) {

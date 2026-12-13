@@ -1,5 +1,25 @@
 {
   "enums": {
+    "AWAITING_DECISION": "Awaiting decision",
+    "INITIATED": "Refund initiated",
+    "PROCESSING": "Refund processing",
+    "RESOLVED": "Resolved",
+    "NEEDS_REVIEW": "Requires review",
+    "ORDER": "Registered booking",
+    "GUEST_ORDER": "Guest booking",
+    "OFFER": "Service",
+    "ORDER_CREATED": "Booking created",
+    "ORDER_UPDATED": "Booking updated",
+    "ORDER_DELETED": "Booking deleted",
+    "GUEST_ORDER_CREATED": "Guest booking created",
+    "GUEST_ORDER_UPDATED": "Guest booking updated",
+    "GUEST_ORDER_DELETED": "Guest booking deleted",
+    "OFFER_CREATED": "Service created",
+    "OFFER_UPDATED": "Service updated",
+    "OFFER_DELETED": "Service deleted",
+    "USER_CREATED": "User created",
+    "USER_UPDATED": "User updated",
+    "USER_DELETED": "User deleted",
     "NOWE": "New",
     "ZREALIZOWANE": "Completed",
     "ANULOWANE": "Cancelled",
@@ -8,6 +28,10 @@
     "ADMIN": "Administrator",
 
     "GOTOWKA": "Cash",
+    "LATE_REFUND_REQUESTED": "Late payment refund requested",
+    "LATE_REFUND_RECHECKED": "Late payment refund rechecked",
+    "LATE_REFUND_STATUS_CHANGED": "Late payment refund status changed",
+    "LATE_REFUND_REVIEW_REQUIRED": "Late payment refund requires review",
     "PAYMENT_CAPTURE_REQUIRES_REVIEW": "Payment capture requires review",
     "BLIK_ONLINE": "BLIK",
     "KARTA_ONLINE": "Card online",
@@ -29,7 +53,7 @@
       "orders": "Appointments",
       "gallery": "Gallery",
       "audit": "System",
-      "refunds": "Refunds"
+      "payments": "Payments"
     },
     "actions": {
       "showOffers": "Show services",
@@ -56,6 +80,8 @@
       "modalTitle": "Change Details"
     },
     "common": {
+      "previousPage": "Previous page",
+      "nextPage": "Next page",
       "action": "Action",
       "edit": "Edit",
       "delete": "Delete",
@@ -244,7 +270,105 @@
       }
     },
 
+    "incidents": {
+      "dismiss": "Dismiss dialog",
+      "checkout": "Bookings to review",
+      "late": "Late payments",
+      "refresh": "Refresh",
+      "apply": "Apply filters",
+      "reset": "Reset filters",
+      "all": "All",
+      "matches": "Matching incidents: {{count}}",
+      "overdue": "Overdue",
+      "openIncident": "Open incident #{{id}}",
+      "verify": "Verify Stripe session",
+      "verifyHint": "After the payment deadline, verification may expire an open session. The server checks whether payment was collected.",
+      "supportCase": "Stripe Support case reference",
+      "absenceWarning": "This operation can cancel the booking and release the slot. It requires evidence from Stripe Support and at least 48 hours since the attempt began. A missing session ID, a timeout or an empty Dashboard search is insufficient.",
+      "evidence": "Stripe Support has confirmed that this payment has no payable session, pending payment or captured charge.",
+      "confirmAbsence": "Confirm absence and release slot",
+      "absenceUnavailable": "The server does not currently permit manual release of this slot.",
+      "refund": "Refund payment",
+      "recheck": "Recheck refund",
+      "confirm": "Confirm operation",
+      "back": "Back",
+      "wait": "Verification is in progress. Please wait for the outcome.",
+      "refundWarning": "Confirm a full refund of the amount shown. The booking will remain cancelled. BLIK refunds can take up to 120 minutes to process.",
+      "recheckWarning": "The server will verify the previous operation. It may recover or import an existing refund, or replay the reserved operation using its original idempotency key.",
+      "refundState": "Refund status: {{status}}",
+      "unknownReason": "Further investigation is required.",
+      "detail": {
+        "checkout": "Booking review · payment #{{id}}",
+        "late": "Late payment · incident #{{id}}"
+      },
+      "outcomes": {
+        "lateCapture": "Funds were captured for a cancelled booking. Review the incident in Late payments.",
+        "unknown": "Inconclusive result. Check the payment state before taking further action.",
+        "paid": "Payment collection was confirmed.",
+        "expired": "The payment expired, the booking was cancelled and its slot released.",
+        "terminal": "Verification finished. See the payment and booking statuses for the current outcome."
+      },
+      "fields": {
+        "incidentId": "Incident ID",
+        "paymentId": "Payment ID",
+        "idPayment": "Payment ID",
+        "reservationId": "Booking ID",
+        "reservationType": "Booking type",
+        "paymentMethod": "Payment method",
+        "amount": "Amount",
+        "detectedAt": "Detected at",
+        "paymentStatus": "Payment status",
+        "reservationStatus": "Booking status",
+        "paymentIntentId": "Stripe PaymentIntent ID",
+        "stripeCheckoutSessionId": "Stripe Checkout Session ID",
+        "checkoutReviewReason": "Escalation reason",
+        "attemptCount": "Reconciliation attempts",
+        "checkoutHoldUntil": "Payment deadline",
+        "checkoutReviewDueAt": "Intervention deadline",
+        "handlingStatus": "Incident handling status",
+        "refundId": "Refund ID",
+        "refundStatus": "Refund status",
+        "stripeRefundId": "Stripe Refund ID",
+        "unavailableReason": "Reason refund is unavailable",
+        "reviewReason": "Reason for review"
+      },
+      "errors": {
+        "400": "Invalid request. Check the identifiers and form.",
+        "401": "Your session expired. Sign in again.",
+        "403": "Administrator access is required.",
+        "404": "The incident was not found.",
+        "409": "This operation conflicts with the current state. Review the incident details.",
+        "502": "Stripe verification failed. Check the current incident state.",
+        "503": "The service is temporarily unavailable. Refresh the data.",
+        "other": "The request outcome could not be confirmed. Refresh the data before another operation."
+      },
+      "reasons": {
+        "RETRY_LIMIT": "Retry limit reached",
+        "ORIGINAL_POST_UNAVAILABLE": "Original request cannot be replayed",
+        "STRIPE_STATE_UNRESOLVED": "Session state is inconclusive",
+        "STRIPE_VERIFICATION_FAILED": "Session verification failed",
+        "STRIPE_VERIFICATION_UNAVAILABLE": "Stripe verification unavailable",
+        "AMBIGUOUS_REFUND_HISTORY": "Ambiguous refund history",
+        "BLIK_REFUND_WINDOW_UNVERIFIED_OR_EXPIRED": "BLIK refund window unverified or expired",
+        "CAPTURE_MISMATCH": "Charge data mismatch",
+        "CAPTURE_OR_RESERVATION_MISMATCH": "Charge or booking mismatch",
+        "PARTIAL_OR_UNVERIFIED_REFUND": "Partial or unverified refund",
+        "PAYMENT_INTENT_MISMATCH": "PaymentIntent mismatch",
+        "RECORDED_REFUND_MISSING": "Recorded refund not found",
+        "REFUND_BALANCE_MISMATCH": "Refundable balance mismatch",
+        "REFUND_ID_MISMATCH": "Refund ID mismatch",
+        "REFUND_OWNER_MISMATCH": "Refund ownership mismatch",
+        "UNVERIFIED_REFUND_STATUS": "Unverified refund status",
+        "IDEMPOTENCY_WINDOW_ELAPSED": "Idempotency window elapsed",
+        "INVALID_AMOUNT_OR_CURRENCY": "Invalid amount or currency"
+      }
+    },
     "refundHistory": {
+      "reason": "Refund reason",
+      "reasons": {
+        "reservationCancellation": "Reservation cancellation",
+        "latePayment": "Late payment"
+      },
       "title": "Refund History",
       "description": "Manage Stripe payment refunds",
       "completed": "Completed",
@@ -275,6 +399,7 @@
     },
 
     "refundDetails": {
+      "incidentId": "Related incident ID",
       "title": "Refund details #{{refundId}}",
       "loading": "Loading refund details...",
       "loadingError": "Unable to retrieve the latest refund status.",

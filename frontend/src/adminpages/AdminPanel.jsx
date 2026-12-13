@@ -24,6 +24,7 @@ import OrdersTable from "./OrdersTable";
 import GuestOrdersTable from "./GuestOrdersTable.jsx";
 import GallerySettings from "./GallerySettings.jsx";
 import AuditLogsTable from "./AuditLogsTable.jsx";
+import PaymentIncidents from "./PaymentIncidents";
 import AdminRefundHistory from "./AdminRefundHistory.jsx";
 
 /**
@@ -38,6 +39,7 @@ const AdminPanel = () => {
   const queryClient = useQueryClient();
 
   const [activeView, setActiveView] = useState(null);
+  const [linkedIncident, setLinkedIncident] = useState(null);
   const [openMenu, setOpenMenu] = useState(null);
 
   const menuBarRef = useRef(null);
@@ -54,7 +56,8 @@ const AdminPanel = () => {
    *
    * @param {string} view - Administrative module identifier.
    */
-  const selectView = useCallback((view) => {
+  const selectView = useCallback((view, incidentId = null) => {
+    setLinkedIncident(incidentId);
     setActiveView(view);
     setOpenMenu(null);
   }, []);
@@ -261,12 +264,14 @@ const AdminPanel = () => {
     },
     {
       icon: faMoneyBillTransfer,
-      label: t("admin.menu.refunds"),
+      label: t("admin.menu.payments"),
       actions: [
         {
           view: "refundHistory",
           label: t("admin.actions.showRefundHistory"),
         },
+        { view: "checkout", label: t("admin.incidents.checkout") },
+        { view: "late", label: t("admin.incidents.late") },
       ],
     },
     {
@@ -294,6 +299,7 @@ const AdminPanel = () => {
   /**
    * Maps navigation identifiers to administrative components.
    */
+  const openLateIncident = (id) => selectView("late", id);
   const views = {
     addOffer: <AddOffer onAddOffer={handleAddOffer} />,
 
@@ -303,13 +309,15 @@ const AdminPanel = () => {
 
     users: <UsersTable onDeleteUser={handleDeleteUser} />,
 
-    orders: <OrdersTable onDeleteOrder={handleDeleteOrder} />,
+    orders: <OrdersTable onOpenIncident={openLateIncident} onDeleteOrder={handleDeleteOrder} />,
 
     guestorders: (
-      <GuestOrdersTable onDeleteGuestOrder={handleDeleteGuestOrder} />
+      <GuestOrdersTable onOpenIncident={openLateIncident} onDeleteGuestOrder={handleDeleteGuestOrder} />
     ),
 
-    refundHistory: <AdminRefundHistory />,
+    refundHistory: <AdminRefundHistory onOpenIncident={openLateIncident} />,
+    checkout: <PaymentIncidents kind="checkout" />,
+    late: <PaymentIncidents kind="late" initialIncidentId={linkedIncident} />,
 
     gallerysettings: <GallerySettings />,
 

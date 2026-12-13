@@ -1,10 +1,12 @@
-
 package pl.barbershopproject.barbershop.payment.refund;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.order.Order;
@@ -35,6 +37,8 @@ public class StripeRefundStatusSynchronizer {
     private final PaymentRefundRepository paymentRefundRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final LateRefundAudit audit;
+    private final EntityManager em;
 
     /**
      * Synchronizes a refund with the latest response received from Stripe.
@@ -46,15 +50,18 @@ public class StripeRefundStatusSynchronizer {
      * @param stripeRefund verified Stripe refund response
      * @return current persisted refund result
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RefundResult synchronizeRefund(
             Long refundId,
             StripeRefundClient.StripeRefundResponse stripeRefund
     ) {
+        paymentRefundRepository.lockPaymentForRefund(refundId);
         PaymentRefund paymentRefund = paymentRefundRepository
                 .findForUpdateByIdPaymentRefund(refundId)
                 .orElseThrow(() -> new IllegalStateException("Payment refund not found: " + refundId));
 
+        em.refresh(paymentRefund, LockModeType.PESSIMISTIC_WRITE);
+        em.refresh(paymentRefund.getPayment(), LockModeType.PESSIMISTIC_WRITE);
         validateStripeRefund(paymentRefund, stripeRefund);
 
         RefundStatus currentStatus = paymentRefund.getRefundStatus();
@@ -70,6 +77,7 @@ public class StripeRefundStatusSynchronizer {
                 paymentRefund.setFailureReason("Conflicting terminal refund statuses");
 
                 paymentRefund.setCompletedAt(null);
+                audit.statusChanged(paymentRefund);
 
                 return toRefundResult(paymentRefund);
             }
@@ -91,14 +99,20 @@ public class StripeRefundStatusSynchronizer {
 
         if (receivedStatus == RefundStatus.SUCCEEDED && payment.getPaymentStatus() != PaymentStatus.ZWROCONA) {
             payment.setPaymentStatus(PaymentStatus.ZWROCONA);
-            publishRefundSucceededNotification(paymentRefund);
+            if (paymentRefund.getLateCaptureId() == null || !audit.previouslyConfirmed(paymentRefund)) {
+                publishRefundSucceededNotification(paymentRefund);
+            }
         } else if (
                 (receivedStatus == RefundStatus.FAILED
                         || receivedStatus == RefundStatus.CANCELED)
                         && payment.getPaymentStatus()
                         == PaymentStatus.ZWROCONA
         ) {
-            payment.setPaymentStatus(PaymentStatus.OPLACONA);
+            payment.setPaymentStatus(paymentRefund.getLateCaptureId() == null
+                    ? PaymentStatus.OPLACONA : audit.capturedStatus(paymentRefund));
+        }
+        if (currentStatus != receivedStatus) {
+            audit.statusChanged(paymentRefund);
         }
 
         return toRefundResult(paymentRefund);
@@ -172,7 +186,7 @@ public class StripeRefundStatusSynchronizer {
                     customerEmail,
                     customerFirstname,
                     paymentRefund.getAmount(),
-                    paymentRefund.getCurrency());
+                    paymentRefund.getCurrency(), paymentRefund.getLateCaptureId() != null);
 
             eventPublisher.publishEvent(event);
 
@@ -215,6 +229,11 @@ public class StripeRefundStatusSynchronizer {
                 .getStripePaymentIntentId();
 
         String currency = paymentRefund.getCurrency();
+        if (paymentRefund.getLateCaptureId() != null
+                && (paymentRefund.getAmount().compareTo(paymentRefund.getPayment().getAmount()) != 0
+                || !paymentRefund.getPayment().getCurrency().equalsIgnoreCase(currency))) {
+            throw new IllegalStateException("Late capture requires the full payment amount and currency");
+        }
         if (!PaymentAmountConverter.isSupportedCurrency(currency)
                 || PaymentAmountConverter.toMinorUnits(paymentRefund.getAmount(), currency) != stripeRefund.amount()
                 || !Objects.equals(expectedPaymentIntentId, stripeRefund.paymentIntentId())

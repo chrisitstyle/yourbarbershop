@@ -1,11 +1,13 @@
-
 package pl.barbershopproject.barbershop.payment.refund;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
+import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
+
+import java.time.Clock;
 
 /**
  * Coordinates full Stripe refunds without holding a database transaction
@@ -15,6 +17,9 @@ import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconcilia
 @RequiredArgsConstructor
 public class StripeRefundService {
 
+    private final LateCaptureVerifier lateVerifier;
+    private final LatePaymentIncidentQuery incidents;
+    private final Clock clock;
     private final StripeRefundClient stripeRefundClient;
     private final RefundTransactionService refundTransactionService;
     private final StripeRefundStatusSynchronizer refundStatusSynchronizer;
@@ -37,10 +42,16 @@ public class StripeRefundService {
                         .orElseThrow(RefundAlreadySubmittedException::new);
 
         try {
-            StripeRefundClient.StripePaymentIntentResponse paymentIntent = stripeRefundClient
-                    .retrievePaymentIntent(refundReservation.paymentIntentId());
-
-            validatePaymentIntent(paymentIntent, refundReservation);
+            if (refundReservation.incidentId() != null) {
+                var existing = verifyLateReservation(refundReservation);
+                if (existing != null) return refundStatusSynchronizer.synchronizeRefund(refundId, existing);
+                if (!clock.instant().isBefore(refundReservation.safeUntil())) {
+                    throw new IllegalStateException("Stripe idempotency window elapsed");
+                }
+            } else {
+                validatePaymentIntent(stripeRefundClient.retrievePaymentIntent(refundReservation.paymentIntentId()),
+                        refundReservation);
+            }
 
             StripeRefundClient.StripeRefundResponse stripeRefund = stripeRefundClient.createFullRefund(
                             refundReservation.paymentIntentId(),
@@ -53,10 +64,21 @@ public class StripeRefundService {
             return refundStatusSynchronizer.synchronizeRefund(refundReservation.refundId(), stripeRefund);
 
         } catch (RestClientException | IllegalStateException exception) {
-            refundTransactionService.markReconciliationRequired(refundReservation.refundId());
+            refundTransactionService.markReconciliationRequired(refundReservation.refundId(), refundReservation.claimVersion());
 
             throw new RefundReconciliationRequiredException(exception);
         }
+    }
+
+    private StripeRefundClient.StripeRefundResponse verifyLateReservation(RefundTransactionService.RefundReservation reservation) {
+        var current = incidents.get(reservation.incidentId());
+        if (!current.eligible() || !reservation.refundId().equals(current.refundId())
+                || !current.paymentIntentId().equals(reservation.paymentIntentId())
+                || !current.currency().equalsIgnoreCase(reservation.currency())
+                || PaymentAmountConverter.toMinorUnits(current.amount(), current.currency()) != reservation.amountInMinorUnits()) {
+            throw new IllegalStateException("Late capture changed");
+        }
+        return lateVerifier.verify(current);
     }
 
 

@@ -361,7 +361,7 @@ Online payment flow:
 4. The frontend redirects the customer to Stripe Checkout.
 5. Stripe sends webhook events to `POST /stripe/webhook`.
 6. The signed webhook must identify the local online payment and match its amount and PLN currency. A `paid` Checkout Session or a `succeeded` PaymentIntent settles a pending payment and sets `paid_at`. Returning to the success page only displays instructions.
-7. Expiry cancels the active reservation and releases its slot once. For a late capture on a closed reservation, staff can find the payment and Stripe intent IDs, amount, and previous statuses under `PAYMENT_CAPTURE_REQUIRES_REVIEW` in the admin audit log. The payment and audit entry commit together. Staff must check the charge and refund history before initiating a refund in Stripe. It never reopens a slot or sends a booking confirmation. An expired payment keeps its terminal status.
+7. Expiry cancels the active reservation and releases its slot once. For a late capture on a closed reservation, staff can find the payment and Stripe intent IDs, amount, and previous statuses under `PAYMENT_CAPTURE_REQUIRES_REVIEW` in the admin audit log. The payment and audit entry commit together. Administrators can verify and refund the capture using the late payment incident API described below. It never reopens a slot or sends a booking confirmation. An expired payment keeps its terminal status.
 
 Payment retry flow:
 
@@ -397,6 +397,68 @@ After the deadline, a booking whose creation attempt never started can expire un
 1. Read `GET /admin/checkout-incidents?page=0&size=50`. Investigate by `checkoutReviewDueAt`. Compare the local payment ID with Stripe metadata, request logs, the payment intent and any charges in the correct account and mode.
 2. With a matching session ID, submit `POST /admin/checkout-incidents/{id}/verify-session` with `{"sessionId":"cs_..."}` after the hold. The backend checks the session directly in Stripe before expiring or settling it. A response of `UNKNOWN` leaves the incident open.
 3. When no session ID can be recovered, obtain and retain **Stripe Support confirmation that no payable session, pending payment or captured charge exists** for the original request. After 48 hours from the first attempt (or V12 cutover for a legacy payment), submit `POST /admin/checkout-incidents/{id}/confirm-absence` with `{"stripeSupportCase":"<support case reference>"}`. The time bound covers even the last permitted replay and a full remote session lifetime. The backend checks local state under lock and records the operator, time and case reference. This operation relies on the operator's verification of the case. A missing ID, a timeout or an empty Dashboard search is insufficient evidence. [Stripe session lifetime](https://docs.stripe.com/api/checkout/sessions/create)
+
+#### Payments in the administrator panel
+
+Open **Payments** under `/adminpanel` using an administrator account. The existing navigation mounts one view at a time.
+
+| View | What an administrator can do |
+| --- | --- |
+| Refund history | Search and filter the existing paginated history, see global refund statistics and open refund details. A late capture refund links to its incident. Older refunds without an incident ID appear as booking cancellations. |
+| Bookings to review | Find open cases by booking ID or payment method, ordered by intervention deadline. Open details for the hold deadline, attempt count, Stripe identifiers and available operations. Overdue cases are marked explicitly. |
+| Late payments | Filter by handling status, payment method, booking type and booking ID. Details distinguish the booking, payment, refund and incident statuses and link back to the existing refund details. |
+
+**Investigating Checkout.** Compare the payment with the matching Stripe records. Enter the Checkout Session ID and select **Verify Stripe session**. Verification can expire an open unpaid session after the payment deadline. The panel reads the incident again so a terminal response can be distinguished as collection or expiry, even after the case disappears from the open list. An inconclusive response needs further investigation. To confirm absence, follow the evidence procedure above, enter the Stripe Support case reference, tick the evidence declaration and explicitly confirm release. The backend checks eligibility again under lock.
+
+The existing Checkout list accepts optional `reservationId` and `paymentMethod` filters alongside zero-based `page` and `size`. Its response remains a JSON array. The `X-Total-Count` header counts matching open incidents across all pages. `GET /admin/checkout-incidents/{id}` returns the current snapshot of a payment previously escalated to review. Here `id` is the payment ID. Flyway V14 records the detection timestamp for new escalations. Earlier cases display a dash for the unknown detection time.
+
+**Handling a late payment.** Open the incident and review the booking, amount, currency and payment method. **Refund payment** asks for confirmation of a full refund. The cancelled booking stays cancelled. **Recheck refund** separately asks for confirmation before checking a previous decision. It can recover a submitted refund, import a verified Dashboard refund or replay the previously reserved operation. Both actions use the server's eligibility flags. On a conflict or unavailable Stripe verification, read the refreshed details and review reason before acting again.
+
+| Incident status | Meaning |
+| --- | --- |
+| `AWAITING_DECISION` | An administrator can review and initiate a refund. |
+| `INITIATED` | The refund is reserved or being submitted. |
+| `PROCESSING` | Stripe is processing the refund. A BLIK refund can take up to 120 minutes. |
+| `RESOLVED` | The backend confirmed the successful full refund. |
+| `NEEDS_REVIEW` | Examine the review reason and use recheck when offered. |
+
+The active late payments view polls the backend every 30 seconds while a displayed refund is requested, submitting or pending. Polling only reads status. After an operation, the panel refreshes the incident, lists and applicable refund, booking and audit caches. The total shown in each incident list applies to its server-side filters.
+
+#### Administrator refunds for late captures
+
+A late capture occurs when Stripe confirms collection after the booking closed. The webhook records the capture and an immutable `PAYMENT_CAPTURE_REQUIRES_REVIEW` audit entry in one transaction. Its audit ID identifies the incident, including captures recorded before migration V13. Only an administrator can decide to initiate a full refund. The operation never changes the booking or its appointment slot.
+
+**API** (administrator bearer token)
+
+| Request | Result |
+| --- | --- |
+| `GET /admin/payment-incidents/late-payments?page=0&size=50` | Newest incidents first. Combine optional `handlingStatus`, `paymentMethod`, `reservationType` (`ORDER` or `GUEST_ORDER`) and `reservationId` filters. For example, append `&handlingStatus=NEEDS_REVIEW&paymentMethod=BLIK_ONLINE`. Page size 1–100. Returns `items`, `page`, `size`, `totalElements`. |
+| `GET /admin/payment-incidents/late-payments/42` | Current local evidence and refund outcome for audit incident 42. |
+| `POST /admin/payment-incidents/late-payments/42/refund` | Explicit decision to verify, initiate, import or recheck the full refund. Send an empty request with no query parameters. The response is the current incident. |
+
+Example detail after Stripe accepts a BLIK refund:
+
+~~~json
+{"incidentId":42,"paymentId":17,"reservationId":"8","reservationType":"GUEST_ORDER",
+ "paymentMethod":"BLIK_ONLINE","amount":120.00,"currency":"PLN","paymentIntentId":"pi_example",
+ "detectedAt":"2026-12-10T09:30:00Z","paymentStatus":"WYGASLA","reservationStatus":"ANULOWANE",
+ "handlingStatus":"PROCESSING","refundId":21,"refundStatus":"PENDING","stripeRefundId":"re_example",
+ "refundAvailable":false,"recheckAvailable":false,"unavailableReason":"REFUND_PENDING","reviewReason":null}
+~~~
+
+The backend compares the original audit evidence with the current payment and cancelled booking. It verifies the PaymentIntent metadata, selected method, actual captured charge, PLN amount, dispute flag and refund history directly with Stripe. The payment lock serializes local reservations. V13 links a single `payment_refund` to an incident and retains the original submission key. The server submits the exact full amount. If a Dashboard refund wins the race, Stripe enforces the remaining refundable balance. [PaymentIntents](https://docs.stripe.com/api/payment_intents) · [Charges](https://docs.stripe.com/api/charges) · [Create a refund](https://docs.stripe.com/api/refunds/create)
+
+| Handling status | Operator or UI action |
+| --- | --- |
+| `AWAITING_DECISION` | Show the refund action when `refundAvailable` is true. |
+| `INITIATED` | A local refund has been reserved or claimed. Poll the detail endpoint. |
+| `PROCESSING` | Stripe reports `pending`. BLIK refunds can take up to 120 minutes. |
+| `RESOLVED` | Stripe confirmed a full successful refund. Payment becomes `ZWROCONA`. The after-commit listener sends the refund email and the booking remains cancelled. |
+| `NEEDS_REVIEW` | Inspect `refundStatus`, `unavailableReason` and `reviewReason`. A 409 indicates a qualification or evidence conflict. A 502 indicates that preflight was unavailable. Refresh details after either response. |
+
+For a single independently issued full refund the API can import the verified Stripe object. It tracks pending and requires-action outcomes and closes the incident only on success. A partial refund, multiple refund records, mismatching metadata or inconsistent balances require investigation in Dashboard. The application does not issue the difference. Failed and cancelled local refunds remain visible for follow-up. For BLIK, also check the provider's 730-day submission limit. [Stripe refunds](https://docs.stripe.com/refunds) · [BLIK refunds](https://docs.stripe.com/payments/blik)
+
+After a crash or a lost HTTP response, signed refund webhooks and the existing Refund Reconciliation job can recover a submitted refund. Enable `REFUND_RECONCILIATION_ENABLED` for background polling. The scheduler only reads Stripe. An administrator can repeat the incident POST when `recheckAvailable` is true. When Stripe shows no previous refund, the same reserved operation can be replayed after a two-minute guard and within 23 hours of its first claim. After this window, reconcile existing evidence with Stripe Support. No fresh key is issued. Existing history endpoints include the optional `lateCaptureIncidentId`. [Idempotent requests](https://docs.stripe.com/api/idempotent_requests) · [Stripe refund events](https://docs.stripe.com/api/refunds) · [Signed webhooks](https://docs.stripe.com/webhooks)
 
 #### Administrative cancellation and Stripe refunds
 

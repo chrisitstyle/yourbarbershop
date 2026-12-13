@@ -1,6 +1,6 @@
-
 package pl.barbershopproject.barbershop.payment.refund;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -8,6 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
@@ -53,7 +54,7 @@ class StripeRefundStatusSynchronizerTest {
 
     @BeforeEach
     void setUp() {
-        synchronizer = new StripeRefundStatusSynchronizer(paymentRefundRepository, eventPublisher, clock);
+        synchronizer = new StripeRefundStatusSynchronizer(paymentRefundRepository, eventPublisher, clock, Mockito.mock(LateRefundAudit.class), Mockito.mock(EntityManager.class));
     }
 
     @Test

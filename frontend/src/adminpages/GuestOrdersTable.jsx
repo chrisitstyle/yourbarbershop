@@ -210,7 +210,7 @@ const GuestOrderRow = memo(function GuestOrderRow({
  * @param {object} props - Component properties.
  * @param {Function} props.onDeleteGuestOrder - Deletes a guest reservation.
  */
-const GuestOrdersTable = ({ onDeleteGuestOrder }) => {
+const GuestOrdersTable = ({ onDeleteGuestOrder, onOpenIncident }) => {
   const { guestOrders, isLoading, error, refetch } = useGuestOrders();
 
   const navigate = useNavigate();
@@ -451,6 +451,7 @@ const GuestOrdersTable = ({ onDeleteGuestOrder }) => {
 
       {/* Existing read-only refund details modal */}
       <AdminRefundDetailsModal
+        onOpenIncident={onOpenIncident}
         show={selectedRefund !== null}
         onHide={closeRefundDetails}
         refund={selectedRefund}

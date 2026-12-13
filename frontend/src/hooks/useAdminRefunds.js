@@ -64,6 +64,7 @@ const useAdminRefunds = ({
     placeholderData: keepPreviousData,
 
     staleTime: 30_000,
+    refetchOnMount: "always",
   });
 
   return {

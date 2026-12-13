@@ -1,7 +1,11 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
@@ -30,6 +34,8 @@ public class RefundTransactionService {
     private final PaymentRepository paymentRepository;
     private final PaymentRefundRepository paymentRefundRepository;
     private final Clock clock;
+    private final EntityManager em;
+    private final LateRefundAudit audit;
 
     @Transactional
     public RefundReservation reserveFullRefund(Long paymentId) {
@@ -43,7 +49,16 @@ public class RefundTransactionService {
             throw new RefundAlreadyExistsException();
         }
 
+        PaymentRefund savedRefund = persistReservation(payment, null);
+        return new RefundReservation(savedRefund.getIdPaymentRefund(), payment.getStripePaymentIntentId(),
+                amountInMinorUnits, payment.getCurrency(), savedRefund.getIdempotencyKey());
+    }
+
+    /** Caller holds the payment write lock and has validated the applicable refund policy. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    PaymentRefund persistReservation(Payment payment, Long incidentId) {
         PaymentRefund refund = PaymentRefund.builder()
+                .lateCaptureId(incidentId)
                 .payment(payment)
                 .idempotencyKey(UUID.randomUUID().toString())
                 .amount(payment.getAmount())
@@ -52,29 +67,31 @@ public class RefundTransactionService {
                 .requestedAt(Instant.now(clock))
                 .build();
 
-        PaymentRefund savedRefund = paymentRefundRepository.saveAndFlush(refund);
-
-        return new RefundReservation(
-                savedRefund.getIdPaymentRefund(),
-                payment.getStripePaymentIntentId(),
-                amountInMinorUnits,
-                payment.getCurrency(),
-                savedRefund.getIdempotencyKey());
+        return paymentRefundRepository.saveAndFlush(refund);
     }
 
-    @Transactional
-    public void markReconciliationRequired(Long refundId) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void markReconciliationRequired(Long refundId, long observedVersion) {
+        markReconciliationRequired(refundId, observedVersion, "Stripe refund outcome requires reconciliation");
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void markReconciliationRequired(Long refundId, long observedVersion, String reason) {
         PaymentRefund paymentRefund = getRefundForUpdate(refundId);
 
-        if (paymentRefund.getRefundStatus() == RefundStatus.SUCCEEDED
+        if (paymentRefund.getVersion() != observedVersion
+                || paymentRefund.getRefundStatus() == RefundStatus.SUCCEEDED
                 || paymentRefund.getRefundStatus() == RefundStatus.FAILED
                 || paymentRefund.getRefundStatus() == RefundStatus.CANCELED) {
             return;
         }
 
-        paymentRefund.setRefundStatus(RefundStatus.RECONCILIATION_REQUIRED);
+        if (paymentRefund.getRefundStatus() != RefundStatus.RECONCILIATION_REQUIRED) {
+            paymentRefund.setRefundStatus(RefundStatus.RECONCILIATION_REQUIRED);
+            audit.statusChanged(paymentRefund);
+        }
 
-        paymentRefund.setFailureReason("Stripe refund outcome requires reconciliation");
+        paymentRefund.setFailureReason(reason);
     }
 
     @Transactional(readOnly = true)
@@ -87,14 +104,14 @@ public class RefundTransactionService {
                 paymentRefund.getIdPaymentRefund(),
                 paymentRefund.getRefundStatus(),
                 paymentRefund.getStripeRefundId(),
-                paymentRefund.getPayment().getStripePaymentIntentId());
+                paymentRefund.getPayment().getStripePaymentIntentId(), paymentRefund.getLateCaptureId(), paymentRefund.getVersion());
     }
 
     /**
      * Claims a refund for a single Stripe submission.
      * The claim is committed before the external HTTP request.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<RefundReservation> claimRefundForSubmission(Long refundId) {
         PaymentRefund paymentRefund = getRefundForUpdate(refundId);
 
@@ -106,7 +123,16 @@ public class RefundTransactionService {
             throw new RefundNotAllowedException(INVALID_AMOUNT_OR_CURRENCY);
         }
 
+        if (paymentRefund.getLateCaptureId() != null) {
+            if (paymentRefund.getFirstSubmissionAt() == null) paymentRefund.setFirstSubmissionAt(clock.instant());
+            if (!clock.instant().isBefore(paymentRefund.submissionDeadline())) {
+                return Optional.empty();
+            }
+            paymentRefund.setLastSubmissionAt(clock.instant());
+        }
         paymentRefund.setRefundStatus(RefundStatus.SUBMITTING);
+        audit.statusChanged(paymentRefund);
+        em.flush(); // Include the committed claim version in the result used after the Stripe call.
 
         Payment payment = paymentRefund.getPayment();
 
@@ -118,15 +144,21 @@ public class RefundTransactionService {
                 payment.getStripePaymentIntentId(),
                 amountInMinorUnits,
                 paymentRefund.getCurrency(),
-                paymentRefund.getIdempotencyKey()));
+                paymentRefund.getIdempotencyKey(), paymentRefund.getLateCaptureId(),
+                paymentRefund.submissionDeadline(), paymentRefund.getVersion()));
     }
 
     public record RefundLookupTarget(
             Long refundId,
             RefundStatus refundStatus,
             String stripeRefundId,
-            String paymentIntentId
+            String paymentIntentId,
+            Long lateCaptureId,
+            long version
     ) {
+        public RefundLookupTarget(Long refundId, RefundStatus refundStatus, String stripeRefundId, String paymentIntentId) {
+            this(refundId, refundStatus, stripeRefundId, paymentIntentId, null, 0);
+        }
     }
 
     private long validateRefundEligibility(Payment payment) {
@@ -159,9 +191,12 @@ public class RefundTransactionService {
     }
 
     private PaymentRefund getRefundForUpdate(Long refundId) {
-        return paymentRefundRepository
+        paymentRefundRepository.lockPaymentForRefund(refundId);
+        PaymentRefund refund = paymentRefundRepository
                 .findForUpdateByIdPaymentRefund(refundId)
                 .orElseThrow(RefundNotFoundException::new);
+        em.refresh(refund, LockModeType.PESSIMISTIC_WRITE);
+        return refund;
     }
 
     public record RefundReservation(
@@ -169,7 +204,13 @@ public class RefundTransactionService {
             String paymentIntentId,
             long amountInMinorUnits,
             String currency,
-            String idempotencyKey
+            String idempotencyKey,
+            Long incidentId,
+            Instant safeUntil,
+            Long claimVersion
     ) {
+        public RefundReservation(Long refundId, String paymentIntentId, long amountInMinorUnits, String currency, String key) {
+            this(refundId, paymentIntentId, amountInMinorUnits, currency, key, null, null, null);
+        }
     }
 }

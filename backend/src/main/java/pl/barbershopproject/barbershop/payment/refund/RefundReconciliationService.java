@@ -27,6 +27,8 @@ public class RefundReconciliationService {
             RefundStatus.REQUIRES_ACTION,
             RefundStatus.RECONCILIATION_REQUIRED);
 
+    private final LatePaymentIncidentQuery incidents;
+    private final LateCaptureVerifier verifier;
     private final StripeRefundClient stripeRefundClient;
     private final RefundTransactionService refundTransactionService;
     private final StripeRefundStatusSynchronizer refundStatusSynchronizer;
@@ -46,15 +48,18 @@ public class RefundReconciliationService {
             StripeRefundClient.StripeRefundResponse stripeRefund = findStripeRefund(refundTarget);
 
             if (stripeRefund == null) {
-                refundTransactionService.markReconciliationRequired(refundId);
+                refundTransactionService.markReconciliationRequired(refundId, refundTarget.version());
 
                 return getCurrentRefundResult(refundId);
             }
 
             return refundStatusSynchronizer.synchronizeRefund(refundId, stripeRefund);
 
+        } catch (LateCaptureVerifier.VerificationFailure mismatch) {
+            refundTransactionService.markReconciliationRequired(refundId, refundTarget.version(), mismatch.getMessage());
+            return getCurrentRefundResult(refundId);
         } catch (RestClientException | IllegalStateException exception) {
-            refundTransactionService.markReconciliationRequired(refundId);
+            refundTransactionService.markReconciliationRequired(refundId, refundTarget.version());
 
             throw new IllegalStateException("Failed to reconcile refund: " + refundId, exception);
         }
@@ -69,6 +74,14 @@ public class RefundReconciliationService {
             return stripeRefundClient.retrieveRefund(stripeRefundId);
         }
 
+        if (refundTarget.lateCaptureId() != null) {
+            // Covers both a lost application response and a refund issued independently in Dashboard.
+            var incident = incidents.get(refundTarget.lateCaptureId());
+            if (!incident.eligible() || !refundTarget.refundId().equals(incident.refundId())) {
+                throw new IllegalStateException("Late capture no longer matches the reserved refund");
+            }
+            return verifier.verify(incident);
+        }
         return findRefundByPaymentIntent(refundTarget);
     }
 
@@ -88,7 +101,7 @@ public class RefundReconciliationService {
             StripeRefundClient.StripeRefundListResponse refundPage = stripeRefundClient
                     .listRefundsForPaymentIntent(paymentIntentId, startingAfterRefundId);
 
-            if (refundPage == null || refundPage.data() == null) {
+            if (refundPage == null || refundPage.data() == null || refundPage.hasMore() == null) {
                 throw new IllegalStateException("Stripe returned an invalid refund list");
             }
 

@@ -1,5 +1,25 @@
 {
   "enums": {
+    "AWAITING_DECISION": "Oczekuje na decyzję",
+    "INITIATED": "Zwrot zainicjowany",
+    "PROCESSING": "Zwrot w trakcie",
+    "RESOLVED": "Rozwiązany",
+    "NEEDS_REVIEW": "Wymaga weryfikacji",
+    "ORDER": "Rezerwacja użytkownika",
+    "GUEST_ORDER": "Rezerwacja gościa",
+    "OFFER": "Usługa",
+    "ORDER_CREATED": "Utworzono rezerwację",
+    "ORDER_UPDATED": "Zaktualizowano rezerwację",
+    "ORDER_DELETED": "Usunięto rezerwację",
+    "GUEST_ORDER_CREATED": "Utworzono rezerwację gościa",
+    "GUEST_ORDER_UPDATED": "Zaktualizowano rezerwację gościa",
+    "GUEST_ORDER_DELETED": "Usunięto rezerwację gościa",
+    "OFFER_CREATED": "Utworzono usługę",
+    "OFFER_UPDATED": "Zaktualizowano usługę",
+    "OFFER_DELETED": "Usunięto usługę",
+    "USER_CREATED": "Utworzono użytkownika",
+    "USER_UPDATED": "Zaktualizowano użytkownika",
+    "USER_DELETED": "Usunięto użytkownika",
     "NOWE": "Nowa",
     "ZREALIZOWANE": "Zrealizowana",
     "ANULOWANE": "Anulowana",
@@ -8,6 +28,10 @@
     "ADMIN": "Administrator",
 
     "GOTOWKA": "Gotówka",
+    "LATE_REFUND_REQUESTED": "Zlecono zwrot spóźnionej płatności",
+    "LATE_REFUND_RECHECKED": "Ponownie sprawdzono zwrot spóźnionej płatności",
+    "LATE_REFUND_STATUS_CHANGED": "Zmieniono status zwrotu spóźnionej płatności",
+    "LATE_REFUND_REVIEW_REQUIRED": "Zwrot spóźnionej płatności wymaga weryfikacji",
     "PAYMENT_CAPTURE_REQUIRES_REVIEW": "Wpłata wymagająca sprawdzenia",
     "BLIK_ONLINE": "BLIK",
     "KARTA_ONLINE": "Karta online",
@@ -29,7 +53,7 @@
       "orders": "Wizyty",
       "gallery": "Galeria",
       "audit": "System",
-      "refunds": "Zwroty"
+      "payments": "Płatności"
     },
     "actions": {
       "showOffers": "Pokaż usługi",
@@ -56,6 +80,8 @@
       "modalTitle": "Szczegółowe dane zmiany"
     },
     "common": {
+      "previousPage": "Poprzednia strona",
+      "nextPage": "Następna strona",
       "action": "Akcja",
       "edit": "Edytuj",
       "delete": "Usuń",
@@ -244,7 +270,105 @@
       }
     },
 
+    "incidents": {
+      "dismiss": "Zamknij okno",
+      "checkout": "Rezerwacje do weryfikacji",
+      "late": "Spóźnione płatności",
+      "refresh": "Odśwież",
+      "apply": "Zastosuj filtry",
+      "reset": "Wyczyść filtry",
+      "all": "Wszystkie",
+      "matches": "Liczba wyników: {{count}}",
+      "overdue": "Po terminie",
+      "openIncident": "Otwórz incydent #{{id}}",
+      "verify": "Zweryfikuj sesję Stripe",
+      "verifyHint": "Po terminie płatności weryfikacja może wygasić otwartą sesję. Backend sprawdzi, czy środki zostały pobrane.",
+      "supportCase": "Numer sprawy Stripe Support",
+      "absenceWarning": "Operacja może anulować rezerwację i zwolnić termin. Wymaga dowodu od Stripe Support i co najmniej 48 godzin od rozpoczęcia próby. Brak ID sesji, timeout lub pusty wynik w Dashboard nie wystarczają.",
+      "evidence": "Stripe Support potwierdził dla tej płatności brak sesji umożliwiającej zapłatę, oczekującej płatności i pobranego obciążenia.",
+      "confirmAbsence": "Potwierdź brak obciążenia i zwolnij termin",
+      "absenceUnavailable": "Backend nie zezwala obecnie na ręczne zwolnienie tego terminu.",
+      "refund": "Zwróć płatność",
+      "recheck": "Zweryfikuj ponownie",
+      "confirm": "Potwierdź operację",
+      "back": "Wróć",
+      "wait": "Trwa weryfikacja. Poczekaj na wynik operacji.",
+      "refundWarning": "Potwierdzasz pełny zwrot podanej kwoty. Rezerwacja pozostanie anulowana. W przypadku BLIK przetwarzanie może potrwać do 120 minut.",
+      "recheckWarning": "Backend sprawdzi wynik poprzedniej operacji. Może odzyskać lub zaimportować istniejący zwrot albo ponowić zarezerwowaną operację z tym samym kluczem idempotencji.",
+      "refundState": "Status zwrotu: {{status}}",
+      "unknownReason": "Przyczyna wymaga ręcznej weryfikacji.",
+      "detail": {
+        "checkout": "Weryfikacja rezerwacji · płatność #{{id}}",
+        "late": "Spóźniona płatność · incydent #{{id}}"
+      },
+      "outcomes": {
+        "lateCapture": "Pobrano środki za anulowaną rezerwację. Sprawdź incydent w widoku Spóźnione płatności.",
+        "unknown": "Wynik nierozstrzygnięty. Sprawdź stan płatności przed podjęciem dalszych działań.",
+        "paid": "Potwierdzono pobranie płatności.",
+        "expired": "Płatność wygasła, rezerwacja została anulowana, a termin zwolniony.",
+        "terminal": "Weryfikacja zakończona. Aktualny wynik płatności i stan rezerwacji znajdziesz w szczegółach."
+      },
+      "fields": {
+        "incidentId": "ID incydentu",
+        "paymentId": "ID płatności",
+        "idPayment": "ID płatności",
+        "reservationId": "ID rezerwacji",
+        "reservationType": "Typ rezerwacji",
+        "paymentMethod": "Metoda płatności",
+        "amount": "Kwota",
+        "detectedAt": "Data wykrycia",
+        "paymentStatus": "Status płatności",
+        "reservationStatus": "Status rezerwacji",
+        "paymentIntentId": "Stripe PaymentIntent ID",
+        "stripeCheckoutSessionId": "Stripe Checkout Session ID",
+        "checkoutReviewReason": "Przyczyna eskalacji",
+        "attemptCount": "Liczba prób uzgodnienia",
+        "checkoutHoldUntil": "Termin płatności",
+        "checkoutReviewDueAt": "Termin interwencji",
+        "handlingStatus": "Status obsługi incydentu",
+        "refundId": "ID zwrotu",
+        "refundStatus": "Status zwrotu",
+        "stripeRefundId": "Stripe Refund ID",
+        "unavailableReason": "Przyczyna niedostępności zwrotu",
+        "reviewReason": "Przyczyna dalszej weryfikacji"
+      },
+      "errors": {
+        "400": "Nieprawidłowe dane żądania. Sprawdź identyfikatory i formularz.",
+        "401": "Sesja wygasła. Zaloguj się ponownie.",
+        "403": "Wymagane są uprawnienia administratora.",
+        "404": "Nie znaleziono incydentu.",
+        "409": "Operacja niedostępna dla aktualnego stanu. Sprawdź szczegóły incydentu.",
+        "502": "Weryfikacja w Stripe nie powiodła się. Sprawdź aktualny stan incydentu.",
+        "503": "Usługa chwilowo niedostępna. Odśwież dane.",
+        "other": "Nie udało się potwierdzić wyniku żądania. Odśwież dane przed kolejną operacją."
+      },
+      "reasons": {
+        "RETRY_LIMIT": "Wyczerpano limit prób",
+        "ORIGINAL_POST_UNAVAILABLE": "Nie można odtworzyć pierwotnego żądania",
+        "STRIPE_STATE_UNRESOLVED": "Nie ustalono stanu sesji",
+        "STRIPE_VERIFICATION_FAILED": "Weryfikacja sesji nie powiodła się",
+        "STRIPE_VERIFICATION_UNAVAILABLE": "Weryfikacja Stripe niedostępna",
+        "AMBIGUOUS_REFUND_HISTORY": "Niejednoznaczna historia zwrotów",
+        "BLIK_REFUND_WINDOW_UNVERIFIED_OR_EXPIRED": "Termin zwrotu BLIK jest niepotwierdzony lub upłynął",
+        "CAPTURE_MISMATCH": "Nieprawidłowe dane obciążenia",
+        "CAPTURE_OR_RESERVATION_MISMATCH": "Niezgodność obciążenia lub rezerwacji",
+        "PARTIAL_OR_UNVERIFIED_REFUND": "Zwrot częściowy lub niezweryfikowany",
+        "PAYMENT_INTENT_MISMATCH": "Niezgodność PaymentIntent",
+        "RECORDED_REFUND_MISSING": "Nie odnaleziono zapisanego zwrotu",
+        "REFUND_BALANCE_MISMATCH": "Niezgodna kwota dostępna do zwrotu",
+        "REFUND_ID_MISMATCH": "Niezgodny identyfikator zwrotu",
+        "REFUND_OWNER_MISMATCH": "Zwrot powiązany z inną płatnością",
+        "UNVERIFIED_REFUND_STATUS": "Niepotwierdzony status zwrotu",
+        "IDEMPOTENCY_WINDOW_ELAPSED": "Upłynął okres idempotencji",
+        "INVALID_AMOUNT_OR_CURRENCY": "Nieprawidłowa kwota lub waluta"
+      }
+    },
     "refundHistory": {
+      "reason": "Przyczyna zwrotu",
+      "reasons": {
+        "reservationCancellation": "Anulowanie rezerwacji",
+        "latePayment": "Spóźniona płatność"
+      },
       "title": "Historia zwrotów",
       "description": "Zarządzanie zwrotami płatności Stripe",
       "completed": "Zakończone",
@@ -275,6 +399,7 @@
     },
 
     "refundDetails": {
+      "incidentId": "ID powiązanego incydentu",
       "title": "Szczegóły zwrotu #{{refundId}}",
       "loading": "Pobieranie szczegółów zwrotu...",
       "loadingError": "Nie udało się pobrać aktualnego statusu zwrotu.",

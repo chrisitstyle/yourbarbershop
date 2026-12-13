@@ -310,12 +310,26 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         scheduler.reconcileDuePayments();
         var mvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(SecurityMockMvcConfigurers.springSecurity()).build();
-        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents"))
+        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents").param("size", "1"))
                 .andExpect(MockMvcResultMatchers.status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].idPayment").value(ID))
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutReviewDueAt").exists());
-        api.verify(0, anyRequestedFor(anyUrl()));
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutReviewDueAt").exists())
+                .andExpect(MockMvcResultMatchers.header().string("X-Total-Count", "1"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].reservationType").value("GUEST_ORDER"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].detectedAt").exists())
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].captured").value(false))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].absenceAvailable").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutOriginalForm").doesNotExist());
+        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents").param("reservationId", "1"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
         assertThat(slots()).isOne();
+        attempts.confirmNoSession(ID, "admin", "CASE-123456");
+        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents/{id}", ID))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.paymentStatus").value("WYGASLA"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.reservationStatus").value("ANULOWANE"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.absenceAvailable").value(false));
+        api.verify(0, anyRequestedFor(anyUrl()));
+        assertThat(slots()).isZero();
     }
 
     private void known() {

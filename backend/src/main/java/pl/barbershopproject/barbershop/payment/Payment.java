@@ -91,6 +91,10 @@ public class Payment implements Serializable {
     private int checkoutAttemptCount;
 
     @JsonIgnore
+    @Column(name = "checkout_review_started_at")
+    private Instant checkoutReviewStartedAt;
+
+    @JsonIgnore
     @Column(name = "checkout_review_due_at")
     private Instant checkoutReviewDueAt;
 

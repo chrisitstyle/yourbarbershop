@@ -28,6 +28,7 @@ import java.util.NoSuchElementException;
 @RequiredArgsConstructor
 @Transactional
 public class CheckoutAttemptStore {
+    public static final Duration ABSENCE_WAIT = Duration.ofHours(48);
     private final PaymentRepository payments;
     private final CheckoutReconciliationProperties settings;
     private final ObjectMapper json;
@@ -133,7 +134,7 @@ public class CheckoutAttemptStore {
         // Even a replay at the end of our 23h window could have created a 24h session.
         if (!pending(payment) || payment.getCheckoutReviewDueAt() == null || payment.getStripeCheckoutSessionId() != null
                 || payment.getStripePaymentIntentId() != null || payment.getCheckoutAttemptStartedAt() == null
-                || clock.instant().isBefore(payment.getCheckoutAttemptStartedAt().plus(Duration.ofHours(48)))) {
+                || clock.instant().isBefore(payment.getCheckoutAttemptStartedAt().plus(ABSENCE_WAIT))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Brak podstaw do ręcznego zamknięcia płatności");
         }
         payment.setCheckoutReviewResolution(actor + " | " + clock.instant() + " | " + evidence);
@@ -164,7 +165,9 @@ public class CheckoutAttemptStore {
     }
 
     private void review(Payment payment, String reason) {
-        payment.setCheckoutReviewDueAt(clock.instant().plus(settings.interventionTime()));
+        Instant detectedAt = clock.instant();
+        payment.setCheckoutReviewStartedAt(detectedAt);
+        payment.setCheckoutReviewDueAt(detectedAt.plus(settings.interventionTime()));
         payment.setCheckoutReviewReason(reason);
         payment.setCheckoutNextCheckAt(null);
     }

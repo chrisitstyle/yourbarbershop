@@ -51,7 +51,9 @@ public record AdminRefundHistoryItemDTO(
                         + "was recorded. May be null",
                 example = "2026-11-05T14:31:00Z",
                 nullable = true)
-        Instant completedAt
+        Instant completedAt,
+        @Schema(description = "Original late capture incident, when applicable", nullable = true)
+        Long lateCaptureIncidentId
 ) {
 
     /**
@@ -87,6 +89,6 @@ public record AdminRefundHistoryItemDTO(
                 refund.getCurrency(),
                 refund.getRefundStatus(),
                 refund.getRequestedAt(),
-                refund.getCompletedAt());
+                refund.getCompletedAt(), refund.getLateCaptureId());
     }
 }
