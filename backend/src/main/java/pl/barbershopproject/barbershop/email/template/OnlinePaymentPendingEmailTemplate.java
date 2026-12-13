@@ -2,7 +2,7 @@ package pl.barbershopproject.barbershop.email.template;
 
 /**
  * Builds plain-text and HTML email content for reservations
- * awaiting an online card payment.
+ * awaiting an online payment.
  */
 public final class OnlinePaymentPendingEmailTemplate {
 
@@ -21,6 +21,7 @@ public final class OnlinePaymentPendingEmailTemplate {
             String formattedVisitDate,
             String offerName,
             String offerCost,
+            String deadline,
             String paymentLink
     ) {
         return """
@@ -32,6 +33,7 @@ public final class OnlinePaymentPendingEmailTemplate {
                 Data wizyty: %s
                 Wybrana oferta: %s
                 Koszt usługi: %s zł
+                Termin płatności: %s
 
                 Aby dokończyć płatność, skorzystaj z poniższego linku:
                 %s
@@ -46,6 +48,7 @@ public final class OnlinePaymentPendingEmailTemplate {
                 fallback(formattedVisitDate, "-"),
                 fallback(offerName, "-"),
                 fallback(offerCost, "-"),
+                fallback(deadline, "-"),
                 fallback(paymentLink, "-")
         );
     }
@@ -55,6 +58,7 @@ public final class OnlinePaymentPendingEmailTemplate {
             String formattedVisitDate,
             String offerName,
             String offerCost,
+            String deadline,
             String paymentLink
     ) {
         String safeFirstname =
@@ -136,6 +140,7 @@ public final class OnlinePaymentPendingEmailTemplate {
                                     </td>
                                   </tr>
                                 </table>
+                                <p>Termin płatności: <strong>%s</strong></p>
 
                                 <table role="presentation" width="100%%" cellspacing="0" cellpadding="0"
                                        style="margin:28px 0;">
@@ -179,6 +184,7 @@ public final class OnlinePaymentPendingEmailTemplate {
                 safeVisitDate,
                 safeOfferName,
                 safeOfferCost,
+                escapeHtml(deadline),
                 safePaymentLink
         );
     }

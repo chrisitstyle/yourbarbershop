@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyResolution;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
-import pl.barbershopproject.barbershop.payment.PaymentCheckout;
+import pl.barbershopproject.barbershop.payment.link.PaymentLinkService;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
@@ -21,20 +21,20 @@ class OrderCreationCompletionHandlerTest {
     private static final Long IDEMPOTENCY_REQUEST_ID = 100L;
     private static final String CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_123";
 
-    private PaymentCheckout paymentCheckout;
+    private PaymentLinkService paymentLinkService;
     private IdempotencyRequestManager idempotencyRequestManager;
 
     private OrderCreationCompletionHandler orderCreationCompletionHandler;
 
     @BeforeEach
     void setUp() {
-        paymentCheckout = mock(PaymentCheckout.class);
+        paymentLinkService = mock(PaymentLinkService.class);
 
         idempotencyRequestManager = mock(IdempotencyRequestManager.class);
 
         orderCreationCompletionHandler =
                 new OrderCreationCompletionHandler(
-                        paymentCheckout,
+                        paymentLinkService,
                         idempotencyRequestManager
                 );
     }
@@ -55,7 +55,7 @@ class OrderCreationCompletionHandlerTest {
                 exception.getMessage());
 
         verifyNoInteractions(
-                paymentCheckout,
+                paymentLinkService,
                 idempotencyRequestManager
         );
     }
@@ -70,17 +70,18 @@ class OrderCreationCompletionHandlerTest {
         when(transactionResult.isCompleted())
                 .thenReturn(true);
 
+        PaymentCheckoutRequest checkout = mock(PaymentCheckoutRequest.class);
+        when(checkout.paymentId()).thenReturn(10L);
+        when(transactionResult.checkoutRequest()).thenReturn(checkout);
         when(transactionResult.checkoutUrl())
                 .thenReturn(CHECKOUT_URL);
 
         String result = orderCreationCompletionHandler.complete(transactionResult);
 
         assertEquals(CHECKOUT_URL, result);
-
-        verifyNoInteractions(
-                paymentCheckout,
-                idempotencyRequestManager
-        );
+        verify(paymentLinkService).requirePayable(10L);
+        verifyNoMoreInteractions(paymentLinkService);
+        verifyNoInteractions(idempotencyRequestManager);
     }
 
     @Test
@@ -106,16 +107,14 @@ class OrderCreationCompletionHandlerTest {
         when(transactionResult.idempotencyRequestId())
                 .thenReturn(IDEMPOTENCY_REQUEST_ID);
 
-        when(paymentCheckout.createCheckoutIfRequired(
-                checkoutRequest
-        )).thenReturn(CHECKOUT_URL);
+        when(paymentLinkService.resolveForPayment(checkoutRequest.paymentId())).thenReturn(CHECKOUT_URL);
 
         String result = orderCreationCompletionHandler.complete(
                         transactionResult);
 
         assertEquals(CHECKOUT_URL, result);
 
-        verify(paymentCheckout).createCheckoutIfRequired(checkoutRequest);
+        verify(paymentLinkService).resolveForPayment(checkoutRequest.paymentId());
 
         verify(idempotencyRequestManager).markCompleted(
                         IDEMPOTENCY_REQUEST_ID,

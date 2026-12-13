@@ -6,7 +6,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
+import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -22,6 +26,20 @@ import pl.barbershopproject.barbershop.payment.dto.PaymentLinkCheckoutResponseDT
 public class PaymentLinkController {
 
     private final PaymentLinkService paymentLinkService;
+
+    private final CheckoutReconciliationProperties checkoutProperties;
+
+    @GetMapping("/hold")
+    public HoldDuration getHoldDuration() {
+        return new HoldDuration(checkoutProperties.hold().toSeconds());
+    }
+
+    public record HoldDuration(long seconds) {}
+
+    @GetMapping("/{token}/status")
+    public ResponseEntity<PaymentLinkStatusDTO> getStatus(@PathVariable String token) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(paymentLinkService.getStatus(token));
+    }
 
     @Operation(
             summary = "Continue an online payment",

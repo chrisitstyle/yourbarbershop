@@ -40,6 +40,14 @@ class RefundSucceededEmailTemplateTest {
     }
 
     @Test
+    void explainsThatLateCaptureRefundLeavesTheBookingCancelled() {
+        var event = new RefundSucceededEvent(12L, 42L, ReservationType.REGISTERED, "user@example.com", "Anna",
+                new BigDecimal("40.50"), "PLN", true);
+        assertThat(RefundSucceededEmailTemplate.plainText(event)).contains("Zwróciliśmy spóźnioną wpłatę. Rezerwacja pozostaje anulowana.");
+        assertThat(RefundSucceededEmailTemplate.html(event)).contains("Zwróciliśmy spóźnioną wpłatę. Rezerwacja pozostaje anulowana.");
+    }
+
+    @Test
     void shouldEscapeCustomerNameInHtml() {
         RefundSucceededEvent event = new RefundSucceededEvent(
                 13L,

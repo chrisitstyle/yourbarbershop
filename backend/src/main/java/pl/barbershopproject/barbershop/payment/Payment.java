@@ -9,6 +9,7 @@ import pl.barbershopproject.barbershop.order.Order;
 import java.io.Serial;
 import java.io.Serializable;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -68,6 +69,50 @@ public class Payment implements Serializable {
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
+
+    @JsonIgnore
+    @Column(name = "checkout_hold_until")
+    private Instant checkoutHoldUntil;
+
+    @JsonIgnore
+    @Column(name = "checkout_attempt_started_at")
+    private Instant checkoutAttemptStartedAt;
+
+    @JsonIgnore
+    @Column(name = "checkout_original_form", columnDefinition = "TEXT")
+    private String checkoutOriginalForm;
+
+    @JsonIgnore
+    @Column(name = "checkout_next_check_at")
+    private Instant checkoutNextCheckAt;
+
+    @JsonIgnore
+    @Column(name = "checkout_attempt_count")
+    private int checkoutAttemptCount;
+
+    @JsonIgnore
+    @Column(name = "checkout_review_started_at")
+    private Instant checkoutReviewStartedAt;
+
+    @JsonIgnore
+    @Column(name = "checkout_review_due_at")
+    private Instant checkoutReviewDueAt;
+
+    @JsonIgnore
+    @Column(name = "checkout_review_reason")
+    private String checkoutReviewReason;
+
+    @JsonIgnore
+    @Column(name = "checkout_review_resolution", length = 640)
+    private String checkoutReviewResolution;
+
+    public void bindVerifiedCheckoutSession(String sessionId) {
+        if (sessionId == null || !sessionId.startsWith("cs_") || sessionId.length() <= 3
+                || (stripeCheckoutSessionId != null && !sessionId.equals(stripeCheckoutSessionId))) {
+            throw new IllegalArgumentException("Invalid or conflicting Checkout Session ID");
+        }
+        stripeCheckoutSessionId = sessionId;
+    }
 
     public boolean isForOrder() {
         return order != null;

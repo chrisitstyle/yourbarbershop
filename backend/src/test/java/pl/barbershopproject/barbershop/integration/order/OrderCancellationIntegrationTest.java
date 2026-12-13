@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.integration.order;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -87,9 +89,10 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         verifyNoInteractions(stripeRefundService);
     }
 
-    @Test
-    void shouldCancelPaidOrderAndReserveFullStripeRefund() {
-        Order order = createRegisteredOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldCancelPaidOrderAndReserveFullStripeRefund(PaymentMethod method) {
+        Order order = createRegisteredOrder(method, PaymentStatus.OPLACONA);
 
         stubPendingRefund();
 
@@ -120,9 +123,10 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         verify(stripeRefundService).submitReservedRefund(savedRefund.getIdPaymentRefund());
     }
 
-    @Test
-    void shouldCancelPaidGuestOrderAndReserveFullStripeRefund() {
-        GuestOrder guestOrder = createGuestOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldCancelPaidGuestOrderAndReserveFullStripeRefund(PaymentMethod method) {
+        GuestOrder guestOrder = createGuestOrder(method, PaymentStatus.OPLACONA);
 
         stubPendingRefund();
 
@@ -162,9 +166,10 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         verifyNoInteractions(stripeRefundService);
     }
 
-    @Test
-    void shouldPreventDuplicateCancellationAndRefund() {
-        Order order = createRegisteredOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldPreventDuplicateCancellationAndRefund(PaymentMethod method) {
+        Order order = createRegisteredOrder(method, PaymentStatus.OPLACONA);
 
         stubPendingRefund();
 
@@ -340,7 +345,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         return Payment.builder()
                 .paymentMethod(paymentMethod)
                 .paymentStatus(paymentStatus)
-                .stripePaymentIntentId(paymentMethod == PaymentMethod.KARTA_ONLINE
+                .stripePaymentIntentId(paymentMethod.isOnlinePayment()
                                 ? "pi_cancellation_test"
                                 : null)
                 .amount(new BigDecimal("80.00"))

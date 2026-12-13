@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faChevronLeft,
@@ -5,6 +6,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 
 const PaginationControl = ({ currentPage, totalPages, onPageChange }) => {
+  const { t } = useTranslation();
   if (totalPages <= 1) return null;
 
   return (
@@ -16,7 +18,7 @@ const PaginationControl = ({ currentPage, totalPages, onPageChange }) => {
             className="page-link"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={currentPage === 1}
-            aria-label="Poprzednia"
+            aria-label={t("admin.common.previousPage")}
             style={{ minWidth: "38px" }}
           >
             <FontAwesomeIcon icon={faChevronLeft} />
@@ -49,7 +51,7 @@ const PaginationControl = ({ currentPage, totalPages, onPageChange }) => {
             className="page-link"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={currentPage === totalPages}
-            aria-label="Następna"
+            aria-label={t("admin.common.nextPage")}
             style={{ minWidth: "38px" }}
           >
             <FontAwesomeIcon icon={faChevronRight} />

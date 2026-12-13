@@ -16,6 +16,7 @@ const TONE_MAP = {
   ADMIN: "danger",
   // PaymentMethod
   GOTOWKA: "secondary",
+  BLIK_ONLINE: "info",
   KARTA_ONLINE: "info",
   KARTA_NA_MIEJSCU: "secondary",
   // PaymentStatus
@@ -25,7 +26,17 @@ const TONE_MAP = {
   NIEUDANA: "danger",
   WYGASLA: "dark",
   ZWROCONA: "info",
+  AWAITING_DECISION: "warning",
+  INITIATED: "primary",
+  PROCESSING: "info",
+  RESOLVED: "success",
+  NEEDS_REVIEW: "warning",
   // ActionType (audit log actions)
+  PAYMENT_CAPTURE_REQUIRES_REVIEW: "warning",
+  LATE_REFUND_REQUESTED: "primary",
+  LATE_REFUND_RECHECKED: "info",
+  LATE_REFUND_STATUS_CHANGED: "info",
+  LATE_REFUND_REVIEW_REQUIRED: "warning",
   ORDER_CREATED: "success",
   ORDER_UPDATED: "info",
   ORDER_DELETED: "danger",

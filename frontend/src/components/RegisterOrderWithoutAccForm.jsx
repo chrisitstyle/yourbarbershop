@@ -8,7 +8,8 @@ import ButtonSpinner from "../components/common/ButtonSpinner";
 import { useTranslation } from "react-i18next";
 import { formatSelectedDateTime } from "../api/dataParser";
 import { createGuestOrder } from "../api/guestOrderService";
-import { getPaymentMethods } from "../utils/paymentMethods";
+import CheckoutHoldNotice from "./CheckoutHoldNotice";
+import { getPaymentMethods, isOnlinePayment } from "../utils/paymentMethods";
 import "./styles/OrderForm.css";
 
 const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
@@ -299,6 +300,7 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
               </option>
             ))}
           </select>
+          {isOnlinePayment(paymentMethod) && <CheckoutHoldNotice />}
         </div>
 
         <ButtonSpinner

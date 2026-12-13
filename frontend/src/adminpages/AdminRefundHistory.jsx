@@ -11,6 +11,7 @@ import {
   faSyncAlt,
   faTimesCircle,
 } from "@fortawesome/free-solid-svg-icons";
+import { refundReasonKey } from "./utils/refundReason";
 import { useTranslation } from "react-i18next";
 
 import useAdminRefunds from "../hooks/useAdminRefunds";
@@ -174,6 +175,10 @@ const RefundHistoryRow = ({ refund, onViewRefundDetails, isUpdating }) => {
         <small className="text-body-secondary">{reservationType}</small>
       </td>
 
+      <td data-label={t("admin.refundHistory.reason")} className="align-middle">
+        {t(refundReasonKey(refund.lateCaptureIncidentId))}
+      </td>
+
       <td data-label={t("admin.refundHistory.amount")} className="align-middle">
         <span className="fw-semibold text-nowrap">
           {formatRefundAmount(refund.amount, refund.currency, locale)}
@@ -211,7 +216,7 @@ const RefundHistoryRow = ({ refund, onViewRefundDetails, isUpdating }) => {
  * Manages the selected refund and displays its latest persisted
  * details through a reusable modal.
  */
-const AdminRefundHistory = () => {
+const AdminRefundHistory = ({ onOpenIncident }) => {
   const { t } = useTranslation();
 
   const [pageIndex, setPageIndex] = useState(0);
@@ -555,6 +560,8 @@ const AdminRefundHistory = () => {
                 <tr>
                   <th scope="col">{t("admin.refundHistory.reservation")}</th>
 
+                  <th scope="col">{t("admin.refundHistory.reason")}</th>
+
                   <th scope="col">{t("admin.refundHistory.amount")}</th>
 
                   <th scope="col">{t("admin.refundHistory.status")}</th>
@@ -577,7 +584,7 @@ const AdminRefundHistory = () => {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={4} className="rtable-empty text-center py-5">
+                    <td colSpan={5} className="rtable-empty text-center py-5">
                       <FontAwesomeIcon
                         icon={faInfoCircle}
                         className="text-body-secondary mb-2"
@@ -617,6 +624,7 @@ const AdminRefundHistory = () => {
 
       {/* Selected refund details */}
       <AdminRefundDetailsModal
+        onOpenIncident={onOpenIncident}
         show={selectedRefund !== null}
         onHide={handleCloseRefundDetails}
         refund={selectedRefund}

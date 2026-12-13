@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.payment.link;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 /**
@@ -18,6 +19,8 @@ public record PaymentLinkPaymentData(
         PaymentCheckoutRequest checkoutRequest,
         String stripeCheckoutSessionId,
         OrderStatus orderStatus,
-        LocalDateTime visitDate
+        LocalDateTime visitDate,
+        Instant holdUntil,
+        Instant reviewDueAt
 ) {
 }

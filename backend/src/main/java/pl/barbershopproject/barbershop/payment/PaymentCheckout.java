@@ -2,7 +2,7 @@ package pl.barbershopproject.barbershop.payment;
 
 /**
  * Creates an external checkout session for payments that require
- * an online card payment.
+ * an online payment.
  */
 public interface PaymentCheckout {
 

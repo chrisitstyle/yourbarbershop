@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.order.event;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.context.ApplicationEventPublisher;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -13,6 +15,7 @@ import pl.barbershopproject.barbershop.payment.event.OnlinePaymentPendingEvent;
 import pl.barbershopproject.barbershop.user.User;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.Month;
 
@@ -29,8 +32,9 @@ class OrderEventsTest {
         orderEvents = new OrderEvents(eventPublisher);
     }
 
-    @Test
-    void shouldPublishOnlinePaymentPendingEvent_ForOnlinePayment() {
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldPublishOnlinePaymentPendingEvent_ForOnlinePayment(PaymentMethod method) {
         // given
         User user = mock(User.class);
         Offer offer = mock(Offer.class);
@@ -56,9 +60,11 @@ class OrderEventsTest {
         when(order.getBookedOffer()).thenReturn(bookedOffer);
         when(order.getVisitDate()).thenReturn(visitDate);
 
+        Instant deadline = Instant.parse("2030-01-01T10:12:34Z");
+        when(payment.getCheckoutHoldUntil()).thenReturn(deadline);
         when(payment.getIdPayment()).thenReturn(15L);
         when(payment.getPaymentMethod())
-                .thenReturn(PaymentMethod.KARTA_ONLINE);
+                .thenReturn(method);
 
         // when
         orderEvents.created(order, payment);
@@ -68,12 +74,13 @@ class OrderEventsTest {
                 argThat((Object event) ->
                         event instanceof OnlinePaymentPendingEvent(
                                 Long paymentId, String email, String firstname, LocalDateTime date, String offerName,
-                                BigDecimal offerCost
+                                BigDecimal offerCost, Instant holdUntil
                         )
                                 && paymentId.equals(15L)
                                 && email.equals("customer@example.com")
                                 && firstname.equals("Jan")
                                 && date.equals(visitDate)
+                                && deadline.equals(holdUntil)
                                 && offerName.equals("Strzyżenie")
                                 && offerCost.compareTo(
                                 BigDecimal.valueOf(80)

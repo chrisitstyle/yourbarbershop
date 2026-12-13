@@ -27,13 +27,16 @@ public record PaymentCheckoutRequest(
         String productName
 ) {
 
+    private static final BigDecimal BLIK_MINIMUM = new BigDecimal("2.00");
+    private static final BigDecimal BLIK_MAXIMUM = new BigDecimal("999999.99");
+
     public PaymentCheckoutRequest {
         Objects.requireNonNull(paymentId,"Payment ID nie może być null");
 
         Objects.requireNonNull(paymentMethod,"PaymentMethod nie może być null");
         Objects.requireNonNull(paymentStatus, "PaymentStatus nie może być null");
 
-        if (paymentMethod == PaymentMethod.KARTA_ONLINE
+        if (paymentMethod.isOnlinePayment()
                 && (stripeCheckoutIdempotencyKey == null
                 || stripeCheckoutIdempotencyKey.isBlank())) {
             throw new IllegalArgumentException(
@@ -50,6 +53,11 @@ public record PaymentCheckoutRequest(
             throw new IllegalArgumentException("Waluta nie może być pusta");
         }
         PaymentAmountConverter.requireSupportedCurrency(currency);
+
+        if (paymentMethod == PaymentMethod.BLIK_ONLINE
+                && (amount.compareTo(BLIK_MINIMUM) < 0 || amount.compareTo(BLIK_MAXIMUM) > 0)) {
+            throw new IllegalArgumentException("Kwota płatności BLIK musi mieścić się w zakresie 2,00–999 999,99 PLN");
+        }
 
         if (productName.isBlank()) {
             throw new IllegalArgumentException("Nazwa usługi nie może być pusta");
@@ -71,6 +79,6 @@ public record PaymentCheckoutRequest(
     }
 
     public boolean requiresOnlineCheckout() {
-        return paymentMethod == PaymentMethod.KARTA_ONLINE;
+        return paymentMethod.isOnlinePayment();
     }
 }

@@ -9,6 +9,8 @@ import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutSer
 import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutSessionDetails;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
+import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
+
 import java.time.Clock;
 import java.time.LocalDateTime;
 
@@ -43,18 +45,30 @@ public class PaymentLinkService {
     public String resolveCheckoutUrl(String token) {
         PaymentLinkToken paymentLinkToken = paymentLinkTokenService.verifyToken(token);
 
-        PaymentLinkPaymentData payment = paymentQueryService.getPayment(
-                        paymentLinkToken.paymentId());
+        return resolveForPayment(paymentLinkToken.paymentId());
+    }
+
+    public PaymentLinkStatusDTO getStatus(String token) {
+        var payment = paymentQueryService.getPayment(paymentLinkTokenService.verifyToken(token).paymentId());
+        return new PaymentLinkStatusDTO(payment.holdUntil(), clock.instant(), payment.checkoutRequest().paymentStatus(),
+                payment.orderStatus(), payment.reviewDueAt() != null);
+    }
+
+    /** Resolves Checkout for a verified link or an already authorized reservation request. */
+    public String resolveForPayment(Long paymentId) {
+        PaymentLinkPaymentData payment = paymentQueryService.getPayment(paymentId);
 
         validatePayment(payment);
 
         String sessionId = payment.stripeCheckoutSessionId();
 
-        if (sessionId == null) {
-            return createCheckout(payment);
-        }
+        String url = sessionId == null ? createCheckout(payment) : resolveExistingCheckout(sessionId);
+        requirePayable(paymentId);
+        return url;
+    }
 
-        return resolveExistingCheckout(sessionId);
+    public void requirePayable(Long paymentId) {
+        validatePayment(paymentQueryService.getPayment(paymentId));
     }
 
     private void validatePayment(
@@ -62,8 +76,7 @@ public class PaymentLinkService {
     ) {
         PaymentCheckoutRequest checkoutRequest = payment.checkoutRequest();
 
-        if (checkoutRequest.paymentMethod()
-                != PaymentMethod.KARTA_ONLINE) {
+        if (!checkoutRequest.requiresOnlineCheckout()) {
             throw new PaymentLinkUnavailableException(
                     "Link jest dostępny tylko dla płatności online"
             );
@@ -83,7 +96,9 @@ public class PaymentLinkService {
 
         switch (checkoutRequest.paymentStatus()) {
             case OCZEKUJE_NA_PLATNOSC -> {
-                // Payment can still be completed
+                if (payment.reviewDueAt() != null || payment.holdUntil() == null || !clock.instant().isBefore(payment.holdUntil())) {
+                    throw new PaymentLinkUnavailableException("Minął termin płatności online");
+                }
             }
             case OPLACONA -> throw new PaymentLinkUnavailableException(
                     "Płatność została już opłacona"
@@ -124,28 +139,6 @@ public class PaymentLinkService {
         StripeCheckoutSessionDetails session = stripeCheckoutService.retrieveCheckoutSession(
                         sessionId);
 
-        return switch (session.status()) {
-            case OPEN -> requireCheckoutUrl(session);
-
-            case COMPLETE -> throw new PaymentLinkUnavailableException(
-                            "Płatność została już zakończona");
-
-            case EXPIRED -> throw new PaymentLinkUnavailableException(
-                            "Sesja płatności wygasła");
-        };
-    }
-
-    private String requireCheckoutUrl(
-            StripeCheckoutSessionDetails session
-    ) {
-        String checkoutUrl = session.checkoutUrl();
-
-        if (checkoutUrl == null || checkoutUrl.isBlank()) {
-            throw new IllegalStateException(
-                    "Otwarta sesja Stripe nie zawiera adresu Checkout"
-            );
-        }
-
-        return checkoutUrl;
+        return session.payableUrl(sessionId, clock.instant());
     }
 }

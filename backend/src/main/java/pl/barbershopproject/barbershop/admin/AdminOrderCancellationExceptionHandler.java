@@ -16,6 +16,7 @@ import java.util.NoSuchElementException;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {
         AdminOrderCancellationController.class,
+        AdminLatePaymentController.class,
         AdminRefundController.class
 })
 public class AdminOrderCancellationExceptionHandler {

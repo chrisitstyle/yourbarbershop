@@ -4,6 +4,8 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -89,9 +91,10 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
         stripeServer.stop();
     }
 
-    @Test
-    void shouldSynchronizeSuccessfulRefundFromWebhook() throws Exception {
-        Payment payment = createPaidOnlinePayment();
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldSynchronizeSuccessfulRefundFromWebhook(PaymentMethod method) throws Exception {
+        Payment payment = createPaidOnlinePayment(method);
 
         var refundReservation = refundTransactionService
                 .reserveFullRefund(payment.getIdPayment());
@@ -189,10 +192,11 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
     }
 
 
-    @Test
-    void shouldRestorePaidStatusWhenInitiallySuccessfulRefundLaterFails() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldRestorePaidStatusWhenInitiallySuccessfulRefundLaterFails(PaymentMethod method) throws Exception {
 
-        Payment payment = createPaidOnlinePayment();
+        Payment payment = createPaidOnlinePayment(method);
 
         var refundReservation = refundTransactionService
                 .reserveFullRefund(payment.getIdPayment());
@@ -245,6 +249,10 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
 
 
     private Payment createPaidOnlinePayment() {
+        return createPaidOnlinePayment(PaymentMethod.KARTA_ONLINE);
+    }
+
+    private Payment createPaidOnlinePayment(PaymentMethod method) {
         Offer selectedOffer = offerRepository.findAll()
                 .stream()
                 .findFirst()
@@ -261,7 +269,7 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
                 .build();
 
         Payment payment = Payment.builder()
-                .paymentMethod(PaymentMethod.KARTA_ONLINE)
+                .paymentMethod(method)
                 .paymentStatus(PaymentStatus.OPLACONA)
                 .stripePaymentIntentId(PAYMENT_INTENT_ID)
                 .amount(new BigDecimal("80.00"))

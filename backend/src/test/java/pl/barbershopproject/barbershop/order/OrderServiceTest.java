@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.order;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -73,6 +74,9 @@ class OrderServiceTest {
     private OrderCreationCompletionHandler orderCreationCompletionHandler;
     @Mock
     private OrderModificationPolicy orderModificationPolicy;
+
+    @Mock
+    private PaymentRepository paymentRepository;
 
     @InjectMocks
     private OrderService orderService;

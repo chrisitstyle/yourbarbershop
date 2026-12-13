@@ -1,0 +1,377 @@
+package pl.barbershopproject.barbershop.integration.payment;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
+import pl.barbershopproject.barbershop.payment.*;
+import pl.barbershopproject.barbershop.payment.checkout.*;
+import pl.barbershopproject.barbershop.payment.link.PaymentLinkService;
+import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
+import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutService;
+import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookService;
+
+import java.math.BigDecimal;
+import java.net.http.HttpTimeoutException;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.assertj.core.api.Assertions.*;
+
+@Sql("/sql/payment/checkout-session-propagation-setup.sql")
+class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
+    private static final long ID = 900001;
+    private static final String COLLECTION = "/v1/checkout/sessions";
+    private static final String SESSION = "cs_reconcile";
+    private static final String RESOURCE = COLLECTION + "/" + SESSION;
+    private static final String CREATED = "{\"id\":\"cs_reconcile\",\"url\":\"https://checkout.stripe.test/session\"}";
+    private static final WireMockServer api = new WireMockServer(options().dynamicPort());
+    static { api.start(); }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("stripe.api-base-url", api::baseUrl);
+        registry.add("application.checkout.enabled", () -> "true");
+        registry.add("application.checkout.interval", () -> "1d");
+        registry.add("application.checkout.max-attempts", () -> "2");
+    }
+
+    @AfterAll static void stop() { api.stop(); }
+
+    @Autowired private WebApplicationContext context;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PaymentRepository payments;
+    @Autowired private CheckoutReconciliationScheduler scheduler;
+    @Autowired private CheckoutReconciliationProperties settings;
+    @Autowired private CheckoutReconciliationService reconciliation;
+    @Autowired private CheckoutAttemptStore attempts;
+    @MockitoSpyBean private StripeCheckoutService stripe;
+    @Autowired private StripeWebhookService webhook;
+    @Autowired private PaymentLinkService links;
+
+    @BeforeEach
+    void prepare() {
+        api.resetAll();
+        jdbc.update("""
+                UPDATE payment SET checkout_hold_until='2026-01-17', checkout_next_check_at='2026-01-17',
+                       stripe_checkout_idempotency_key='persistent-key' WHERE id_payment=?
+                """, ID);
+        jdbc.update("INSERT INTO appointment_slot(visit_date) SELECT visit_date FROM guest_order WHERE id_guest_order=?", ID);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"KARTA_ONLINE,card,true", "BLIK_ONLINE,blik,false"})
+    void lostPostIsReplayedVerbatimAndOnlyVerifiedExpiryReleasesSlot(PaymentMethod method, String type, boolean registered)
+            throws Exception {
+        jdbc.update("UPDATE payment SET payment_method=? WHERE id_payment=?", method.name(), ID);
+        if (registered) {
+            jdbc.update("""
+                    INSERT INTO user_order(id_order,id_user,order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
+                    SELECT id_guest_order,(SELECT MIN(id_user) FROM user),order_date,visit_date,booked_offer_name,
+                           booked_offer_price,order_status FROM guest_order WHERE id_guest_order=?
+                    """, ID);
+            jdbc.update("UPDATE payment SET id_order=?, id_guest_order=NULL WHERE id_payment=?", ID, ID);
+        }
+        api.stubFor(post(COLLECTION).inScenario("lost").whenScenarioStateIs("Started").willSetStateTo("created")
+                .willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+        api.stubFor(post(COLLECTION).inScenario("lost").whenScenarioStateIs("created").willReturn(okJson(CREATED)));
+        assertThatThrownBy(() -> stripe.createCheckoutSession(request(method))).isInstanceOf(ResourceAccessException.class);
+        assertThat(payment().getStripeCheckoutSessionId()).isNull();
+        assertThat(payment().getCheckoutOriginalForm()).contains("persistent-key", "Original offer");
+
+        due();
+        stubOpenThenExpired(type);
+        var secondScheduler = new CheckoutReconciliationScheduler(payments, settings, reconciliation, clock);
+        race(scheduler::reconcileDuePayments, secondScheduler::reconcileDuePayments);
+        scheduler.reconcileDuePayments();
+
+        var posts = api.findAll(postRequestedFor(urlEqualTo(COLLECTION)));
+        assertThat(posts).hasSize(2);
+        assertThat(posts.getFirst().getBodyAsString()).isEqualTo(posts.getLast().getBodyAsString());
+        assertThat(posts).allSatisfy(post -> assertThat(post.getHeader("Idempotency-Key"))
+                .isEqualTo("checkout-session-payment-persistent-key"));
+        api.verify(1, postRequestedFor(urlEqualTo(RESOURCE + "/expire")));
+        assertThat(payment().getStripeCheckoutSessionId()).isEqualTo(SESSION);
+        assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
+        assertThat(jdbc.queryForObject(registered ? "SELECT order_status FROM user_order WHERE id_order=900001"
+                : "SELECT order_status FROM guest_order WHERE id_guest_order=900001", String.class)).isEqualTo("ANULOWANE");
+        assertThat(slots()).isZero();
+        assertThatThrownBy(() -> links.resolveForPayment(ID)).isInstanceOf(PaymentLinkUnavailableException.class);
+    }
+
+    @Test
+    void crashBeforeFirstPostReleasesOnlyAnUnstartedHold() {
+        due();
+        scheduler.reconcileDuePayments();
+        assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
+        assertThat(slots()).isZero();
+        api.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void applicationCrashAfterCreateAndConcurrentCustomerRetryReuseOriginalParameters() throws Exception {
+        api.stubFor(post(COLLECTION).willReturn(okJson(CREATED)));
+        // Stripe returned; process died before the normal assignSession transaction.
+        stripe.createCheckoutSession(request(PaymentMethod.KARTA_ONLINE));
+        assertThat(payment().getStripeCheckoutSessionId()).isNull();
+        jdbc.update("UPDATE payment SET checkout_next_check_at='2026-01-15' WHERE id_payment=?", ID);
+        api.stubFor(get(RESOURCE).willReturn(okJson(object("card", "open", "unpaid")
+                .replace("\"mode\"", "\"expires_at\":1900000000,\"url\":\"https://checkout.stripe.test/session\",\"mode\""))));
+        race(scheduler::reconcileDuePayments, () ->
+                assertThat(links.resolveForPayment(ID)).isEqualTo("https://checkout.stripe.test/session"));
+        var requests = api.findAll(postRequestedFor(urlEqualTo(COLLECTION)));
+        assertThat(requests).hasSizeBetween(2, 3);
+        assertThat(requests).allSatisfy(post -> {
+            assertThat(post.getHeader("Idempotency-Key")).isEqualTo("checkout-session-payment-persistent-key");
+            assertThat(post.getBodyAsString()).isEqualTo(requests.getFirst().getBodyAsString());
+        });
+        assertThat(payment().getStripeCheckoutSessionId()).isEqualTo(SESSION);
+        assertThat(slots()).isOne();
+    }
+
+    @Test
+    void timeoutBeforeStripeExecutesRecoversFirstSessionAfterDeadline() {
+        // The gateway times out before a Checkout Session has been created.
+        api.stubFor(post(COLLECTION).inScenario("timeout").whenScenarioStateIs("Started")
+                .willSetStateTo("not-executed").willReturn(aResponse().withFixedDelay(11500).withStatus(503)));
+        api.stubFor(post(COLLECTION).inScenario("timeout").whenScenarioStateIs("not-executed").willReturn(okJson(CREATED)));
+        assertThatThrownBy(() -> stripe.createCheckoutSession(request(PaymentMethod.KARTA_ONLINE)))
+                .isInstanceOf(ResourceAccessException.class).hasRootCauseInstanceOf(HttpTimeoutException.class);
+        due();
+        stubOpenThenExpired("card");
+        assertThatThrownBy(() -> links.resolveForPayment(ID)).isInstanceOf(PaymentLinkUnavailableException.class);
+        scheduler.reconcileDuePayments();
+        api.verify(2, postRequestedFor(urlEqualTo(COLLECTION)).withHeader("Idempotency-Key",
+                equalTo("checkout-session-payment-persistent-key")));
+        assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
+        assertThat(slots()).isZero();
+    }
+
+    @Test
+    void timeoutAfterStripeExecutesRecoversCachedResponse() {
+        api.stubFor(post(COLLECTION).inScenario("timeout").whenScenarioStateIs("Started")
+                .willSetStateTo("created").willReturn(okJson(CREATED).withFixedDelay(11500)));
+        api.stubFor(post(COLLECTION).inScenario("timeout").whenScenarioStateIs("created").willReturn(okJson(CREATED)));
+        assertThatThrownBy(() -> stripe.createCheckoutSession(request(PaymentMethod.KARTA_ONLINE)))
+                .isInstanceOf(ResourceAccessException.class).hasRootCauseInstanceOf(HttpTimeoutException.class);
+        assertThat(payment().getStripeCheckoutSessionId()).isNull();
+        jdbc.update("UPDATE payment SET checkout_next_check_at='2026-01-15' WHERE id_payment=?", ID);
+        scheduler.reconcileDuePayments();
+        assertThat(payment().getStripeCheckoutSessionId()).isEqualTo(SESSION);
+        assertThat(slots()).isOne();
+        api.verify(2, postRequestedFor(urlEqualTo(COLLECTION)).withHeader("Idempotency-Key",
+                equalTo("checkout-session-payment-persistent-key")));
+        api.verify(0, postRequestedFor(urlEqualTo(RESOURCE + "/expire")));
+    }
+
+    @Test
+    void unavailableStripePreservesSlotAndEscalatesAtRetryLimit() {
+        api.stubFor(post(COLLECTION).willReturn(serviceUnavailable()));
+        assertThatThrownBy(() -> stripe.createCheckoutSession(request(PaymentMethod.KARTA_ONLINE)))
+                .isInstanceOf(RestClientResponseException.class);
+        due();
+        scheduler.reconcileDuePayments();
+        assertThat(payment().getCheckoutReviewDueAt()).isNull();
+        assertThat(slots()).isOne();
+        due();
+        scheduler.reconcileDuePayments();
+        scheduler.reconcileDuePayments();
+        assertThat(payment().getCheckoutReviewReason()).isEqualTo("STRIPE_VERIFICATION_FAILED");
+        assertThat(payment().getCheckoutReviewDueAt()).isEqualTo(clock.instant().plusSeconds(3600));
+        api.verify(3, postRequestedFor(urlEqualTo(COLLECTION)));
+        assertThat(slots()).isOne();
+    }
+
+    @Test
+    void oldKeyNeedsExternalEvidenceAndDelayedManualIntervention() {
+        attempts.begin(ID, "original-header", Map.of("mode", "payment"));
+        jdbc.update("""
+                UPDATE payment SET checkout_attempt_started_at='2026-01-14 20:00:00',
+                       checkout_original_form=JSON_SET(checkout_original_form,'$.startedAt','2026-01-14T20:00:00Z')
+                WHERE id_payment=?
+                """, ID);
+        due();
+        scheduler.reconcileDuePayments();
+        assertThat(payment().getCheckoutReviewReason()).isEqualTo("ORIGINAL_POST_UNAVAILABLE");
+        api.verify(0, anyRequestedFor(anyUrl()));
+        assertThatThrownBy(() -> attempts.confirmNoSession(ID, "admin", "case_123")).isInstanceOf(ResponseStatusException.class);
+        assertThat(slots()).isOne();
+        jdbc.update("UPDATE payment SET checkout_attempt_started_at='2026-01-13' WHERE id_payment=?", ID);
+        attempts.confirmNoSession(ID, "admin", "case_123");
+        assertThat(slots()).isZero();
+        assertThat(payment().getCheckoutReviewResolution()).contains("admin", "case_123");
+        assertThatThrownBy(() -> attempts.confirmNoSession(ID, "admin", "case_123")).isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void unknownSessionRequiresReviewAndVerifiedAdminResolution() {
+        known();
+        api.stubFor(get(RESOURCE).willReturn(okJson(object("card", "complete", "unpaid"))));
+        scheduler.reconcileDuePayments();
+        assertThat(payment().getCheckoutReviewDueAt()).isNotNull();
+        assertThat(slots()).isOne();
+        assertThatThrownBy(() -> reconciliation.resolveIncident(ID, "cs_unrelated")).isInstanceOf(IllegalArgumentException.class);
+        api.stubFor(get(RESOURCE).willReturn(okJson(object("blik", "open", "unpaid"))));
+        assertThatThrownBy(() -> reconciliation.resolveIncident(ID, SESSION)).isInstanceOf(IllegalArgumentException.class);
+        api.verify(0, postRequestedFor(urlEqualTo(RESOURCE + "/expire")));
+        stubOpenThenExpired("card");
+        assertThat(reconciliation.resolveIncident(ID, SESSION)).isEqualTo(StripeWebhookService.CheckoutOutcome.TERMINAL);
+        assertThat(slots()).isZero();
+    }
+
+    @Test
+    void expiryRaceWithSuccessfulWebhookKeepsPaidSlot() throws Exception {
+        known();
+        api.stubFor(get(RESOURCE).willReturn(okJson(object("card", "open", "unpaid"))));
+        api.stubFor(post(RESOURCE + "/expire").willReturn(badRequest()));
+        var expireStarted = new CountDownLatch(1);
+        var webhookCommitted = new CountDownLatch(1);
+        Mockito.doAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            expireStarted.countDown();
+            assertThat(webhookCommitted.await(5, TimeUnit.SECONDS)).isTrue();
+            return call.callRealMethod();
+        }).when(stripe).expire(SESSION);
+
+        race(scheduler::reconcileDuePayments, () -> {
+            try {
+                assertThat(expireStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                webhook.handleEvent("{\"type\":\"checkout.session.completed\",\"data\":{\"object\":"
+                        + object("card", "complete", "paid") + "}}");
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(exception);
+            } finally {
+                webhookCommitted.countDown();
+            }
+        });
+        api.verify(1, postRequestedFor(urlEqualTo(RESOURCE + "/expire")));
+        assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
+        assertThat(slots()).isOne();
+    }
+
+    @Test
+    void captureAfterReconciliationExpiryIsAuditedOnce() {
+        known();
+        api.stubFor(get(RESOURCE).willReturn(okJson(object("card", "expired", "unpaid"))));
+        scheduler.reconcileDuePayments();
+        String captured = "{\"type\":\"checkout.session.completed\",\"data\":{\"object\":" + object("card","complete","paid") + "}}";
+        webhook.handleEvent(captured);
+        webhook.handleEvent(captured);
+        assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
+        assertThat(slots()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action='PAYMENT_CAPTURE_REQUIRES_REVIEW'", Integer.class)).isOne();
+    }
+
+    @Test
+    @WithMockUser(authorities = "USER")
+    void customerCannotListOrResolveIncidents() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(SecurityMockMvcConfigurers.springSecurity()).build();
+        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents"))
+                .andExpect(MockMvcResultMatchers.status().isForbidden());
+        mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/900001/confirm-absence")
+                        .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
+                .andExpect(MockMvcResultMatchers.status().isForbidden());
+        assertThat(slots()).isOne();
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void adminCanInspectLegacyIncidentWithoutStartingANewPost() throws Exception {
+        jdbc.update("UPDATE payment SET checkout_attempt_started_at='2025-01-01' WHERE id_payment=?", ID);
+        due();
+        scheduler.reconcileDuePayments();
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(SecurityMockMvcConfigurers.springSecurity()).build();
+        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents").param("size", "1"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].idPayment").value(ID))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutReviewDueAt").exists())
+                .andExpect(MockMvcResultMatchers.header().string("X-Total-Count", "1"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].reservationType").value("GUEST_ORDER"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].detectedAt").exists())
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].captured").value(false))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].absenceAvailable").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutOriginalForm").doesNotExist());
+        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents").param("reservationId", "1"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
+        assertThat(slots()).isOne();
+        attempts.confirmNoSession(ID, "admin", "CASE-123456");
+        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents/{id}", ID))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.paymentStatus").value("WYGASLA"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.reservationStatus").value("ANULOWANE"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.absenceAvailable").value(false));
+        api.verify(0, anyRequestedFor(anyUrl()));
+        assertThat(slots()).isZero();
+    }
+
+    private void known() {
+        jdbc.update("UPDATE payment SET stripe_checkout_session_id=? WHERE id_payment=?", SESSION, ID);
+        due();
+    }
+
+    private void due() {
+        jdbc.update("UPDATE payment SET checkout_hold_until='2026-01-15',checkout_next_check_at='2026-01-15' WHERE id_payment=?", ID);
+    }
+
+    private void stubOpenThenExpired(String type) {
+        api.stubFor(get(RESOURCE).inScenario("expire").whenScenarioStateIs("Started")
+                .willReturn(okJson(object(type, "open", "unpaid"))));
+        api.stubFor(post(RESOURCE + "/expire").inScenario("expire").whenScenarioStateIs("Started")
+                .willSetStateTo("expired").willReturn(okJson("{}")));
+        api.stubFor(get(RESOURCE).inScenario("expire").whenScenarioStateIs("expired")
+                .willReturn(okJson(object(type, "expired", "unpaid"))));
+    }
+
+    private static String object(String type, String status, String paymentStatus) {
+        return """
+                {"id":"cs_reconcile","mode":"payment","metadata":{"paymentId":"900001"},"payment_method_types":["%s"],
+                 "status":"%s","payment_status":"%s","currency":"pln","amount_total":12000,"payment_intent":"pi_reconcile"}
+                """.formatted(type, status, paymentStatus);
+    }
+
+    private static void race(Runnable first, Runnable second) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var a = workers.submit(() -> { barrier.await(5, TimeUnit.SECONDS); first.run(); return null; });
+            var b = workers.submit(() -> { barrier.await(5, TimeUnit.SECONDS); second.run(); return null; });
+            a.get(20, TimeUnit.SECONDS);
+            b.get(20, TimeUnit.SECONDS);
+        }
+    }
+
+    private Payment payment() { return payments.findById(ID).orElseThrow(); }
+    private int slots() { return jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class); }
+
+    private PaymentCheckoutRequest request(PaymentMethod method) {
+        return new PaymentCheckoutRequest(ID, method, PaymentStatus.OCZEKUJE_NA_PLATNOSC, "persistent-key",
+                new BigDecimal("120.00"), "PLN", "Original offer");
+    }
+}

@@ -8,7 +8,8 @@ import { createOrder } from "../api/orderService";
 import ButtonSpinner from "../components/common/ButtonSpinner";
 import LoadingSpinner from "../components/common/LoadingSpinner";
 import { useTranslation } from "react-i18next";
-import { getPaymentMethods } from "../utils/paymentMethods";
+import CheckoutHoldNotice from "./CheckoutHoldNotice";
+import { getPaymentMethods, isOnlinePayment } from "../utils/paymentMethods";
 import "./styles/OrderForm.css";
 
 const RegisterOrderLoggedForm = ({ onSuccess }) => {
@@ -221,6 +222,7 @@ const RegisterOrderLoggedForm = ({ onSuccess }) => {
               </option>
             ))}
           </select>
+          {isOnlinePayment(paymentMethod) && <CheckoutHoldNotice />}
         </div>
 
         <ButtonSpinner

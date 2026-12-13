@@ -5,6 +5,8 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -138,9 +140,10 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
         verifyNoRefundCreation();
     }
 
-    @Test
-    void shouldRetrieveKnownRefundAndUpdateItsStatus() {
-        RefundTestCase refundTestCase = createReservedRefund();
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"KARTA_ONLINE", "BLIK_ONLINE"})
+    void shouldRetrieveKnownRefundAndUpdateItsStatus(PaymentMethod method) {
+        RefundTestCase refundTestCase = createReservedRefund(method);
 
         refundStatusSynchronizer.synchronizeRefund(
                 refundTestCase.refundId(),
@@ -291,6 +294,10 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     private RefundTestCase createReservedRefund() {
+        return createReservedRefund(PaymentMethod.KARTA_ONLINE);
+    }
+
+    private RefundTestCase createReservedRefund(PaymentMethod method) {
         Offer selectedOffer = offerRepository.findAll()
                 .stream()
                 .findFirst()
@@ -310,7 +317,7 @@ class RefundReconciliationServiceIntegrationTest extends BaseIntegrationTest {
                 .build();
 
         Payment payment = Payment.builder()
-                .paymentMethod(PaymentMethod.KARTA_ONLINE)
+                .paymentMethod(method)
                 .paymentStatus(PaymentStatus.OPLACONA)
                 .stripePaymentIntentId(PAYMENT_INTENT_ID)
                 .amount(new BigDecimal("80.00"))

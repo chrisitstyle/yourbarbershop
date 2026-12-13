@@ -1,10 +1,7 @@
-import { useEffect } from "react";
-
 import { Button } from "react-bootstrap";
-import { CircleCheck } from "lucide-react";
+import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
 
 import { useAuth } from "../auth/AuthContextValue";
 
@@ -14,13 +11,6 @@ const PaymentSuccess = () => {
   const { user } = useAuth();
   const { t } = useTranslation();
 
-  useEffect(() => {
-    toast.success(t("payment.successTitle", "Płatność zakończona sukcesem"), {
-      description: t("payment.successToastMessage"),
-      duration: 5000,
-    });
-  }, [t]);
-
   return (
     <div className="container py-5">
       <div className="row justify-content-center">
@@ -28,14 +18,10 @@ const PaymentSuccess = () => {
           <div className="card border-0 shadow-lg overflow-hidden">
             <div className="card-body p-4 p-md-5 text-center">
               <div className="payment-success-icon d-inline-flex align-items-center justify-content-center rounded-circle mb-4">
-                <CircleCheck size={36} aria-hidden="true" />
+                <Info size={36} aria-hidden="true" />
               </div>
 
               <div className="mb-4">
-                <span className="badge rounded-pill text-bg-success mb-3">
-                  {t("payment.paymentConfirmed")}
-                </span>
-
                 <h1 className="h3 fw-bold mb-3">{t("payment.successTitle")}</h1>
 
                 <p className="text-body-secondary mb-0">
@@ -53,7 +39,7 @@ const PaymentSuccess = () => {
                 {user ? (
                   <Button
                     as={Link}
-                    to={`/profile/${user.id}?registrationOrderSuccess=true`}
+                    to={`/profile/${user.id}`}
                     variant="dark"
                     size="lg"
                   >

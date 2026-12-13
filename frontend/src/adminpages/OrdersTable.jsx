@@ -29,7 +29,7 @@ import { StatusBadge } from "../components/common/StatusBadge";
 import AdminOrderCancellationModal from "./AdminOrderCancellationModal";
 import AdminRefundDetailsModal from "./AdminRefundDetailsModal";
 import { getOrderModificationRules } from "./utils/orderModificationRules";
-import { canAdminCancelReservation } from "./utils/adminOrderCancellationRules";
+import { canAdminCancelReservation, canLookUpRefund } from "./utils/adminOrderCancellationRules";
 
 import "./styles/AdminTables.css";
 
@@ -61,7 +61,7 @@ const orderFields = [
   "paymentStatus",
 ];
 
-const BADGE_FIELDS = new Set(["orderStatus", "paymentStatus"]);
+const BADGE_FIELDS = new Set(["orderStatus", "paymentMethod", "paymentStatus"]);
 
 const fieldLabels = orderFields.reduce((fieldLabelsByName, field, index) => {
   fieldLabelsByName[field] = orderFieldsHeaders[index];
@@ -97,9 +97,6 @@ const OrderRow = memo(function OrderRow({
   const { isTerminalOrder } = getOrderModificationRules(order);
 
   const cancellationAllowed = canAdminCancelReservation(order);
-
-  const hasPotentialOnlineRefund =
-    order.orderStatus === "ANULOWANE" && order.paymentMethod === "KARTA_ONLINE";
 
   const editButtonTitle = isTerminalOrder
     ? t("admin.orderRules.terminal")
@@ -163,7 +160,7 @@ const OrderRow = memo(function OrderRow({
           )}
 
           {/* Refund details for cancelled online payments */}
-          {hasPotentialOnlineRefund && (
+          {canLookUpRefund(order) && (
             <span title={t("admin.refundHistory.viewReservationRefund")}>
               <button
                 type="button"
@@ -210,7 +207,7 @@ const OrderRow = memo(function OrderRow({
  * @param {object} props - Component properties.
  * @param {Function} props.onDeleteOrder - Deletes a reservation.
  */
-const OrdersTable = ({ onDeleteOrder }) => {
+const OrdersTable = ({ onDeleteOrder, onOpenIncident }) => {
   const { orders, isLoading, error, refetch } = useOrders();
 
   const navigate = useNavigate();
@@ -439,6 +436,7 @@ const OrdersTable = ({ onDeleteOrder }) => {
 
       {/* Existing read-only refund details modal */}
       <AdminRefundDetailsModal
+        onOpenIncident={onOpenIncident}
         show={selectedRefund !== null}
         onHide={closeRefundDetails}
         refund={selectedRefund}

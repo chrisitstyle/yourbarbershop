@@ -88,7 +88,7 @@ public class OrderModificationPolicy {
             );
         }
 
-        if (payment.getPaymentMethod() == PaymentMethod.KARTA_ONLINE
+        if (payment.getPaymentMethod().isOnlinePayment()
                 && paymentStatus == PaymentStatus.OCZEKUJE_NA_PLATNOSC) {
             throw new OrderOfferChangeNotAllowedException(
                     PENDING_ONLINE_OFFER_MESSAGE
@@ -115,7 +115,7 @@ public class OrderModificationPolicy {
         }
 
         boolean paymentOnSiteDoesNotRequireOnlinePayment =
-                paymentMethod != PaymentMethod.KARTA_ONLINE
+                !paymentMethod.isOnlinePayment()
                         && paymentStatus == PaymentStatus.NIE_WYMAGANA;
 
         if (!paymentOnSiteDoesNotRequireOnlinePayment) {
@@ -153,7 +153,7 @@ public class OrderModificationPolicy {
         PaymentMethod paymentMethod = payment.getPaymentMethod();
         PaymentStatus paymentStatus = payment.getPaymentStatus();
 
-        if (paymentMethod == PaymentMethod.KARTA_ONLINE
+        if (paymentMethod.isOnlinePayment()
                 && paymentStatus == PaymentStatus.OPLACONA) {
             return true;
         }

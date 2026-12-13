@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.guestorder;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -65,6 +66,9 @@ class GuestOrderServiceTest {
 
     @Mock
     private OrderModificationPolicy orderModificationPolicy;
+
+    @Mock
+    private PaymentRepository paymentRepository;
 
     @InjectMocks
     private GuestOrderService guestOrderService;

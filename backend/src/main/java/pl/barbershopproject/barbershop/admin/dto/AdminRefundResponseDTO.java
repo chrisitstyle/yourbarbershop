@@ -51,7 +51,9 @@ public record AdminRefundResponseDTO(
                         + "when available",
                 example = "expired_or_canceled_card",
                 nullable = true)
-        String failureReason
+        String failureReason,
+        @Schema(description = "Original late capture incident, when applicable", nullable = true)
+        Long lateCaptureIncidentId
 ) {
 
     /**
@@ -70,6 +72,6 @@ public record AdminRefundResponseDTO(
                 refund.getCurrency(),
                 refund.getRequestedAt(),
                 refund.getCompletedAt(),
-                refund.getFailureReason());
+                refund.getFailureReason(), refund.getLateCaptureId());
     }
 }
