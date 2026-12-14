@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
+import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
@@ -33,6 +34,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditDetailsFactory auditDetails;
 
     public UserResponseDTO addUser(UserCreationDTO userCreationDTO) {
         if (userRepository.existsByEmail(userCreationDTO.email())) {
@@ -49,7 +51,7 @@ public class UserService {
                 ActionType.USER_CREATED,
                 EntityType.USER,
                 String.valueOf(savedUser.getIdUser()),
-                String.format("{\"email\":\"%s\", \"role\":\"%s\"}", savedUser.getEmail(), savedUser.getRole())
+                auditDetails.userCreated(savedUser.getEmail(), savedUser.getRole())
         ));
 
         return UserCreationDTOMapper.toResponseDTO(savedUser);
@@ -97,8 +99,7 @@ public class UserService {
                 ActionType.USER_UPDATED,
                 EntityType.USER,
                 String.valueOf(idUser),
-                String.format("{\"email\":\"%s\", \"firstname\":\"%s\", \"lastname\":\"%s\"}",
-                        savedUser.getEmail(), savedUser.getFirstname(), savedUser.getLastname())
+                auditDetails.userUpdated(savedUser.getEmail(), savedUser.getFirstname(), savedUser.getLastname())
         ));
 
         return UserDTOMapper.toDTO(savedUser);

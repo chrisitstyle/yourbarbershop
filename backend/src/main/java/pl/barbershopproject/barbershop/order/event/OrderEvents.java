@@ -5,6 +5,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
+import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.Payment;
@@ -25,6 +26,7 @@ import static pl.barbershopproject.barbershop.utils.SecurityUtils.getActorEmailS
 public class OrderEvents {
 
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditDetailsFactory auditDetails;
 
     /**
      * Publishes events associated with the creation of an order.
@@ -42,12 +44,8 @@ public class OrderEvents {
                 ActionType.ORDER_CREATED,
                 EntityType.ORDER,
                 String.valueOf(order.getIdOrder()),
-                String.format(
-                        "{\"offerKind\":\"%s\", \"cost\":%s, \"visitDate\":\"%s\"}",
-                        order.getOffer().getKind(),
-                        order.getOffer().getCost(),
-                        order.getVisitDate()
-                )
+                auditDetails.orderCreated(
+                        order.getOffer().getKind(), order.getOffer().getCost(), order.getVisitDate())
         ));
 
         if (payment.getPaymentMethod().isOnlinePayment()) {
@@ -73,12 +71,7 @@ public class OrderEvents {
                 ActionType.ORDER_UPDATED,
                 EntityType.ORDER,
                 String.valueOf(order.getIdOrder()),
-                String.format(
-                        "{\"oldOrderStatus\":\"%s\", \"newStatus\":\"%s\", \"visitDate\":\"%s\"}",
-                        oldOrderStatus,
-                        order.getOrderStatus(),
-                        order.getVisitDate()
-                )
+                auditDetails.orderUpdated(oldOrderStatus, order.getOrderStatus(), order.getVisitDate())
         ));
     }
 

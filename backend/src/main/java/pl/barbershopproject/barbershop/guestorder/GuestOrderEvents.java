@@ -5,6 +5,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
+import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.order.event.OrderCreatedEvent;
 import pl.barbershopproject.barbershop.payment.Payment;
@@ -25,6 +26,7 @@ import static pl.barbershopproject.barbershop.utils.SecurityUtils.getActorEmailS
 class GuestOrderEvents {
 
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditDetailsFactory auditDetails;
 
     /**
      * Publishes events associated with the creation of a guest order.
@@ -42,12 +44,8 @@ class GuestOrderEvents {
                 ActionType.GUEST_ORDER_CREATED,
                 EntityType.GUEST_ORDER,
                 String.valueOf(guestOrder.getIdGuestOrder()),
-                String.format(
-                        "{\"offerKind\":\"%s\", \"cost\":%s, \"visitDate\":\"%s\"}",
-                        guestOrder.getOffer().getKind(),
-                        guestOrder.getOffer().getCost(),
-                        guestOrder.getVisitDate()
-                )
+                auditDetails.orderCreated(
+                        guestOrder.getOffer().getKind(), guestOrder.getOffer().getCost(), guestOrder.getVisitDate())
         ));
 
         if (payment.getPaymentMethod().isOnlinePayment()) {
@@ -73,12 +71,7 @@ class GuestOrderEvents {
                 ActionType.GUEST_ORDER_UPDATED,
                 EntityType.GUEST_ORDER,
                 String.valueOf(guestOrder.getIdGuestOrder()),
-                String.format(
-                        "{\"oldOrderStatus\":\"%s\", \"newStatus\":\"%s\", \"visitDate\":\"%s\"}",
-                        oldOrderStatus,
-                        guestOrder.getOrderStatus(),
-                        guestOrder.getVisitDate()
-                )
+                auditDetails.orderUpdated(oldOrderStatus, guestOrder.getOrderStatus(), guestOrder.getVisitDate())
         ));
     }
 
