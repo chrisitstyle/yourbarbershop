@@ -18,6 +18,7 @@ import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
+import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
 
 import java.util.List;
@@ -111,6 +112,8 @@ class UserServiceTest {
 
     @Test
     void getUserById_ShouldReturnUserDTO_WhenAuthorized() {
+        var order = OrderTestEntities.createOrder();
+        user.setUserOrders(List.of(order));
         User adminUser = UserTestEntities.createAdminUser();
         mockCurrentUser(adminUser);
 
@@ -119,6 +122,8 @@ class UserServiceTest {
         UserDTO result = userService.getUserById(1L);
 
         assertNotNull(result);
+        assertEquals(1, result.userOrders().size());
+        assertEquals(order.getOffer(), result.userOrders().getFirst().offer());
         verify(userRepository).findByIdWithOrders(1L);
     }
 
@@ -132,6 +137,8 @@ class UserServiceTest {
 
     @Test
     void updateUser_ShouldUpdateFields_WhenValid() {
+        var order = OrderTestEntities.createOrder();
+        user.setUserOrders(List.of(order));
         UserProfileUpdateRequestDTO updatedUser = UserTestEntities.createUserProfileUpdateRequestDTO();
         mockCurrentUser(user);
 
@@ -141,6 +148,8 @@ class UserServiceTest {
         UserDTO result = userService.updateUser(updatedUser, 1L);
 
         assertNotNull(result);
+        assertEquals(1, result.userOrders().size());
+        assertEquals(order.getOffer(), result.userOrders().getFirst().offer());
         assertEquals("Jane", result.firstname());
         assertEquals("Smith", result.lastname());
         assertEquals("jane@smith.com", result.email());

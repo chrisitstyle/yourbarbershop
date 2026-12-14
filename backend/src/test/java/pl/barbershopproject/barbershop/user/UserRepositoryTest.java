@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.user;
 
 import jakarta.persistence.EntityManager;
 import org.hibernate.Hibernate;
+import org.hibernate.Session;
+import org.hibernate.SessionEventListener;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +12,9 @@ import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferRepository;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.order.OrderRepository;
+import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentMethod;
+import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.user.mapper.UserDTOMapper;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities;
@@ -184,6 +189,63 @@ class UserRepositoryTest extends AbstractRepositoryTest {
                 .extracting(dto -> dto.offer().getKind())
                 .containsExactly(offer.getKind());
         assertThat(found.get().getUserOrders().getFirst().getOffer().getKind()).isEqualTo("strzyżenie");
+    }
+
+    @Test
+    void userLookups_multipleOrders_loadEachDtoGraphInOneStatement() {
+        User user = UserTestEntities.createUser();
+        user.setIdUser(null);
+        userRepository.save(user);
+        Offer first = offerRepository.save(OfferTestEntities.createOffer("Hair", BigDecimal.TEN));
+        Offer second = offerRepository.save(OfferTestEntities.createOffer("Beard", BigDecimal.ONE));
+        LocalDateTime date = LocalDateTime.of(2026, 1, 16, 15, 0);
+        Order withPayment = OrderTestEntities.createOrder(user, first, date, date.plusDays(1), OrderStatus.NOWE);
+        withPayment.setPayment(Payment.builder()
+                .order(withPayment)
+                .paymentMethod(PaymentMethod.GOTOWKA)
+                .paymentStatus(PaymentStatus.NIE_WYMAGANA)
+                .amount(first.getCost())
+                .currency("PLN")
+                .createdAt(date)
+                .build());
+        Order other = OrderTestEntities.createOrder(user, second, date, date.plusDays(2), OrderStatus.NOWE);
+        orderRepository.saveAllAndFlush(List.of(withPayment, other));
+        entityManager.clear();
+
+        StatementCounter counter = new StatementCounter();
+        entityManager.unwrap(Session.class).addEventListeners(counter);
+        User standard = userRepository.findById(user.getIdUser()).orElseThrow();
+        assertThat(Hibernate.isInitialized(standard.getUserOrders())).isFalse();
+        assertThat(counter.count).isOne();
+        entityManager.clear();
+
+        counter.count = 0;
+        User detailed = userRepository.findByIdWithOrders(user.getIdUser()).orElseThrow();
+        entityManager.clear();
+        var orders = UserDTOMapper.toDTO(detailed).userOrders();
+        assertThat(orders).extracting(dto -> dto.offer().getKind())
+                .containsExactlyInAnyOrder(first.getKind(), second.getKind());
+        assertThat(orders).extracting(dto -> dto.paymentStatus())
+                .containsExactlyInAnyOrder(PaymentStatus.NIE_WYMAGANA, null);
+        assertThat(counter.count).isOne();
+
+        counter.count = 0;
+        List<User> users = userRepository.findAllWithOrders();
+        entityManager.clear();
+        assertThat(users).filteredOn(u -> u.getIdUser().equals(user.getIdUser()))
+                .singleElement().satisfies(u -> assertThat(UserDTOMapper.toDTO(u).userOrders())
+                        .extracting(dto -> dto.offer().getKind())
+                        .containsExactlyInAnyOrder(first.getKind(), second.getKind()));
+        assertThat(counter.count).isOne();
+    }
+
+    private static class StatementCounter implements SessionEventListener {
+        private int count;
+
+        @Override
+        public void jdbcPrepareStatementStart() {
+            count++;
+        }
     }
 
     @Test
