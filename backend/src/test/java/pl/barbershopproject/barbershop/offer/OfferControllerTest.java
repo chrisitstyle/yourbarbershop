@@ -156,6 +156,17 @@ class OfferControllerTest {
     }
 
     @Test
+    void invalidOfferReturnsFieldMessages() throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.post("/offers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.kind").value("Rodzaj jest wymagany"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.cost").value("Cena jest wymagana"));
+    }
+
+    @Test
     void addOffer_ReturnsBadRequest_WhenIllegalArgumentException() throws Exception {
         // given
         OfferCreationDTO invalidOffer = new OfferCreationDTO(

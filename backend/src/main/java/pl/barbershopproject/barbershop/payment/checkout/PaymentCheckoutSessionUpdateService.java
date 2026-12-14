@@ -8,15 +8,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
+import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
 
-import java.util.NoSuchElementException;
 import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
 public class PaymentCheckoutSessionUpdateService implements PaymentCheckoutSessionUpdater {
-
-    private static final String PAYMENT_NOT_FOUND_MESSAGE = "Nie znaleziono płatności o ID: ";
 
     private final PaymentRepository paymentRepository;
     private final EntityManager entityManager;
@@ -35,9 +33,7 @@ public class PaymentCheckoutSessionUpdateService implements PaymentCheckoutSessi
         }
 
         Payment payment = paymentRepository.findForUpdateByIdPayment(paymentId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        PAYMENT_NOT_FOUND_MESSAGE + paymentId
-                ));
+                .orElseThrow(() -> new PaymentNotFoundException(paymentId));
 
         entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
         if (!payment.getPaymentMethod().isOnlinePayment()) {

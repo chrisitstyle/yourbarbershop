@@ -11,13 +11,16 @@ import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.event.OrderEvents;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
+import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
@@ -30,11 +33,11 @@ import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
+import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -231,14 +234,10 @@ class OrderServiceTest {
                 user,
                 IDEMPOTENCY_KEY,
                 REQUEST_HASH
-        )).thenThrow(new NoSuchElementException(
-                "Oferta o ID: "
-                        + orderCreationDTO.idOffer()
-                        + " nie istnieje"
-        ));
+        )).thenThrow(new OfferNotFoundException(orderCreationDTO.idOffer()));
 
-        NoSuchElementException exception = assertThrows(
-                NoSuchElementException.class,
+        OfferNotFoundException exception = assertThrows(
+                OfferNotFoundException.class,
                 () -> orderService.addOrder(
                         orderCreationDTO,
                         IDEMPOTENCY_KEY
@@ -387,8 +386,8 @@ class OrderServiceTest {
         when(orderRepository.findById(2L))
                 .thenReturn(Optional.empty());
 
-        NoSuchElementException exception = assertThrows(
-                NoSuchElementException.class,
+        OrderNotFoundException exception = assertThrows(
+                OrderNotFoundException.class,
                 () -> orderService.getSingleOrder(2L));
 
         assertEquals("Zamówienie o ID: 2 nie istnieje", exception.getMessage());
@@ -422,10 +421,10 @@ class OrderServiceTest {
 
     @Test
     void getOrdersByStatus_ShouldThrowException_ForInvalidStatus() {
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        InvalidOrderStatusException exception = assertThrows(InvalidOrderStatusException.class,
                 () -> orderService.getOrdersByStatus("invalid"));
 
-        assertTrue(exception.getMessage().contains("Dostępne statusy"));
+        assertEquals("Dostępne statusy zamówienia: [NOWE, ZREALIZOWANE, ANULOWANE]", exception.getMessage());
 
         verify(orderRepository, never()).findOrdersByStatus(any());
     }
@@ -548,7 +547,7 @@ class OrderServiceTest {
 
         when(orderRepository.findForUpdateByIdOrder(2L)).thenReturn(Optional.empty());
 
-        NoSuchElementException exception = assertThrows(NoSuchElementException.class,
+        OrderNotFoundException exception = assertThrows(OrderNotFoundException.class,
                 () -> orderService.updateOrder(request, 2L));
 
         assertEquals("Zamówienie o ID: 2 nie istnieje", exception.getMessage());
@@ -616,7 +615,7 @@ class OrderServiceTest {
     void deleteOrderById_ShouldThrowException_WhenOrderNotExists() {
         when(orderRepository.findForUpdateByIdOrder(2L)).thenReturn(Optional.empty());
 
-        NoSuchElementException exception = assertThrows(NoSuchElementException.class,
+        OrderNotFoundException exception = assertThrows(OrderNotFoundException.class,
                 () -> orderService.deleteOrderById(2L));
 
         assertEquals("Zamówienie o ID: 2 nie istnieje", exception.getMessage());
@@ -659,8 +658,8 @@ class OrderServiceTest {
                 .thenReturn(Optional.empty());
 
         // when, then
-        NoSuchElementException exception = assertThrows(
-                NoSuchElementException.class,
+        UserNotFoundException exception = assertThrows(
+                UserNotFoundException.class,
                 () -> orderService.addOrder(
                         orderCreationDTO,
                         IDEMPOTENCY_KEY

@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.order.exception;
 
-public class MissingPaymentException extends RuntimeException {
+import pl.barbershopproject.barbershop.exception.BusinessException;
+
+public class MissingPaymentException extends BusinessException {
 
     public MissingPaymentException(
             String orderType,

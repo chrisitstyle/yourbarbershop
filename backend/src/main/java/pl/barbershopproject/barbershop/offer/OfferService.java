@@ -11,10 +11,10 @@ import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
 import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.NoSuchElementException;
 
 import static pl.barbershopproject.barbershop.utils.SecurityUtils.getActorEmailSafely;
 
@@ -62,9 +62,7 @@ class OfferService implements OfferQuery {
     @Override
     public Offer getRequiredOffer(Long idOffer) {
         return offerRepository.findById(idOffer)
-                .orElseThrow(() -> new NoSuchElementException(
-                        "Oferta o ID: " + idOffer + " nie istnieje"
-                ));
+                .orElseThrow(() -> new OfferNotFoundException(idOffer));
     }
 
     @Transactional
@@ -101,9 +99,7 @@ class OfferService implements OfferQuery {
     @CacheEvict(value = "offers", allEntries = true)
     public void deleteOfferById(Long idOffer) {
         if (!offerRepository.existsById(idOffer)) {
-            throw new NoSuchElementException(
-                    "Oferta o ID: " + idOffer + " nie istnieje"
-            );
+            throw new OfferNotFoundException(idOffer);
         }
 
         offerRepository.deleteById(idOffer);

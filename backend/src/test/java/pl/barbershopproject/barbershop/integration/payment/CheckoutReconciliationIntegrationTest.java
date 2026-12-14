@@ -23,10 +23,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.context.WebApplicationContext;
-import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.payment.*;
 import pl.barbershopproject.barbershop.payment.checkout.*;
+import pl.barbershopproject.barbershop.payment.checkout.exception.CheckoutIncidentConflictException;
 import pl.barbershopproject.barbershop.payment.link.PaymentLinkService;
 import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
 import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutService;
@@ -220,13 +220,17 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         scheduler.reconcileDuePayments();
         assertThat(payment().getCheckoutReviewReason()).isEqualTo("ORIGINAL_POST_UNAVAILABLE");
         api.verify(0, anyRequestedFor(anyUrl()));
-        assertThatThrownBy(() -> attempts.confirmNoSession(ID, "admin", "case_123")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> attempts.confirmNoSession(ID, "admin", "case_123"))
+                .isInstanceOf(CheckoutIncidentConflictException.class)
+                .hasMessage("Brak podstaw do ręcznego zamknięcia płatności");
         assertThat(slots()).isOne();
         jdbc.update("UPDATE payment SET checkout_attempt_started_at='2026-01-13' WHERE id_payment=?", ID);
         attempts.confirmNoSession(ID, "admin", "case_123");
         assertThat(slots()).isZero();
         assertThat(payment().getCheckoutReviewResolution()).contains("admin", "case_123");
-        assertThatThrownBy(() -> attempts.confirmNoSession(ID, "admin", "case_123")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> attempts.confirmNoSession(ID, "admin", "case_123"))
+                .isInstanceOf(CheckoutIncidentConflictException.class)
+                .hasMessage("Brak podstaw do ręcznego zamknięcia płatności");
     }
 
     @Test
@@ -299,6 +303,25 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/900001/confirm-absence")
                         .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
                 .andExpect(MockMvcResultMatchers.status().isForbidden());
+        assertThat(slots()).isOne();
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void prematureManualResolutionPreservesServletConflictAndReservation() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(SecurityMockMvcConfigurers.springSecurity()).build();
+        mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/{id}/confirm-absence", ID)
+                        .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
+                .andExpect(MockMvcResultMatchers.status().isConflict())
+                .andExpect(MockMvcResultMatchers.status().reason("Brak podstaw do ręcznego zamknięcia płatności"))
+                .andExpect(MockMvcResultMatchers.content().string(""));
+        mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/{id}/verify-session", ID)
+                        .contentType("application/json").content("{\"sessionId\":\"cs_test\"}"))
+                .andExpect(MockMvcResultMatchers.status().isConflict())
+                .andExpect(MockMvcResultMatchers.status().reason("Brak incydentu po terminie płatności"))
+                .andExpect(MockMvcResultMatchers.content().string(""));
+        api.verify(0, anyRequestedFor(anyUrl()));
         assertThat(slots()).isOne();
     }
 

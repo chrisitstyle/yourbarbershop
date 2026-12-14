@@ -18,6 +18,7 @@ import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO;
+import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.guestorder.mapper.GuestOrderDTOMapper;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
@@ -25,7 +26,6 @@ import pl.barbershopproject.barbershop.utils.testentities.GuestOrderTestEntities
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -247,18 +247,17 @@ class GuestOrderControllerTest {
     }
 
     @Test
-    void getGuestOrder_ReturnsNotFound_WhenNoSuchElementException()
+    void getGuestOrder_ReturnsNotFound_WhenGuestOrderDoesNotExist()
             throws Exception {
         // given
         when(guestOrderService.getGuestOrder(99L))
-                .thenThrow(new NoSuchElementException(
-                        "Nie znaleziono zamówienia"));
+                .thenThrow(new GuestOrderNotFoundException(99L));
 
         // when then
         mockMvc.perform(MockMvcRequestBuilders.get("/guestorders/99"))
                 .andExpect(MockMvcResultMatchers.status().isNotFound())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.message")
-                        .value("Nie znaleziono zamówienia"))
+                        .value("Nie znaleziono zamówienia gościa o ID: 99"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.status")
                         .value("NOT_FOUND"));
     }

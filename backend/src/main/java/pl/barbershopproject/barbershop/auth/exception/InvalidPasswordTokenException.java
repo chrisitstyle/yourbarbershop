@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.auth.exception;
 
-public class InvalidPasswordTokenException extends RuntimeException {
+import pl.barbershopproject.barbershop.exception.BusinessException;
+
+public class InvalidPasswordTokenException extends BusinessException {
     public InvalidPasswordTokenException(String message) {
         super(message);
     }

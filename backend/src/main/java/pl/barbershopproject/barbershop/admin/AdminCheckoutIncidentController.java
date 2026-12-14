@@ -23,6 +23,7 @@ import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationService;
+import pl.barbershopproject.barbershop.payment.checkout.exception.CheckoutIncidentConflictException;
 import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookService.CheckoutOutcome;
 
 import java.security.Principal;
@@ -80,12 +81,20 @@ public class AdminCheckoutIncidentController {
     @ApiResponse(responseCode = "502", description = "Could not verify session with Stripe")
     @Operation(summary = "Verify session ownership and payment in Stripe, expiring an open session after the deadline")
     public CheckoutOutcome verify(@PathVariable long id, @Valid @RequestBody Session input) {
-        return reconciliation.resolveIncident(id, input.sessionId());
+        try {
+            return reconciliation.resolveIncident(id, input.sessionId());
+        } catch (CheckoutIncidentConflictException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
+        }
     }
 
     @PostMapping("/{id}/confirm-absence")
     @Operation(summary = "Record Stripe Support confirmation that no payable session or charge exists; minimum wait 48h")
     public void confirmAbsence(@PathVariable long id, @Valid @RequestBody AbsenceEvidence input, Principal principal) {
-        attempts.confirmNoSession(id, principal.getName(), input.stripeSupportCase());
+        try {
+            attempts.confirmNoSession(id, principal.getName(), input.stripeSupportCase());
+        } catch (CheckoutIncidentConflictException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
+        }
     }
 }

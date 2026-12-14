@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.payment.refund.exception;
 
-public class RefundAlreadySubmittedException extends RuntimeException {
+import pl.barbershopproject.barbershop.exception.BusinessException;
+
+public class RefundAlreadySubmittedException extends BusinessException {
 
     public RefundAlreadySubmittedException() {
         super("Refund has already been submitted");

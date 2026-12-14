@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.payment.refund.exception;
 
-public class RefundNotAllowedException extends RuntimeException {
+import pl.barbershopproject.barbershop.exception.BusinessException;
+
+public class RefundNotAllowedException extends BusinessException {
 
     public RefundNotAllowedException(String message) {
         super(message);

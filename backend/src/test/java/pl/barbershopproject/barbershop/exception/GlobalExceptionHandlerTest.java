@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.exception;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
@@ -23,6 +24,14 @@ class GlobalExceptionHandlerTest {
     private final LocalDateTime warsawTime = LocalDateTime.of(2026, 7, 25, 0, 15);
 
     @Test
+    void unexpectedInternalErrorsAreNotMappedToBusinessResponses() {
+        var resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+
+        assertThat(resolver.resolveMethod(new IllegalStateException("Internal Stripe details"))).isNull();
+        assertThat(resolver.resolveMethod(new RuntimeException("Database failure"))).isNull();
+    }
+
+    @Test
     void shouldReturnNotFoundWithLocalTimestamp() {
         ResponseEntity<ErrorDTO> response = handler.handleNotFound(new RefundNotFoundException());
 
@@ -32,7 +41,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void shouldReturnInvalidRefreshTokenWithLocalTimestamp() {
-        ResponseEntity<ErrorDTO> response = handler.handleInvalidRefreshToken(
+        ResponseEntity<ErrorDTO> response = handler.handleUnauthorized(
                 new InvalidRefreshTokenException("Invalid refresh token"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -41,7 +50,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void shouldReturnAlreadySubmittedRefundWithLocalTimestamp() {
-        ResponseEntity<ErrorDTO> response = handler.handleRefundConflict(new RefundAlreadySubmittedException());
+        ResponseEntity<ErrorDTO> response = handler.handleConflict(new RefundAlreadySubmittedException());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody()).isEqualTo(new ErrorDTO("Refund has already been submitted", "CONFLICT", warsawTime));
@@ -59,7 +68,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void shouldReturnRefundConflictWithLocalTimestamp() {
-        ResponseEntity<ErrorDTO> response = handler.handleRefundConflict(new RefundAlreadyExistsException());
+        ResponseEntity<ErrorDTO> response = handler.handleConflict(new RefundAlreadyExistsException());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody()).isEqualTo(new ErrorDTO(

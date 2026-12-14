@@ -22,11 +22,11 @@ import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefund;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.NoSuchElementException;
 
 /**
  * Provides read-only access to refund details, history, and statistics.
@@ -65,7 +65,7 @@ public class AdminRefundQueryService {
     public AdminRefundResponseDTO getRefundDetails(Long refundId) {
         PaymentRefund refund = paymentRefundRepository
                 .findById(refundId)
-                .orElseThrow(() -> new NoSuchElementException("Zwrot o ID: " + refundId + " nie istnieje"));
+                .orElseThrow(() -> new RefundNotFoundException(refundId));
 
         return AdminRefundResponseDTO.from(refund);
     }

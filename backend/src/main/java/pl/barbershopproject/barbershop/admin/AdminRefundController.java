@@ -8,8 +8,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundHistoryResponseDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundResponseDTO;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 
 /**
  * Exposes refund history and details to administrators.
@@ -36,6 +39,11 @@ import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 public class AdminRefundController {
 
     private final AdminRefundQueryService adminRefundQueryService;
+
+    @ExceptionHandler(RefundNotFoundException.class)
+    public ProblemDetail refundNotFound(RefundNotFoundException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
 
     /**
      * Returns paginated refund history with optional filters

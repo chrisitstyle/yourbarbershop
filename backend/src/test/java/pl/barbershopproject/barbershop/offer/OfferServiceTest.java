@@ -10,11 +10,11 @@ import org.springframework.context.ApplicationEventPublisher;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
 import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -112,7 +112,7 @@ class OfferServiceTest {
 
         when(offerRepository.findById(1L)).thenReturn(Optional.empty());
 
-        assertThrows(NoSuchElementException.class, () -> offerService.updateOffer(updatedOffer, 1L));
+        assertThrows(OfferNotFoundException.class, () -> offerService.updateOffer(updatedOffer, 1L));
 
         verify(offerRepository, times(1)).findById(1L);
         verify(offerRepository, never()).save(any(Offer.class));
@@ -134,7 +134,7 @@ class OfferServiceTest {
     void deleteOfferById_ShouldThrowException_WhenOfferDoesNotExist() {
         when(offerRepository.existsById(1L)).thenReturn(false);
 
-        assertThrows(NoSuchElementException.class, () -> offerService.deleteOfferById(1L));
+        assertThrows(OfferNotFoundException.class, () -> offerService.deleteOfferById(1L));
 
         verify(offerRepository, times(1)).existsById(1L);
         verify(offerRepository, never()).deleteById(1L);

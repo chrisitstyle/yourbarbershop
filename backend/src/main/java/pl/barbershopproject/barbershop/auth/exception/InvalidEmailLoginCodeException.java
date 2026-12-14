@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.auth.exception;
 
-public class InvalidEmailLoginCodeException extends RuntimeException {
+import pl.barbershopproject.barbershop.exception.BusinessException;
+
+public class InvalidEmailLoginCodeException extends BusinessException {
     public InvalidEmailLoginCodeException(String message) {
         super(message);
     }

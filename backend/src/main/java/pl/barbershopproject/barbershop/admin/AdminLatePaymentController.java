@@ -11,12 +11,15 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.refund.*;
+import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentRefundConflictException;
+import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentVerificationUnavailableException;
 
 import java.io.IOException;
 import java.security.Principal;
@@ -35,6 +38,16 @@ public class AdminLatePaymentController {
     @ExceptionHandler(ResponseStatusException.class)
     public ProblemDetail operationError(ResponseStatusException exception) {
         return exception.getBody();
+    }
+
+    @ExceptionHandler(LatePaymentRefundConflictException.class)
+    public ProblemDetail refundConflict(LatePaymentRefundConflictException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler(LatePaymentVerificationUnavailableException.class)
+    public ProblemDetail verificationUnavailable(LatePaymentVerificationUnavailableException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, exception.getMessage());
     }
 
     @GetMapping

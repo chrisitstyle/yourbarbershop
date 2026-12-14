@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.offer;
 
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
+
 /**
  * Provides read access to offers required by other application modules.
  *
@@ -14,7 +16,7 @@ public interface OfferQuery {
      *
      * @param idOffer identifier of the offer
      * @return offer matching the provided identifier
-     * @throws java.util.NoSuchElementException if the offer does not exist
+     * @throws OfferNotFoundException if the offer does not exist
      */
     Offer getRequiredOffer(Long idOffer);
 }

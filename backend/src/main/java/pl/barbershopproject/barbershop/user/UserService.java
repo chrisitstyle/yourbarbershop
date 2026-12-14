@@ -15,12 +15,12 @@ import pl.barbershopproject.barbershop.security.CurrentUserProvider;
 import pl.barbershopproject.barbershop.user.dto.*;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
+import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.user.mapper.UserCreationDTOMapper;
 import pl.barbershopproject.barbershop.user.mapper.UserDTOMapper;
 import pl.barbershopproject.barbershop.utils.SecurityUtils;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 
 import static pl.barbershopproject.barbershop.utils.SecurityUtils.getActorEmailSafely;
@@ -77,7 +77,7 @@ public class UserService {
 
         return userRepository.findByIdWithOrders(idUser)
                 .map(UserDTOMapper::toDTO)
-                .orElseThrow(() -> new NoSuchElementException("Użytkownik o podanym ID nie istnieje"));
+                .orElseThrow(UserNotFoundException::new);
     }
 
     @Transactional
@@ -86,7 +86,7 @@ public class UserService {
         validateUserAccess(authUser, idUser);
 
         User existingUser = userRepository.findByIdWithOrders(idUser)
-                .orElseThrow(() -> new NoSuchElementException("Użytkownik o podanym ID nie istnieje"));
+                .orElseThrow(UserNotFoundException::new);
 
         updateUserFields(existingUser, updatedUser);
 
@@ -113,7 +113,7 @@ public class UserService {
         }
 
         if (!userRepository.existsById(idUser)) {
-            throw new NoSuchElementException("Użytkownik o podanym ID nie istnieje");
+            throw new UserNotFoundException();
         }
 
         userRepository.deleteById(idUser);

@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.payment.link.exception;
 
-public class InvalidPaymentLinkTokenException extends RuntimeException {
+import pl.barbershopproject.barbershop.exception.BusinessException;
+
+public class InvalidPaymentLinkTokenException extends BusinessException {
 
     public InvalidPaymentLinkTokenException(String message) {
         super(message);

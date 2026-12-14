@@ -7,15 +7,13 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentRefundConflictException;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
-
-import static org.springframework.http.HttpStatus.CONFLICT;
 
 @Service
 @RequiredArgsConstructor
@@ -38,7 +36,7 @@ public class LateRefundTransaction {
             return null;
         }
         if (!current.eligible() || !sameCapture(current, verified)) {
-            throw new ResponseStatusException(CONFLICT, "Capture or reservation changed during Stripe verification");
+            throw new LatePaymentRefundConflictException("Capture or reservation changed during Stripe verification");
         }
         PaymentRefund refund;
         if (current.refundId() == null) {

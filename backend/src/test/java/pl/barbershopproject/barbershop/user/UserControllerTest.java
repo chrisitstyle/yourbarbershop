@@ -18,6 +18,7 @@ import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.user.dto.*;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
+import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
 import tools.jackson.databind.ObjectMapper;
@@ -183,6 +184,28 @@ class UserControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("User not found"))
                 .andExpect(jsonPath("$.status").value("NOT_FOUND"));
+    }
+
+    @Test
+    void wrappedBusinessFailureExposesOnlyTheUserMessage() throws Exception {
+        when(userService.getUserById(99L)).thenThrow(
+                new IllegalStateException("private database details", new UserNotFoundException()));
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/users/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Użytkownik o podanym ID nie istnieje"))
+                .andExpect(jsonPath("$.status").value("NOT_FOUND"));
+    }
+
+    @Test
+    void wrappedInvalidArgumentDoesNotExposeTheInternalWrapper() throws Exception {
+        when(userService.getUserById(98L)).thenThrow(new IllegalStateException(
+                "private database details", new IllegalArgumentException("Invalid user ID")));
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/users/98"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid user ID"))
+                .andExpect(jsonPath("$.status").value("BAD_REQUEST"));
     }
 
     @Test
