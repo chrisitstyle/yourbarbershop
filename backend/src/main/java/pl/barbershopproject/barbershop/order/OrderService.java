@@ -5,11 +5,11 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
+import pl.barbershopproject.barbershop.order.deletion.OrderDeletionCoordinator;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
@@ -17,10 +17,10 @@ import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.event.OrderEvents;
 import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
+import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.mapper.OrderDTOMapper;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
-import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
@@ -43,14 +43,13 @@ class OrderService {
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
-    private final AppointmentReservation appointmentReservation;
     private final OrderEvents orderEvents;
     private final OrderCreationTransaction orderCreationTransaction;
     private final IdempotencyRequestHasher idempotencyRequestHasher;
     private final IdempotencyRetryExecutor idempotencyRetryExecutor;
     private final OrderUpdateCoordinator orderUpdateCoordinator;
     private final OrderCreationCompletionHandler orderCreationCompletionHandler;
-    private final OrderModificationPolicy orderModificationPolicy;
+    private final OrderDeletionCoordinator orderDeletionCoordinator;
     private final OrderCancellationCoordinator orderCancellationCoordinator;
 
     @CacheEvict(value = "orders", allEntries = true)
@@ -146,17 +145,23 @@ class OrderService {
         return OrderDTOMapper.toDTO(savedOrder);
     }
 
+    /**
+     * Deletes a registered customer order with an on-site payment in status {@code NIE_WYMAGANA}.
+     * This transaction locks the payment before the order, prepares deletion,
+     * removes the entity and publishes the deletion audit event.
+     *
+     * @param idOrder identifier of the order to delete
+     * @throws OrderNotFoundException if the order does not exist
+     * @throws MissingPaymentException if the order has no payment
+     * @throws OrderDeletionNotAllowedException if the payment method or status prevents deletion
+     */
     @Transactional
     @CacheEvict(value = "orders", allEntries = true)
     public void deleteOrderById(Long idOrder) {
         Order order = getRequiredOrderForUpdate(idOrder);
         Payment payment = getRequiredPayment(order);
 
-        orderModificationPolicy.validateDeletion(payment);
-
-        appointmentReservation.releaseIfReserved(
-                order.getVisitDate(),
-                order.getOrderStatus());
+        orderDeletionCoordinator.prepareDeletion(order, payment);
 
         orderRepository.delete(order);
         orderEvents.deleted(idOrder);

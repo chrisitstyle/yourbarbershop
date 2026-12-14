@@ -27,6 +27,7 @@ import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
+import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
@@ -261,6 +262,16 @@ class OrderControllerTest {
                 any(OrderUpdatedRequestDTO.class),
                 eq(10L)
         );
+    }
+
+    @Test
+    void deleteOrderById_ReturnsConflictWithMessage_WhenDeletionIsNotAllowed() throws Exception {
+        doThrow(new OrderDeletionNotAllowedException()).when(orderService).deleteOrderById(1L);
+
+        mockMvc.perform(MockMvcRequestBuilders.delete("/orders/1"))
+                .andExpect(MockMvcResultMatchers.status().isConflict())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message")
+                        .value("Można usunąć tylko nieopłacone rezerwacje z płatnością na miejscu"));
     }
 
     @Test
