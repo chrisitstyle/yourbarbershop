@@ -3,15 +3,16 @@ package pl.barbershopproject.barbershop.offer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
 import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -29,13 +30,14 @@ class OfferServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
-    @InjectMocks
     private OfferService offerService;
 
     private Offer offer;
 
     @BeforeEach
     void setUp() {
+        offerService = new OfferService(offerRepository, eventPublisher,
+                new AuditDetailsFactory(new ObjectMapper()));
         offer = OfferTestEntities.createOffer();
     }
 

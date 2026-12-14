@@ -3,12 +3,15 @@ package pl.barbershopproject.barbershop.user;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
+import pl.barbershopproject.barbershop.audit.enums.ActionType;
+import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
@@ -21,6 +24,7 @@ import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Optional;
@@ -42,7 +46,7 @@ class UserServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
-    @InjectMocks
+    private final ObjectMapper json = new ObjectMapper();
     private UserService userService;
 
     private User user;
@@ -51,6 +55,8 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
+        userService = new UserService(currentUserProvider, userRepository, passwordEncoder, eventPublisher,
+                new AuditDetailsFactory(json));
         userCreationDTO = UserTestEntities.createUserCreationDTO();
 
         user = UserTestEntities.createUser();
@@ -161,7 +167,15 @@ class UserServiceTest {
 
         verify(userRepository).findByIdWithOrders(1L);
         verify(userRepository).save(user);
-        verify(eventPublisher, times(1)).publishEvent(any(AuditEvent.class));
+        var audit = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(eventPublisher, times(1)).publishEvent(audit.capture());
+        var event = audit.getValue();
+        assertEquals(ActionType.USER_UPDATED, event.action());
+        assertEquals(EntityType.USER, event.entityType());
+        assertEquals("1", event.entityId());
+        assertEquals(json.readTree("""
+                {"email":"jane@smith.com","firstname":"Jane","lastname":"Smith"}
+                """), json.readTree(event.detailsJson()));
         verify(passwordEncoder, never()).encode(anyString());
     }
 

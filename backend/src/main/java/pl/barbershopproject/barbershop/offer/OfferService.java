@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
+import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
 import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
@@ -24,6 +25,7 @@ class OfferService implements OfferQuery {
 
     private final OfferRepository offerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditDetailsFactory auditDetails;
 
     @CacheEvict(value = "offers", allEntries = true)
     public Offer addOffer(OfferCreationDTO offerCreationDTO) {
@@ -39,11 +41,7 @@ class OfferService implements OfferQuery {
                 ActionType.OFFER_CREATED,
                 EntityType.OFFER,
                 String.valueOf(savedOffer.getIdOffer()),
-                String.format(
-                        "{\"kind\":\"%s\", \"cost\":%s}",
-                        savedOffer.getKind(),
-                        savedOffer.getCost()
-                )
+                auditDetails.offerCreated(savedOffer.getKind(), savedOffer.getCost())
         ));
 
         return savedOffer;
@@ -83,13 +81,7 @@ class OfferService implements OfferQuery {
                 ActionType.OFFER_UPDATED,
                 EntityType.OFFER,
                 String.valueOf(idOffer),
-                String.format(
-                        "{\"oldKind\":\"%s\", \"newKind\":\"%s\", \"oldCost\":%s, \"newCost\":%s}",
-                        oldKind,
-                        updatedOffer.kind(),
-                        oldCost,
-                        updatedOffer.cost()
-                )
+                auditDetails.offerUpdated(oldKind, updatedOffer.kind(), oldCost, updatedOffer.cost())
         ));
 
         return savedOffer;
