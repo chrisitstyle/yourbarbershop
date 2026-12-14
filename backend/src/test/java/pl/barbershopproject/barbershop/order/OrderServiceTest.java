@@ -11,10 +11,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
+import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
@@ -80,6 +83,8 @@ class OrderServiceTest {
     private OrderCreationTransaction orderCreationTransaction;
     @Mock
     private IdempotencyRequestHasher idempotencyRequestHasher;
+    @Spy
+    private IdempotencyRetryExecutor idempotencyRetryExecutor;
     @Mock
     private OrderUpdateCoordinator orderUpdateCoordinator;
     @Mock
@@ -232,6 +237,63 @@ class OrderServiceTest {
 
         verify(orderCreationCompletionHandler).complete(
                 transactionResult);
+    }
+
+    @Test
+    void addOrder_ShouldRetryWithSameArgumentsAndCompleteOnce_WhenRegistrationCollides() {
+        OrderCreationDTO request = createOrderCreationDTO();
+        givenAuthenticatedUser();
+        givenRequestHash(request);
+        var checkout = new PaymentCheckoutRequest(
+                10L, PaymentMethod.GOTOWKA, PaymentStatus.NIE_WYMAGANA, null, offer.getCost(), "PLN", offer.getKind());
+        var transactionResult = OrderCreationTransactionResult.resourceCreated(
+                IDEMPOTENCY_REQUEST_ID, 1L, checkout);
+        when(orderCreationTransaction.create(request, user, IDEMPOTENCY_KEY, REQUEST_HASH))
+                .thenThrow(IdempotencyRequestCollisionException.class)
+                .thenReturn(transactionResult);
+
+        var response = orderService.addOrder(request, IDEMPOTENCY_KEY);
+
+        assertEquals(1L, response.orderId());
+        verify(idempotencyRequestHasher).hash(any(Object[].class));
+        verify(orderCreationTransaction, times(2)).create(
+                same(request), same(user), eq(IDEMPOTENCY_KEY), eq(REQUEST_HASH));
+        verify(orderCreationCompletionHandler).complete(transactionResult);
+        verifyNoMoreInteractions(orderCreationCompletionHandler);
+    }
+
+    @Test
+    void addOrder_ShouldReportConflictWithoutCompletion_WhenBothAttemptsCollide() {
+        OrderCreationDTO request = createOrderCreationDTO();
+        givenAuthenticatedUser();
+        givenRequestHash(request);
+        when(orderCreationTransaction.create(request, user, IDEMPOTENCY_KEY, REQUEST_HASH))
+                .thenThrow(IdempotencyRequestCollisionException.class);
+
+        var conflict = assertThrows(IdempotencyConflictException.class,
+                () -> orderService.addOrder(request, IDEMPOTENCY_KEY));
+
+        assertEquals(IdempotencyConflictException.alreadyProcessing().getMessage(), conflict.getMessage());
+        verify(orderCreationTransaction, times(2)).create(request, user, IDEMPOTENCY_KEY, REQUEST_HASH);
+        verifyNoInteractions(orderCreationCompletionHandler);
+    }
+
+    @Test
+    void addOrder_ShouldNotRetryCreation_WhenCompletionThrowsCollision() {
+        OrderCreationDTO request = createOrderCreationDTO();
+        givenAuthenticatedUser();
+        givenRequestHash(request);
+        var transactionResult = OrderCreationTransactionResult.inProgress(IDEMPOTENCY_REQUEST_ID);
+        var collision = new IdempotencyRequestCollisionException("Collision during completion", null);
+        when(orderCreationTransaction.create(request, user, IDEMPOTENCY_KEY, REQUEST_HASH))
+                .thenReturn(transactionResult);
+        when(orderCreationCompletionHandler.complete(transactionResult)).thenThrow(collision);
+
+        assertSame(collision, assertThrows(IdempotencyRequestCollisionException.class,
+                () -> orderService.addOrder(request, IDEMPOTENCY_KEY)));
+
+        verify(orderCreationTransaction).create(request, user, IDEMPOTENCY_KEY, REQUEST_HASH);
+        verify(orderCreationCompletionHandler).complete(transactionResult);
     }
 
     @Test

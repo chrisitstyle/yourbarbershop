@@ -7,8 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
-import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
-import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
+import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
@@ -48,6 +47,7 @@ class OrderService {
     private final OrderEvents orderEvents;
     private final OrderCreationTransaction orderCreationTransaction;
     private final IdempotencyRequestHasher idempotencyRequestHasher;
+    private final IdempotencyRetryExecutor idempotencyRetryExecutor;
     private final OrderUpdateCoordinator orderUpdateCoordinator;
     private final OrderCreationCompletionHandler orderCreationCompletionHandler;
     private final OrderModificationPolicy orderModificationPolicy;
@@ -73,11 +73,13 @@ class OrderService {
                 orderCreationDTO.paymentMethod().name()
         );
 
-        OrderCreationTransactionResult transactionResult = createOrderTransaction(
-                orderCreationDTO,
-                user,
-                idempotencyKey,
-                requestHash
+        OrderCreationTransactionResult transactionResult = idempotencyRetryExecutor.executeWithCollisionRetry(
+                () -> orderCreationTransaction.create(
+                        orderCreationDTO,
+                        user,
+                        idempotencyKey,
+                        requestHash
+                )
         );
         String checkoutUrl = orderCreationCompletionHandler.complete(transactionResult);
 
@@ -214,33 +216,6 @@ class OrderService {
             );
         } catch (IllegalArgumentException _) {
             throw new InvalidOrderStatusException();
-        }
-    }
-
-    private OrderCreationTransactionResult createOrderTransaction(
-            OrderCreationDTO orderCreationDTO,
-            User user,
-            String idempotencyKey,
-            String requestHash
-    ) {
-        try {
-            return orderCreationTransaction.create(
-                    orderCreationDTO,
-                    user,
-                    idempotencyKey,
-                    requestHash
-            );
-        } catch (IdempotencyRequestCollisionException _) {
-            try {
-                return orderCreationTransaction.create(
-                        orderCreationDTO,
-                        user,
-                        idempotencyKey,
-                        requestHash
-                );
-            } catch (IdempotencyRequestCollisionException _) {
-                throw IdempotencyConflictException.alreadyProcessing();
-            }
         }
     }
 

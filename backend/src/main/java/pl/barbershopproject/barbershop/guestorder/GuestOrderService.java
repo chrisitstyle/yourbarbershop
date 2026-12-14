@@ -12,8 +12,7 @@ import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO
 import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.guestorder.mapper.GuestOrderDTOMapper;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
-import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
-import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
+import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
@@ -39,6 +38,7 @@ public class GuestOrderService {
     private final OrderUpdateCoordinator orderUpdateCoordinator;
     private final GuestOrderCreationTransaction guestOrderCreationTransaction;
     private final IdempotencyRequestHasher idempotencyRequestHasher;
+    private final IdempotencyRetryExecutor idempotencyRetryExecutor;
     private final OrderCreationCompletionHandler orderCreationCompletionHandler;
     private final OrderModificationPolicy orderModificationPolicy;
     private final OrderCancellationCoordinator orderCancellationCoordinator;
@@ -66,10 +66,13 @@ public class GuestOrderService {
                 guestOrderCreationDTO.paymentMethod().name()
         );
 
-        GuestOrderCreationTransactionResult transactionResult = createGuestOrderTransaction(
-                guestOrderCreationDTO,
-                idempotencyKey,
-                requestHash);
+        GuestOrderCreationTransactionResult transactionResult = idempotencyRetryExecutor.executeWithCollisionRetry(
+                () -> guestOrderCreationTransaction.create(
+                        guestOrderCreationDTO,
+                        idempotencyKey,
+                        requestHash
+                )
+        );
 
         String checkoutUrl = orderCreationCompletionHandler.complete(transactionResult);
 
@@ -166,30 +169,6 @@ public class GuestOrderService {
         return result.refundId();
     }
 
-
-    private GuestOrderCreationTransactionResult createGuestOrderTransaction(
-            GuestOrderCreationDTO guestOrderCreationDTO,
-            String idempotencyKey,
-            String requestHash
-    ) {
-        try {
-            return guestOrderCreationTransaction.create(
-                    guestOrderCreationDTO,
-                    idempotencyKey,
-                    requestHash
-            );
-        } catch (IdempotencyRequestCollisionException _) {
-            try {
-                return guestOrderCreationTransaction.create(
-                        guestOrderCreationDTO,
-                        idempotencyKey,
-                        requestHash
-                );
-            } catch (IdempotencyRequestCollisionException _) {
-                throw IdempotencyConflictException.alreadyProcessing();
-            }
-        }
-    }
 
     private GuestOrderCreationResponseDTO createResponse(
             GuestOrderCreationTransactionResult transactionResult,
