@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.guestorder;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import pl.barbershopproject.barbershop.order.deletion.OrderDeletionCoordinator;
+import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,7 +15,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
@@ -28,9 +29,7 @@ import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
-import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
-import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
@@ -41,7 +40,6 @@ import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,8 +61,6 @@ class GuestOrderServiceTest {
     @Mock
     private GuestOrderRepository guestOrderRepository;
     @Mock
-    private AppointmentReservation appointmentReservation;
-    @Mock
     private GuestOrderEvents guestOrderEvents;
     @Mock
     private GuestOrderCreationTransaction guestOrderCreationTransaction;
@@ -82,7 +78,7 @@ class GuestOrderServiceTest {
     private IdempotencyRetryExecutor idempotencyRetryExecutor;
 
     @Mock
-    private OrderModificationPolicy orderModificationPolicy;
+    private OrderDeletionCoordinator orderDeletionCoordinator;
 
     @Mock
     private PaymentRepository paymentRepository;
@@ -591,7 +587,7 @@ class GuestOrderServiceTest {
 
         verifyNoInteractions(
                 orderUpdateCoordinator,
-                appointmentReservation,
+                orderDeletionCoordinator,
                 guestOrderEvents);
 
         verify(guestOrderRepository, never()).save(any(GuestOrder.class));
@@ -660,18 +656,30 @@ class GuestOrderServiceTest {
 
     @Test
     void deleteGuestOrderById_ShouldDeleteGuestOrder() {
-        LocalDateTime visitDate = guestOrder.getVisitDate();
-        OrderStatus orderStatus = guestOrder.getOrderStatus();
-
-        when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.of(guestOrder));
+        GuestOrder lockedOrder = spy(guestOrder);
+        when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.of(lockedOrder));
 
         guestOrderService.deleteGuestOrderById(1L);
 
-        verify(guestOrderRepository).findForUpdateByIdGuestOrder(1L);
-        verify(appointmentReservation).releaseIfReserved(visitDate, orderStatus);
-        verify(guestOrderRepository).delete(guestOrder);
-        verify(guestOrderEvents).deleted(1L);
-        verify(orderModificationPolicy).validateDeletion(defaultPayment);
+        InOrder sequence = inOrder(paymentRepository, guestOrderRepository, lockedOrder,
+                orderDeletionCoordinator, guestOrderEvents);
+        sequence.verify(paymentRepository).findForUpdateByGuestOrder_IdGuestOrder(1L);
+        sequence.verify(guestOrderRepository).findForUpdateByIdGuestOrder(1L);
+        sequence.verify(lockedOrder).getPayment();
+        sequence.verify(orderDeletionCoordinator).prepareDeletion(lockedOrder, defaultPayment);
+        sequence.verify(guestOrderRepository).delete(lockedOrder);
+        sequence.verify(guestOrderEvents).deleted(1L);
+    }
+
+    @Test
+    void deleteGuestOrderById_ShouldStopBeforePreparation_WhenPaymentIsMissing() {
+        guestOrder.setPayment(null);
+        when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.of(guestOrder));
+
+        assertThrows(MissingPaymentException.class, () -> guestOrderService.deleteGuestOrderById(1L));
+
+        verifyNoInteractions(orderDeletionCoordinator, guestOrderEvents);
+        verify(guestOrderRepository, never()).delete(any(GuestOrder.class));
     }
 
     @Test
@@ -696,7 +704,7 @@ class GuestOrderServiceTest {
 
         verifyNoInteractions(
                 orderUpdateCoordinator,
-                appointmentReservation,
+                orderDeletionCoordinator,
                 guestOrderEvents);
 
         verify(guestOrderRepository, never()).save(any(GuestOrder.class));
@@ -714,7 +722,7 @@ class GuestOrderServiceTest {
 
         verify(guestOrderRepository).findForUpdateByIdGuestOrder(1L);
 
-        verifyNoInteractions(appointmentReservation, guestOrderEvents);
+        verifyNoInteractions(orderDeletionCoordinator, guestOrderEvents);
 
         verify(guestOrderRepository, never()).delete(any(GuestOrder.class));
     }
@@ -728,14 +736,15 @@ class GuestOrderServiceTest {
                 .thenReturn(Optional.of(guestOrder));
 
         doThrow(new OrderDeletionNotAllowedException())
-                .when(orderModificationPolicy)
-                .validateDeletion(defaultPayment);
+                .when(orderDeletionCoordinator)
+                .prepareDeletion(guestOrder, defaultPayment);
 
         assertThrows(OrderDeletionNotAllowedException.class,
                 () -> guestOrderService.deleteGuestOrderById(1L));
 
         verify(guestOrderRepository, never()).delete(any(GuestOrder.class));
-        verifyNoInteractions(appointmentReservation, guestOrderEvents);
+        verify(orderDeletionCoordinator).prepareDeletion(guestOrder, defaultPayment);
+        verifyNoInteractions(guestOrderEvents);
     }
 
     private void givenRequestHash(

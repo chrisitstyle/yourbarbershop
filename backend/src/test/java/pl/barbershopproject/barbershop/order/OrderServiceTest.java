@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.order;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import pl.barbershopproject.barbershop.order.deletion.OrderDeletionCoordinator;
+import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,7 +15,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
@@ -29,10 +30,8 @@ import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.event.OrderEvents;
 import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
-import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
-import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
@@ -76,8 +75,6 @@ class OrderServiceTest {
     @Mock
     private OrderRepository orderRepository;
     @Mock
-    private AppointmentReservation appointmentReservation;
-    @Mock
     private OrderEvents orderEvents;
     @Mock
     private OrderCreationTransaction orderCreationTransaction;
@@ -92,7 +89,7 @@ class OrderServiceTest {
     @Mock
     private OrderCreationCompletionHandler orderCreationCompletionHandler;
     @Mock
-    private OrderModificationPolicy orderModificationPolicy;
+    private OrderDeletionCoordinator orderDeletionCoordinator;
 
     @Mock
     private PaymentRepository paymentRepository;
@@ -629,7 +626,7 @@ class OrderServiceTest {
 
         verifyNoInteractions(
                 orderUpdateCoordinator,
-                appointmentReservation,
+                orderDeletionCoordinator,
                 orderEvents);
 
         verify(orderRepository, never()).save(any(Order.class));
@@ -659,7 +656,7 @@ class OrderServiceTest {
 
         verifyNoInteractions(
                 orderUpdateCoordinator,
-                appointmentReservation,
+                orderDeletionCoordinator,
                 orderEvents);
 
         verify(orderRepository,
@@ -729,20 +726,30 @@ class OrderServiceTest {
 
     @Test
     void deleteOrderById_ShouldDeleteExistingOrder() {
-        LocalDateTime visitDate = order.getVisitDate();
-        OrderStatus orderStatus = order.getOrderStatus();
-
-        when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(order));
+        Order lockedOrder = spy(order);
+        when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(lockedOrder));
 
         orderService.deleteOrderById(1L);
 
-        verify(orderRepository).findForUpdateByIdOrder(1L);
+        InOrder sequence = inOrder(paymentRepository, orderRepository, lockedOrder,
+                orderDeletionCoordinator, orderEvents);
+        sequence.verify(paymentRepository).findForUpdateByOrder_IdOrder(1L);
+        sequence.verify(orderRepository).findForUpdateByIdOrder(1L);
+        sequence.verify(lockedOrder).getPayment();
+        sequence.verify(orderDeletionCoordinator).prepareDeletion(lockedOrder, defaultPayment);
+        sequence.verify(orderRepository).delete(lockedOrder);
+        sequence.verify(orderEvents).deleted(1L);
+    }
 
-        verify(appointmentReservation).releaseIfReserved(visitDate, orderStatus);
+    @Test
+    void deleteOrderById_ShouldStopBeforePreparation_WhenPaymentIsMissing() {
+        order.setPayment(null);
+        when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(order));
 
-        verify(orderRepository).delete(order);
-        verify(orderEvents).deleted(1L);
-        verify(orderModificationPolicy).validateDeletion(defaultPayment);
+        assertThrows(MissingPaymentException.class, () -> orderService.deleteOrderById(1L));
+
+        verifyNoInteractions(orderDeletionCoordinator, orderEvents);
+        verify(orderRepository, never()).delete(any(Order.class));
     }
 
     @Test
@@ -756,7 +763,7 @@ class OrderServiceTest {
 
         verify(orderRepository).findForUpdateByIdOrder(2L);
 
-        verifyNoInteractions(appointmentReservation, orderEvents);
+        verifyNoInteractions(orderDeletionCoordinator, orderEvents);
 
         verify(orderRepository, never()).delete(any(Order.class));
     }
@@ -769,14 +776,15 @@ class OrderServiceTest {
         when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(order));
 
         doThrow(new OrderDeletionNotAllowedException())
-                .when(orderModificationPolicy)
-                .validateDeletion(defaultPayment);
+                .when(orderDeletionCoordinator)
+                .prepareDeletion(order, defaultPayment);
 
         assertThrows(OrderDeletionNotAllowedException.class,
                 () -> orderService.deleteOrderById(1L));
 
         verify(orderRepository, never()).delete(any(Order.class));
-        verifyNoInteractions(appointmentReservation, orderEvents);
+        verify(orderDeletionCoordinator).prepareDeletion(order, defaultPayment);
+        verifyNoInteractions(orderEvents);
     }
 
     @Test

@@ -4,7 +4,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
@@ -15,9 +14,10 @@ import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
+import pl.barbershopproject.barbershop.order.deletion.OrderDeletionCoordinator;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
+import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
-import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
@@ -33,14 +33,13 @@ public class GuestOrderService {
 
     private final GuestOrderRepository guestOrderRepository;
     private final PaymentRepository paymentRepository;
-    private final AppointmentReservation appointmentReservation;
     private final GuestOrderEvents guestOrderEvents;
     private final OrderUpdateCoordinator orderUpdateCoordinator;
     private final GuestOrderCreationTransaction guestOrderCreationTransaction;
     private final IdempotencyRequestHasher idempotencyRequestHasher;
     private final IdempotencyRetryExecutor idempotencyRetryExecutor;
     private final OrderCreationCompletionHandler orderCreationCompletionHandler;
-    private final OrderModificationPolicy orderModificationPolicy;
+    private final OrderDeletionCoordinator orderDeletionCoordinator;
     private final OrderCancellationCoordinator orderCancellationCoordinator;
 
     @CacheEvict(value = "guestOrders", allEntries = true)
@@ -128,16 +127,22 @@ public class GuestOrderService {
                 savedGuestOrder);
     }
 
+    /**
+     * Deletes a guest order with an on-site payment in status {@code NIE_WYMAGANA}.
+     * This transaction locks the payment before the order, prepares deletion,
+     * removes the entity and publishes the deletion audit event.
+     *
+     * @param idGuestOrder identifier of the order to delete
+     * @throws GuestOrderNotFoundException if the order does not exist
+     * @throws MissingPaymentException if the order has no payment
+     * @throws OrderDeletionNotAllowedException if the payment method or status prevents deletion
+     */
     @Transactional
     public void deleteGuestOrderById(Long idGuestOrder) {
         GuestOrder guestOrder = getRequiredGuestOrderForUpdate(idGuestOrder);
         Payment payment = getRequiredPayment(guestOrder);
 
-        orderModificationPolicy.validateDeletion(payment);
-
-        appointmentReservation.releaseIfReserved(
-                guestOrder.getVisitDate(),
-                guestOrder.getOrderStatus());
+        orderDeletionCoordinator.prepareDeletion(guestOrder, payment);
 
         guestOrderRepository.delete(guestOrder);
         guestOrderEvents.deleted(idGuestOrder);

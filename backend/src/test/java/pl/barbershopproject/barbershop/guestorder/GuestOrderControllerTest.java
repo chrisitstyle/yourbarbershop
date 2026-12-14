@@ -20,6 +20,7 @@ import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO;
 import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.guestorder.mapper.GuestOrderDTOMapper;
+import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.GuestOrderTestEntities;
@@ -232,6 +233,16 @@ class GuestOrderControllerTest {
                 .andExpect(MockMvcResultMatchers.status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.idGuestOrder").value(1L))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.firstname").value("updated_firstname"));
+    }
+
+    @Test
+    void deleteGuestOrderById_ReturnsConflictWithMessage_WhenDeletionIsNotAllowed() throws Exception {
+        doThrow(new OrderDeletionNotAllowedException()).when(guestOrderService).deleteGuestOrderById(1L);
+
+        mockMvc.perform(MockMvcRequestBuilders.delete("/guestorders/1"))
+                .andExpect(MockMvcResultMatchers.status().isConflict())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message")
+                        .value("Można usunąć tylko nieopłacone rezerwacje z płatnością na miejscu"));
     }
 
     @Test
