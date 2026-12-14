@@ -3,13 +3,12 @@ package pl.barbershopproject.barbershop.payment.checkout;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.payment.checkout.exception.CheckoutIncidentConflictException;
 import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
 import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookService;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -135,7 +134,7 @@ public class CheckoutAttemptStore {
         if (!pending(payment) || payment.getCheckoutReviewDueAt() == null || payment.getStripeCheckoutSessionId() != null
                 || payment.getStripePaymentIntentId() != null || payment.getCheckoutAttemptStartedAt() == null
                 || clock.instant().isBefore(payment.getCheckoutAttemptStartedAt().plus(ABSENCE_WAIT))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Brak podstaw do ręcznego zamknięcia płatności");
+            throw new CheckoutIncidentConflictException("Brak podstaw do ręcznego zamknięcia płatności");
         }
         payment.setCheckoutReviewResolution(actor + " | " + clock.instant() + " | " + evidence);
         lifecycle.expireUnpaidReservation(payment);
@@ -154,7 +153,7 @@ public class CheckoutAttemptStore {
     public String requireIncident(long id) {
         Payment payment = lock(id);
         if (!pending(payment) || payment.getCheckoutReviewDueAt() == null || clock.instant().isBefore(payment.getCheckoutHoldUntil())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Brak incydentu po terminie płatności");
+            throw new CheckoutIncidentConflictException("Brak incydentu po terminie płatności");
         }
         return payment.getStripeCheckoutSessionId();
     }

@@ -1,25 +1,37 @@
 package pl.barbershopproject.barbershop.order;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.config.JwtAuthFilter;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestNotFoundException;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
+import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
+import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
 import tools.jackson.databind.ObjectMapper;
@@ -28,7 +40,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.NoSuchElementException;
+import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -72,7 +84,9 @@ class OrderControllerTest {
                         .header("Idempotency-Key", IDEMPOTENCY_KEY)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(order)))
-                .andExpect(MockMvcResultMatchers.status().isBadRequest());
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].fieldName").value("order"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].errorMessage").value("Data wizyty musi być w przyszłości"));
 
         verifyNoInteractions(orderService);
     }
@@ -260,17 +274,60 @@ class OrderControllerTest {
     }
 
     @Test
-    void getSingleOrder_ReturnsNotFound_WhenNoSuchElementException()
+    void invalidStatusFilterReturnsAvailableStatuses() throws Exception {
+        when(orderService.getOrdersByStatus("invalid")).thenThrow(new InvalidOrderStatusException());
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/orders").param("orderStatus", "invalid"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.status").value("BAD_REQUEST"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message")
+                        .value("Dostępne statusy zamówienia: [NOWE, ZREALIZOWANE, ANULOWANE]"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("creationErrors")
+    void orderCreationErrorsKeepTheirJsonContract(RuntimeException error, HttpStatus status, String message)
+            throws Exception {
+        when(orderService.addOrder(any(OrderCreationDTO.class), eq(IDEMPOTENCY_KEY))).thenThrow(error);
+        var order = OrderTestEntities.createOrderCreationDTO();
+
+        mockMvc.perform(MockMvcRequestBuilders.post("/orders")
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(order)))
+                .andExpect(MockMvcResultMatchers.status().is(status.value()))
+                .andExpect(MockMvcResultMatchers.content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.jsonPath("$", org.hamcrest.Matchers.aMapWithSize(3)))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value(message))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.status").value(status.name()))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.timestamp").isString());
+    }
+
+    private static Stream<Arguments> creationErrors() {
+        return Stream.of(
+                Arguments.of(new UserNotFoundException(), HttpStatus.NOT_FOUND, "Użytkownik o podanym ID nie istnieje"),
+                Arguments.of(new OfferNotFoundException(7L), HttpStatus.NOT_FOUND, "Oferta o ID: 7 nie istnieje"),
+                Arguments.of(new PaymentNotFoundException(8L), HttpStatus.NOT_FOUND, "Nie znaleziono płatności o ID: 8"),
+                Arguments.of(new IdempotencyRequestNotFoundException(9L), HttpStatus.NOT_FOUND,
+                        "Nie znaleziono żądania idempotentnego o ID: 9"),
+                Arguments.of(IdempotencyConflictException.alreadyProcessing(), HttpStatus.CONFLICT,
+                        "Żądanie z tym Idempotency-Key jest już przetwarzane"),
+                Arguments.of(new AppointmentSlotTakenException(LocalDateTime.of(2026, 8, 10, 9, 0)),
+                        HttpStatus.CONFLICT, "Termin 2026-08-10T09:00 jest już zajęty"));
+    }
+
+    @Test
+    void getSingleOrder_ReturnsNotFound_WhenOrderDoesNotExist()
             throws Exception {
         // given
         when(orderService.getSingleOrder(99L))
-                .thenThrow(new NoSuchElementException(
-                        "Zamówienie o ID: 99 nie istnieje"
-                ));
+                .thenThrow(new OrderNotFoundException(99L));
 
         // when then
         mockMvc.perform(MockMvcRequestBuilders.get("/orders/99"))
                 .andExpect(MockMvcResultMatchers.status().isNotFound())
+                .andExpect(MockMvcResultMatchers.content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.timestamp").isString())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.message")
                         .value("Zamówienie o ID: 99 nie istnieje"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.status")

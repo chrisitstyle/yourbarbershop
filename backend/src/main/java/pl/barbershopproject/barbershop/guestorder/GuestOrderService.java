@@ -9,6 +9,7 @@ import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO;
+import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.guestorder.mapper.GuestOrderDTOMapper;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
@@ -24,13 +25,10 @@ import pl.barbershopproject.barbershop.payment.refund.RefundTransactionService;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 @Service
 @RequiredArgsConstructor
 public class GuestOrderService {
-
-    private static final String GUEST_ORDER_NOT_FOUND_MSG = "Nie znaleziono zamówienia gościa o ID: ";
 
     private final GuestOrderRepository guestOrderRepository;
     private final PaymentRepository paymentRepository;
@@ -198,9 +196,7 @@ previousOrderStatus);
                         requestHash
                 );
             } catch (IdempotencyRequestCollisionException _) {
-                throw new IdempotencyConflictException(
-                        "Żądanie z tym Idempotency-Key jest już przetwarzane"
-                );
+                throw IdempotencyConflictException.alreadyProcessing();
             }
         }
     }
@@ -221,10 +217,7 @@ previousOrderStatus);
             Long idGuestOrder
     ) {
         return guestOrderRepository.findById(idGuestOrder)
-                .orElseThrow(() -> new NoSuchElementException(
-                        GUEST_ORDER_NOT_FOUND_MSG
-                                + idGuestOrder
-                ));
+                .orElseThrow(() -> new GuestOrderNotFoundException(idGuestOrder));
     }
 
     private Payment getRequiredPayment(
@@ -259,7 +252,6 @@ previousOrderStatus);
         paymentRepository.findForUpdateByGuestOrder_IdGuestOrder(guestOrderId);
         return guestOrderRepository
                 .findForUpdateByIdGuestOrder(guestOrderId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        GUEST_ORDER_NOT_FOUND_MSG + guestOrderId));
+                .orElseThrow(() -> new GuestOrderNotFoundException(guestOrderId));
     }
 }

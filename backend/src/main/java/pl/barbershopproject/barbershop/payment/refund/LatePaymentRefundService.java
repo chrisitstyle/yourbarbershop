@@ -1,12 +1,12 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentRefundConflictException;
+import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentVerificationUnavailableException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 
@@ -27,17 +27,18 @@ public class LatePaymentRefundService {
         }
         if (!incident.eligible()) {
             transactions.recordIneligibleDecision(incident, actor);
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "CAPTURE_OR_RESERVATION_MISMATCH");
+            throw new LatePaymentRefundConflictException("CAPTURE_OR_RESERVATION_MISMATCH");
         }
         StripeRefundClient.StripeRefundResponse existing;
         try {
             existing = verifier.verify(incident);
         } catch (RestClientException ex) {
-            transactions.blocked(incident, actor, "STRIPE_VERIFICATION_UNAVAILABLE");
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "STRIPE_VERIFICATION_UNAVAILABLE");
+            var failure = new LatePaymentVerificationUnavailableException();
+            transactions.blocked(incident, actor, failure.getMessage());
+            throw failure;
         } catch (LateCaptureVerifier.VerificationFailure ex) {
             transactions.blocked(incident, actor, ex.getMessage());
-            throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage());
+            throw new LatePaymentRefundConflictException(ex.getMessage());
         }
         Long refundId = transactions.prepare(incident, existing, actor);
         if (refundId != null) {

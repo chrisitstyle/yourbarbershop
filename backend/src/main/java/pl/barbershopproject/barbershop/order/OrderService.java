@@ -14,7 +14,9 @@ import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.event.OrderEvents;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
+import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.mapper.OrderDTOMapper;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
@@ -27,20 +29,14 @@ import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
+import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 @Service
 @RequiredArgsConstructor
 class OrderService {
-
-    private static final String ORDER_NOT_FOUND_MSG = "Zamówienie o ID: ";
-
-    private static final String DOES_NOT_EXIST_MSG = " nie istnieje";
-
-    private static final String AVAILABLE_ORDER_STATUSES_MSG = "Dostępne statusy zamówienia: ";
 
     private final CurrentUserProvider currentUserProvider;
     private final UserRepository userRepository;
@@ -63,8 +59,7 @@ class OrderService {
         AuthenticatedUser authenticatedUser = currentUserProvider.getCurrentUser();
 
         User user = userRepository.findById(authenticatedUser.userId())
-                .orElseThrow(() -> new NoSuchElementException(
-                                "Użytkownik o podanym ID nie istnieje"));
+                .orElseThrow(UserNotFoundException::new);
 
         String requestHash = idempotencyRequestHasher.hash(
                 "order-creation-v1",
@@ -204,10 +199,7 @@ class OrderService {
 
     private Order getRequiredOrder(Long idOrder) {
         return orderRepository.findById(idOrder)
-                .orElseThrow(() -> new NoSuchElementException(
-                        ORDER_NOT_FOUND_MSG
-                                + idOrder
-                                + DOES_NOT_EXIST_MSG));
+                .orElseThrow(() -> new OrderNotFoundException(idOrder));
     }
 
     private Payment getRequiredPayment(Order order) {
@@ -229,10 +221,7 @@ class OrderService {
                     orderStatus.toUpperCase()
             );
         } catch (IllegalArgumentException _) {
-            throw new IllegalArgumentException(
-                    AVAILABLE_ORDER_STATUSES_MSG
-                            + List.of(OrderStatus.values())
-            );
+            throw new InvalidOrderStatusException();
         }
     }
 
@@ -258,9 +247,7 @@ class OrderService {
                         requestHash
                 );
             } catch (IdempotencyRequestCollisionException _) {
-                throw new IdempotencyConflictException(
-                        "Żądanie z tym Idempotency-Key jest już przetwarzane"
-                );
+                throw IdempotencyConflictException.alreadyProcessing();
             }
         }
     }
@@ -280,7 +267,6 @@ class OrderService {
     private Order getRequiredOrderForUpdate(Long orderId) {
         paymentRepository.findForUpdateByOrder_IdOrder(orderId);
         return orderRepository.findForUpdateByIdOrder(orderId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        ORDER_NOT_FOUND_MSG + orderId + DOES_NOT_EXIST_MSG));
+                .orElseThrow(() -> new OrderNotFoundException(orderId));
     }
 }

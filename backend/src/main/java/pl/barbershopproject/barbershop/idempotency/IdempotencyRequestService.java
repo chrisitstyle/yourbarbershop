@@ -7,12 +7,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestNotFoundException;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
+import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
@@ -26,10 +27,6 @@ import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 @Service
 @RequiredArgsConstructor
 class IdempotencyRequestService implements IdempotencyRequestManager {
-
-    private static final String REQUEST_NOT_FOUND_MESSAGE = "Nie znaleziono żądania idempotentnego o ID: ";
-
-    private static final String PAYMENT_NOT_FOUND_MESSAGE = "Nie znaleziono płatności o ID: ";
 
     private final IdempotencyRequestRepository idempotencyRequestRepository;
     private final PaymentRepository paymentRepository;
@@ -211,9 +208,7 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
 
         String stripeCheckoutIdempotencyKey = paymentRepository
                 .findById(paymentId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        PAYMENT_NOT_FOUND_MESSAGE + paymentId
-                ))
+                .orElseThrow(() -> new PaymentNotFoundException(paymentId))
                 .getStripeCheckoutIdempotencyKey();
 
         if (stripeCheckoutIdempotencyKey == null
@@ -232,8 +227,6 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
                 "Idempotency request ID nie może być null");
 
         return idempotencyRequestRepository.findById(requestId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        REQUEST_NOT_FOUND_MESSAGE + requestId
-                ));
+                .orElseThrow(() -> new IdempotencyRequestNotFoundException(requestId));
     }
 }

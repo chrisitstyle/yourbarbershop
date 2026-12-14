@@ -1,10 +1,12 @@
 package pl.barbershopproject.barbershop.integration;
 
+import jakarta.servlet.RequestDispatcher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -21,6 +23,7 @@ import java.time.Month;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.createUserPrincipal;
@@ -87,6 +90,24 @@ class SecurityAccessIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.guestOrderId").exists())
                 .andExpect(jsonPath("$.paymentMethod").value("GOTOWKA"))
                 .andExpect(jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void internalErrorResponseDoesNotExposeDiagnostics() throws Exception {
+        var failure = new IllegalStateException("private database details");
+        mockMvc.perform(get("/error")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
+                        .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/orders")
+                        .requestAttr(RequestDispatcher.ERROR_EXCEPTION, failure)
+                        .requestAttr(RequestDispatcher.ERROR_MESSAGE, failure.getMessage())
+                        .param("trace", "true").param("message", "true"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.trace").doesNotExist())
+                .andExpect(jsonPath("$.exception").doesNotExist())
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(failure.getMessage()))));
     }
 
     @DisplayName("Should return unauthorized when anonymous user accesses protected endpoints")

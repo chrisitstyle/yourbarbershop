@@ -19,12 +19,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.context.WebApplicationContext;
-import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.order.event.OrderCreatedEvent;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
 import pl.barbershopproject.barbershop.payment.refund.*;
 import pl.barbershopproject.barbershop.payment.refund.event.RefundSucceededEvent;
+import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentRefundConflictException;
 import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookService;
 
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -186,7 +186,9 @@ class LatePaymentRefundIntegrationTest extends BaseIntegrationTest {
     void rejectsUnverifiedCapture(String from, String to) {
         long id = capture("blik", false);
         remote(intent("blik", 0).replace(from, to), "");
-        assertThatThrownBy(()->service.refund(id, "operator")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> service.refund(id, "operator"))
+                .isInstanceOf(LatePaymentRefundConflictException.class)
+                .hasMessageMatching("PAYMENT_INTENT_MISMATCH|CAPTURE_MISMATCH");
         assertThat(incidents.get(id).handlingStatus().name()).isEqualTo("NEEDS_REVIEW");
         assertThat(count("payment_refund")).isZero();
         stripe.verify(0, postRequestedFor(urlEqualTo(REFUNDS)));
@@ -392,10 +394,14 @@ class LatePaymentRefundIntegrationTest extends BaseIntegrationTest {
         var snapshot = incidents.get(id);
         var evidence = verifier.verify(snapshot);
         jdbc.update("UPDATE payment SET paid_at=NULL WHERE id_payment=900001");
-        assertThatThrownBy(()->transactions.prepare(snapshot, evidence, "operator")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> transactions.prepare(snapshot, evidence, "operator"))
+                .isInstanceOf(LatePaymentRefundConflictException.class)
+                .hasMessage("Capture or reservation changed during Stripe verification");
         jdbc.update("UPDATE payment SET paid_at=NOW() WHERE id_payment=900001");
         jdbc.update("UPDATE audit_logs SET entity_id='123' WHERE id=?", id);
-        assertThatThrownBy(()->service.refund(id, "operator")).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> service.refund(id, "operator"))
+                .isInstanceOf(LatePaymentRefundConflictException.class)
+                .hasMessage("CAPTURE_OR_RESERVATION_MISMATCH");
         assertThat(count("payment_refund")).isZero();
     }
 
@@ -437,9 +443,42 @@ class LatePaymentRefundIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test @WithMockUser(authorities="ADMIN")
+    void verificationFailureReturnsOnlyPublicProblemDetails() throws Exception {
+        long id = capture("card", false);
+        stripe.stubFor(get(urlPathEqualTo(PI)).willReturn(serverError().withBody("private provider details")));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(BASE + "/{id}/refund", id))
+                .andExpect(status().isBadGateway())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(502))
+                .andExpect(jsonPath("$.detail").value("STRIPE_VERIFICATION_UNAVAILABLE"))
+                .andExpect(jsonPath("$.trace").doesNotExist())
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private provider details"))));
+        assertThat(count("payment_refund")).isZero();
+        stripe.verify(0, postRequestedFor(urlEqualTo(REFUNDS)));
+    }
+
+    @Test @WithMockUser(authorities="ADMIN")
+    void mismatchedIntentIsAConflictWithoutSubmittingARefund() throws Exception {
+        long id = capture("card", false);
+        remote(intent("card", 0).replace("pi_capture", "pi_another"), "");
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(BASE + "/{id}/refund", id))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("PAYMENT_INTENT_MISMATCH"));
+        assertThat(count("payment_refund")).isZero();
+        stripe.verify(0, postRequestedFor(urlEqualTo(REFUNDS)));
+    }
+
+    @Test @WithMockUser(authorities="ADMIN")
     void expiredPaymentIdWithoutAuditIncidentCannotStartARefund() throws Exception {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(BASE + "/900001/refund"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("Late payment incident not found"));
         stripe.verify(0, anyRequestedFor(anyUrl()));
         assertThat(count("payment_refund")).isZero();
     }

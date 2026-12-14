@@ -14,6 +14,7 @@ import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestResult;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyResolution;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
@@ -23,7 +24,6 @@ import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.util.NoSuchElementException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -374,11 +374,7 @@ class GuestOrderCreationTransactionServiceTest {
 
         when(offerQuery.getRequiredOffer(
                 guestOrderCreationDTO.idOffer()
-        )).thenThrow(new NoSuchElementException(
-                "Oferta o ID: "
-                        + guestOrderCreationDTO.idOffer()
-                        + " nie istnieje"
-        ));
+        )).thenThrow(new OfferNotFoundException(guestOrderCreationDTO.idOffer()));
 
         // when then
         assertThatThrownBy(() -> guestOrderCreationTransactionService.create(
@@ -387,7 +383,7 @@ class GuestOrderCreationTransactionServiceTest {
                         REQUEST_HASH
                 )
         )
-                .isInstanceOf(NoSuchElementException.class)
+                .isInstanceOf(OfferNotFoundException.class)
                 .hasMessage(
                         "Oferta o ID: "
                                 + guestOrderCreationDTO.idOffer()

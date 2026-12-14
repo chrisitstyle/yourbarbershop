@@ -10,7 +10,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestNotFoundException;
 import pl.barbershopproject.barbershop.payment.*;
+import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -309,6 +311,27 @@ class IdempotencyRequestServiceTest {
                 .save(request);
 
         inOrder.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void missingRequestCannotBeCompleted() {
+        assertThatThrownBy(() -> idempotencyRequestService.markCompleted(REQUEST_ID, CHECKOUT_URL))
+                .isInstanceOf(IdempotencyRequestNotFoundException.class)
+                .hasMessage("Nie znaleziono żądania idempotentnego o ID: 10");
+        verify(idempotencyRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void missingPaymentPreventsReplayingCreatedResource() {
+        IdempotencyRequest request = createProcessingRequest(REQUEST_HASH, USER_ID);
+        request.markResourceCreated(ORDER_ID, createCheckoutRequest(), LocalDateTime.now(CLOCK));
+        when(idempotencyRequestRepository.findByOperationAndIdempotencyKey(
+                IdempotencyOperation.ORDER_CREATION, IDEMPOTENCY_KEY)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> idempotencyRequestService.startOrderCreation(IDEMPOTENCY_KEY, REQUEST_HASH, USER_ID))
+                .isInstanceOf(PaymentNotFoundException.class)
+                .hasMessage("Nie znaleziono płatności o ID: 40");
+        verify(idempotencyRequestRepository, never()).save(any());
     }
 
     @Test

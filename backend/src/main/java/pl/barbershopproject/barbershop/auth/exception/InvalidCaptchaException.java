@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.auth.exception;
 
-public class InvalidCaptchaException extends RuntimeException {
+import pl.barbershopproject.barbershop.exception.BusinessException;
+
+public class InvalidCaptchaException extends BusinessException {
     public InvalidCaptchaException(String message) {
         super(message);
     }

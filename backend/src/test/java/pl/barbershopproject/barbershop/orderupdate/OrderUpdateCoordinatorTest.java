@@ -6,6 +6,7 @@ import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferChangeHandler;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
@@ -15,7 +16,6 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
 import java.time.Month;
-import java.util.NoSuchElementException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -250,12 +250,12 @@ class OrderUpdateCoordinatorTest {
 
         when(offerQuery.getRequiredOffer(targetOfferId))
                 .thenThrow(
-                        new NoSuchElementException("Oferta o ID: 2 nie istnieje"));
+                        new OfferNotFoundException(2L));
 
         LocalDateTime targetVisitDate = LocalDateTime.of(2026, Month.NOVEMBER, 10, 12, 0);
 
-        NoSuchElementException exception = assertThrows(
-                NoSuchElementException.class,
+        OfferNotFoundException exception = assertThrows(
+                OfferNotFoundException.class,
                 () -> orderUpdateCoordinator.prepareUpdate(
                         order,
                         payment,

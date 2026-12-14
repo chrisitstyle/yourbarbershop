@@ -13,9 +13,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.order.AdminCancellationResult;
 import pl.barbershopproject.barbershop.order.OrderCancellationService;
+import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
 import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
 import pl.barbershopproject.barbershop.payment.refund.RefundResult;
@@ -27,7 +29,6 @@ import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundEx
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
-import java.util.NoSuchElementException;
 import java.util.stream.Stream;
 
 import static org.hamcrest.Matchers.aMapWithSize;
@@ -148,12 +149,25 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
 
     @Test
     @WithMockUser(authorities = "ADMIN")
+    void shouldReturnProblemDetailWhenGuestOrderDoesNotExist() throws Exception {
+        when(orderCancellationService.cancelGuestOrder(999L)).thenThrow(new GuestOrderNotFoundException(999L));
+
+        mockMvc.perform(post("/admin/guest-orders/999/cancel"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("Nie znaleziono zamówienia gościa o ID: 999"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
     void shouldReturnNotFoundWhenOrderDoesNotExist() throws Exception {
         when(orderCancellationService.cancelRegisteredOrder(999L))
-                .thenThrow(new NoSuchElementException("Zamówienie o ID: 999 nie istnieje"));
+                .thenThrow(new OrderNotFoundException(999L));
 
         mockMvc.perform(post("/admin/orders/999/cancel"))
                 .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.detail").value("Zamówienie o ID: 999 nie istnieje"));
 

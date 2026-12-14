@@ -153,6 +153,8 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
     void shouldReturnNotFoundWhenRefundDoesNotExist() throws Exception {
         mockMvc.perform(get("/admin/refunds/{refundId}", 999999L))
                 .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.detail")
                         .value("Zwrot o ID: 999999 nie istnieje"));
     }

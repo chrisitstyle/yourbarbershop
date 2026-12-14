@@ -13,8 +13,8 @@ import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
 
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -101,7 +101,7 @@ class PaymentCheckoutSessionUpdateServiceTest {
                         PAYMENT_ID,
                         SESSION_ID)
         )
-                .isInstanceOf(NoSuchElementException.class)
+                .isInstanceOf(PaymentNotFoundException.class)
                 .hasMessage(
                         "Nie znaleziono płatności o ID: " + PAYMENT_ID
                 );

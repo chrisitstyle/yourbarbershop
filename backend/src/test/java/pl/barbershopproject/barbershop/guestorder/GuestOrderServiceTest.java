@@ -12,9 +12,11 @@ import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO;
+import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
@@ -29,7 +31,6 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -222,14 +223,10 @@ class GuestOrderServiceTest {
                 guestOrderCreationDTO,
                 IDEMPOTENCY_KEY,
                 REQUEST_HASH
-        )).thenThrow(new NoSuchElementException(
-                "Oferta o ID: "
-                        + guestOrderCreationDTO.idOffer()
-                        + " nie istnieje"
-        ));
+        )).thenThrow(new OfferNotFoundException(guestOrderCreationDTO.idOffer()));
 
-        NoSuchElementException exception = assertThrows(
-                NoSuchElementException.class,
+        OfferNotFoundException exception = assertThrows(
+                OfferNotFoundException.class,
                 () -> guestOrderService.addGuestOrder(
                         guestOrderCreationDTO,
                         IDEMPOTENCY_KEY
@@ -367,8 +364,8 @@ class GuestOrderServiceTest {
         when(guestOrderRepository.findById(1L))
                 .thenReturn(Optional.empty());
 
-        NoSuchElementException exception = assertThrows(
-                NoSuchElementException.class,
+        GuestOrderNotFoundException exception = assertThrows(
+                GuestOrderNotFoundException.class,
                 () -> guestOrderService.getGuestOrder(1L));
 
         assertEquals("Nie znaleziono zamówienia gościa o ID: 1",
@@ -515,7 +512,7 @@ class GuestOrderServiceTest {
 
         when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.empty());
 
-        NoSuchElementException exception = assertThrows(NoSuchElementException.class,
+        GuestOrderNotFoundException exception = assertThrows(GuestOrderNotFoundException.class,
                 () -> guestOrderService.updateGuestOrder(request, 1L));
 
         assertEquals("Nie znaleziono zamówienia gościa o ID: 1", exception.getMessage());
@@ -579,7 +576,7 @@ class GuestOrderServiceTest {
     void deleteGuestOrderById_ShouldThrowException_WhenOrderDoesNotExist() {
         when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.empty());
 
-        NoSuchElementException exception = assertThrows(NoSuchElementException.class,
+        GuestOrderNotFoundException exception = assertThrows(GuestOrderNotFoundException.class,
                 () -> guestOrderService.deleteGuestOrderById(1L));
 
         assertEquals("Nie znaleziono zamówienia gościa o ID: 1", exception.getMessage());

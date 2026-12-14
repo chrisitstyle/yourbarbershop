@@ -18,11 +18,11 @@ import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
+import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -174,7 +174,7 @@ class UserServiceTest {
 
         when(userRepository.findByIdWithOrders(nonExistingId)).thenReturn(Optional.empty());
 
-        assertThrows(NoSuchElementException.class, () -> userService.updateUser(updatedUser, nonExistingId));
+        assertThrows(UserNotFoundException.class, () -> userService.updateUser(updatedUser, nonExistingId));
 
         verify(userRepository, times(1)).findByIdWithOrders(nonExistingId);
         verify(userRepository, never()).save(any(User.class));

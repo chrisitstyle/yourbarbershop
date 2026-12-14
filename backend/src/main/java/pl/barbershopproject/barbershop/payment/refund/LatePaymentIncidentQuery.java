@@ -8,9 +8,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
+import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentIncidentNotFoundException;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 @Service
 @RequiredArgsConstructor
@@ -67,7 +67,7 @@ public class LatePaymentIncidentQuery {
     public LatePaymentIncident get(long id) {
         return jdbc.sql(WITH_INCIDENTS + "SELECT * FROM incidents WHERE incident_id=:id")
                 .param("id", id).query(LatePaymentIncident.class)
-                .optional().orElseThrow(() -> new NoSuchElementException("Late payment incident not found"));
+                .optional().orElseThrow(LatePaymentIncidentNotFoundException::new);
     }
 
     public record IncidentPage(List<LatePaymentIncident> items, int page, int size, long totalElements) {}
