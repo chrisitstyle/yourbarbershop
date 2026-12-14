@@ -14,14 +14,16 @@ import pl.barbershopproject.barbershop.guestorder.mapper.GuestOrderDTOMapper;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
+import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
+import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
+import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
-import pl.barbershopproject.barbershop.payment.refund.RefundTransactionService;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.util.List;
@@ -39,7 +41,7 @@ public class GuestOrderService {
     private final IdempotencyRequestHasher idempotencyRequestHasher;
     private final OrderCreationCompletionHandler orderCreationCompletionHandler;
     private final OrderModificationPolicy orderModificationPolicy;
-    private final RefundTransactionService refundTransactionService;
+    private final OrderCancellationCoordinator orderCancellationCoordinator;
 
     @CacheEvict(value = "guestOrders", allEntries = true)
     public GuestOrderCreationResponseDTO addGuestOrder(
@@ -140,40 +142,28 @@ public class GuestOrderService {
 
 
     /**
-     * Cancels a guest appointment and persists the refund request
-     * before communicating with Stripe.
+     * Cancels a guest appointment and publishes the update in the same transaction.
+     * Locks the payment before the order. Any required refund is reserved for submission
+     * to Stripe after commit by {@link pl.barbershopproject.barbershop.order.OrderCancellationService}.
      *
-     * @return refund ID, or null when no online refund is required
+     * @param guestOrderId ID of the guest order to cancel
+     * @return reserved refund ID, or {@code null} when no refund is required
+     * @throws GuestOrderNotFoundException if the order does not exist
+     * @throws MissingPaymentException if the order has no associated payment
+     * @throws OrderStatusChangeNotAllowedException if the order or payment state prevents cancellation
+     * @see OrderCancellationCoordinator#prepareAdminCancellation
      */
     @Transactional
     public Long prepareAdminCancellation(Long guestOrderId) {
         GuestOrder guestOrder = getRequiredGuestOrderForUpdate(guestOrderId);
-
         Payment payment = getRequiredPayment(guestOrder);
 
-        boolean requiresFullRefund = orderModificationPolicy.requiresFullRefundForAdminCancellation(
-                        guestOrder.getOrderStatus(),
-                        payment);
-
-        Long refundId = null;
-
-        if (requiresFullRefund) {
-            RefundTransactionService.RefundReservation refundReservation = refundTransactionService
-                    .reserveFullRefund(payment.getIdPayment());
-
-            refundId = refundReservation.refundId();
-        }
-
-        OrderStatus previousOrderStatus = guestOrder.getOrderStatus();
-
-        appointmentReservation.releaseIfReserved(guestOrder.getVisitDate(), previousOrderStatus);
+        OrderCancellationResult result = orderCancellationCoordinator.prepareAdminCancellation(guestOrder, payment);
 
         guestOrder.setOrderStatus(OrderStatus.ANULOWANE);
+        guestOrderEvents.updated(guestOrder, result.previousStatus());
 
-        guestOrderEvents.updated(guestOrder,
-previousOrderStatus);
-
-        return refundId;
+        return result.refundId();
     }
 
 

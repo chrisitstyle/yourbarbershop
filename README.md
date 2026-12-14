@@ -479,12 +479,15 @@ POST /admin/guest-orders/{guestOrderId}/cancel
 
 1. The administrator selects an eligible reservation and confirms
    its cancellation.
-2. The backend validates the reservation and payment status.
-3. For an eligible paid online reservation, the backend initiates
-   a full refund through Stripe.
-4. For reservations paid on site, no Stripe refund is required.
-5. The reservation is marked as `ANULOWANE`.
-6. Refund details and processing status are persisted in MySQL.
+2. The order service locks the payment first, then the reservation.
+3. For both order types, `OrderCancellationCoordinator` checks eligibility
+   and records a full refund request in MySQL for a paid online booking.
+   Unpaid on-site bookings require no refund.
+4. The coordinator releases the appointment slot. The service marks
+   the order as `ANULOWANE` and publishes the update with the previous status.
+   These changes and any refund request commit or roll back together.
+5. After commit, `OrderCancellationService` submits any reserved refund
+   to Stripe. A submission failure leaves the cancellation in place.
 
 Standard order update endpoints cannot be used to set the
 `ANULOWANE` status.
