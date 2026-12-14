@@ -97,16 +97,29 @@ class UserServiceTest {
     }
 
     @Test
+    void getCurrentUser_ShouldLoadOnlyUserDetails() {
+        mockCurrentUser(user);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        var result = userService.getCurrentUser();
+
+        assertEquals(user.getIdUser(), result.id());
+        assertEquals(user.getEmail(), result.email());
+        verify(userRepository).findById(1L);
+        verify(userRepository, never()).findByIdWithOrders(anyLong());
+    }
+
+    @Test
     void getUserById_ShouldReturnUserDTO_WhenAuthorized() {
         User adminUser = UserTestEntities.createAdminUser();
         mockCurrentUser(adminUser);
 
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdWithOrders(1L)).thenReturn(Optional.of(user));
 
         UserDTO result = userService.getUserById(1L);
 
         assertNotNull(result);
-        verify(userRepository).findById(1L);
+        verify(userRepository).findByIdWithOrders(1L);
     }
 
     @Test
@@ -122,7 +135,7 @@ class UserServiceTest {
         UserProfileUpdateRequestDTO updatedUser = UserTestEntities.createUserProfileUpdateRequestDTO();
         mockCurrentUser(user);
 
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdWithOrders(1L)).thenReturn(Optional.of(user));
         when(userRepository.save(any(User.class))).thenReturn(user);
 
         UserDTO result = userService.updateUser(updatedUser, 1L);
@@ -137,7 +150,7 @@ class UserServiceTest {
         assertEquals("jane@smith.com", user.getEmail());
         assertEquals("encoded_password", user.getPassword());
 
-        verify(userRepository).findById(1L);
+        verify(userRepository).findByIdWithOrders(1L);
         verify(userRepository).save(user);
         verify(eventPublisher, times(1)).publishEvent(any(AuditEvent.class));
         verify(passwordEncoder, never()).encode(anyString());
@@ -150,11 +163,11 @@ class UserServiceTest {
         User adminUser = UserTestEntities.createAdminUser();
         mockCurrentUser(adminUser);
 
-        when(userRepository.findById(nonExistingId)).thenReturn(Optional.empty());
+        when(userRepository.findByIdWithOrders(nonExistingId)).thenReturn(Optional.empty());
 
         assertThrows(NoSuchElementException.class, () -> userService.updateUser(updatedUser, nonExistingId));
 
-        verify(userRepository, times(1)).findById(nonExistingId);
+        verify(userRepository, times(1)).findByIdWithOrders(nonExistingId);
         verify(userRepository, never()).save(any(User.class));
         verify(eventPublisher, never()).publishEvent(any());
     }

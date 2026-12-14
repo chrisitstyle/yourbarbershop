@@ -75,7 +75,7 @@ public class UserService {
         AuthenticatedUser authUser = currentUserProvider.getCurrentUser();
         validateUserAccess(authUser, idUser);
 
-        return userRepository.findById(idUser)
+        return userRepository.findByIdWithOrders(idUser)
                 .map(UserDTOMapper::toDTO)
                 .orElseThrow(() -> new NoSuchElementException("Użytkownik o podanym ID nie istnieje"));
     }
@@ -85,7 +85,7 @@ public class UserService {
         AuthenticatedUser authUser = currentUserProvider.getCurrentUser();
         validateUserAccess(authUser, idUser);
 
-        User existingUser = userRepository.findById(idUser)
+        User existingUser = userRepository.findByIdWithOrders(idUser)
                 .orElseThrow(() -> new NoSuchElementException("Użytkownik o podanym ID nie istnieje"));
 
         updateUserFields(existingUser, updatedUser);

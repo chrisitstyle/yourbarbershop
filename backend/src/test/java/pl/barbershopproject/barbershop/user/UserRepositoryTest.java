@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.user;
 
+import jakarta.persistence.EntityManager;
+import org.hibernate.Hibernate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,6 +10,7 @@ import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferRepository;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.order.OrderRepository;
+import pl.barbershopproject.barbershop.user.mapper.UserDTOMapper;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities;
 import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
@@ -23,6 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class UserRepositoryTest extends AbstractRepositoryTest {
 
+    @Autowired
+    private EntityManager entityManager;
     @Autowired
     private UserRepository userRepository;
     @Autowired
@@ -95,19 +100,32 @@ class UserRepositoryTest extends AbstractRepositoryTest {
     }
 
     @Test
-    @DisplayName("findById should return user with orders")
-    void findById_existingId_returnsUserWithOrders() {
+    @DisplayName("Both lookups should return a user without orders")
+    void findById_userWithoutOrders_returnsUserForBothLookups() {
         // given
         User user = UserTestEntities.createUser();
         user.setEmail("order@me.com");
         user.setIdUser(null);
-        User savedUser = userRepository.save(user);
+        User savedUser = userRepository.saveAndFlush(user);
+        entityManager.clear();
+
         // when
         Optional<User> found = userRepository.findById(savedUser.getIdUser());
+        entityManager.clear();
+        User withOrders = userRepository.findByIdWithOrders(savedUser.getIdUser()).orElseThrow();
+        entityManager.clear();
 
         // then
         assertThat(found).isPresent();
         assertThat(found.get().getEmail()).isEqualTo("order@me.com");
+        assertThat(withOrders.getEmail()).isEqualTo("order@me.com");
+        assertThat(withOrders.getUserOrders()).isEmpty();
+    }
+
+    @Test
+    void findById_missingUser_returnsEmptyForBothLookups() {
+        assertThat(userRepository.findById(-1L)).isEmpty();
+        assertThat(userRepository.findByIdWithOrders(-1L)).isEmpty();
     }
 
     @Test
@@ -131,8 +149,8 @@ class UserRepositoryTest extends AbstractRepositoryTest {
     }
 
     @Test
-    @DisplayName("findById returns user with orders and offers")
-    void findById_userHasOrderWithOffer_returnsUserWithOrderAndOffer() {
+    @DisplayName("Only findByIdWithOrders should initialize orders and offers")
+    void findById_userHasOrderWithOffer_onlyExtendedLookupLoadsOrdersAndOffers() {
         // given
         User user = UserTestEntities.createUser();
         user.setIdUser(null);
@@ -146,17 +164,25 @@ class UserRepositoryTest extends AbstractRepositoryTest {
 
         Order order = OrderTestEntities.createOrder(user, offer, orderDate, visitDate, OrderStatus.NOWE);
 
-        orderRepository.save(order);
-
-        user.getUserOrders().add(order);
-        userRepository.save(user);
+        orderRepository.saveAndFlush(order);
+        entityManager.clear();
 
         // when
-        Optional<User> found = userRepository.findById(user.getIdUser());
+        User standard = userRepository.findById(user.getIdUser()).orElseThrow();
+        assertThat(Hibernate.isInitialized(standard.getUserOrders())).isFalse();
+        entityManager.clear();
+
+        Optional<User> found = userRepository.findByIdWithOrders(user.getIdUser());
+        entityManager.clear();
 
         // then
         assertThat(found).isPresent();
+        assertThat(Hibernate.isInitialized(found.get().getUserOrders())).isTrue();
         assertThat(found.get().getUserOrders()).hasSize(1);
+        assertThat(Hibernate.isInitialized(found.get().getUserOrders().getFirst().getOffer())).isTrue();
+        assertThat(UserDTOMapper.toDTO(found.get()).userOrders())
+                .extracting(dto -> dto.offer().getKind())
+                .containsExactly(offer.getKind());
         assertThat(found.get().getUserOrders().getFirst().getOffer().getKind()).isEqualTo("strzyżenie");
     }
 

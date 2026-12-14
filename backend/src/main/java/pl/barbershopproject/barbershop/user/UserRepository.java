@@ -19,10 +19,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
             "LEFT JOIN FETCH o.offer")
     List<User> findAllWithOrders();
 
-    @Override
     @Query("SELECT DISTINCT u FROM User u " +
             "LEFT JOIN FETCH u.userOrders o " +
             "LEFT JOIN FETCH o.offer " +
             "WHERE u.idUser = ?1")
-    Optional<User> findById(Long id);
+    Optional<User> findByIdWithOrders(Long id);
 }
