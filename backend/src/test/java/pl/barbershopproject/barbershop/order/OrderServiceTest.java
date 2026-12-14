@@ -4,6 +4,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -12,6 +17,8 @@ import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
+import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
+import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
@@ -21,6 +28,7 @@ import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusExcepti
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
+import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.order.update.OrderUpdateCoordinator;
 import pl.barbershopproject.barbershop.ordercreation.OrderCreationCompletionHandler;
@@ -29,6 +37,7 @@ import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
 import pl.barbershopproject.barbershop.user.User;
@@ -73,6 +82,8 @@ class OrderServiceTest {
     private IdempotencyRequestHasher idempotencyRequestHasher;
     @Mock
     private OrderUpdateCoordinator orderUpdateCoordinator;
+    @Mock
+    private OrderCancellationCoordinator orderCancellationCoordinator;
     @Mock
     private OrderCreationCompletionHandler orderCreationCompletionHandler;
     @Mock
@@ -591,6 +602,67 @@ class OrderServiceTest {
 
         verify(orderRepository,
                 never()).save(any(Order.class));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = 15L)
+    void prepareAdminCancellation_ShouldLockPaymentBeforeOrderAndPublishCancellation(Long refundId) {
+        Order lockedOrder = spy(order);
+        when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(lockedOrder));
+        when(orderCancellationCoordinator.prepareAdminCancellation(lockedOrder, defaultPayment))
+                .thenReturn(new OrderCancellationResult(refundId, OrderStatus.NOWE));
+
+        assertEquals(refundId, orderService.prepareAdminCancellation(1L));
+
+        InOrder sequence = inOrder(paymentRepository, orderRepository, lockedOrder,
+                orderCancellationCoordinator, orderEvents);
+        sequence.verify(paymentRepository).findForUpdateByOrder_IdOrder(1L);
+        sequence.verify(orderRepository).findForUpdateByIdOrder(1L);
+        sequence.verify(lockedOrder).getPayment();
+        sequence.verify(orderCancellationCoordinator).prepareAdminCancellation(lockedOrder, defaultPayment);
+        sequence.verify(lockedOrder).setOrderStatus(OrderStatus.ANULOWANE);
+        sequence.verify(orderEvents).updated(lockedOrder, OrderStatus.NOWE);
+        assertEquals(OrderStatus.ANULOWANE, lockedOrder.getOrderStatus());
+    }
+
+    @Test
+    void prepareAdminCancellation_ShouldRejectMissingOrderBeforePreparation() {
+        when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.empty());
+
+        assertThrows(OrderNotFoundException.class, () -> orderService.prepareAdminCancellation(1L));
+
+        verifyNoInteractions(orderCancellationCoordinator, orderEvents);
+    }
+
+    @Test
+    void prepareAdminCancellation_ShouldIdentifyOrderWhenPaymentIsMissing() {
+        order.setPayment(null);
+        when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(order));
+
+        MissingPaymentException failure = assertThrows(MissingPaymentException.class,
+                () -> orderService.prepareAdminCancellation(1L));
+
+        assertEquals("Zamówienie o ID 1 nie ma powiązanej płatności", failure.getMessage());
+        assertEquals(OrderStatus.NOWE, order.getOrderStatus());
+        verifyNoInteractions(orderCancellationCoordinator, orderEvents);
+    }
+
+    @ParameterizedTest
+    @MethodSource("cancellationFailures")
+    void prepareAdminCancellation_ShouldPreserveOrderAndSkipEventWhenPreparationFails(RuntimeException failure) {
+        when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(order));
+        when(orderCancellationCoordinator.prepareAdminCancellation(order, defaultPayment)).thenThrow(failure);
+
+        assertSame(failure, assertThrows(failure.getClass(), () -> orderService.prepareAdminCancellation(1L)));
+
+        assertEquals(OrderStatus.NOWE, order.getOrderStatus());
+        verifyNoInteractions(orderEvents);
+    }
+
+    private static List<RuntimeException> cancellationFailures() {
+        return List.of(new OrderStatusChangeNotAllowedException("Cancellation rejected"),
+                new RefundAlreadyExistsException());
     }
 
     @Test

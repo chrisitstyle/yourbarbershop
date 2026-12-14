@@ -1,11 +1,18 @@
 package pl.barbershopproject.barbershop.integration.order;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import pl.barbershopproject.barbershop.audit.enums.ActionType;
+import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderRepository;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
@@ -37,6 +44,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -68,9 +76,34 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
     @MockitoBean
     private StripeRefundService stripeRefundService;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private CacheManager cacheManager;
+
+    @MockitoBean
+    private CancellationAuditListener cancellationAuditListener;
+
+    static class CancellationAuditListener {
+        @EventListener
+        public void onOrderUpdate(AuditEvent event) {
+            // Synchronous failure point after the status change and before commit.
+        }
+    }
+
     @Test
     void shouldCancelUnpaidCashOrderWithoutStripeRefund() {
         Order order = createRegisteredOrder(PaymentMethod.GOTOWKA, PaymentStatus.NIE_WYMAGANA);
+        Cache orders = cacheManager.getCache("orders");
+        assertNotNull(orders);
+        orders.put("all", "cached");
+        orders.put(order.getIdOrder(), "cached");
+        assertNotNull(orders.get("all"));
+        assertNotNull(orders.get(order.getIdOrder()));
 
         AdminCancellationResult result = orderCancellationService.cancelRegisteredOrder(
                         order.getIdOrder());
@@ -86,7 +119,32 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         assertTrue(paymentRefundRepository.findAll().isEmpty());
 
         assertNotNull(cancelledOrder.getPayment());
+        assertEquals(0, reservedSlots(order.getVisitDate()));
+        assertNull(orders.get("all"));
+        assertNull(orders.get(order.getIdOrder()));
         verifyNoInteractions(stripeRefundService);
+    }
+
+    @Test
+    void shouldCancelUnpaidGuestOrderWithoutRefundOrCacheEviction() {
+        GuestOrder guestOrder = createGuestOrder(PaymentMethod.KARTA_NA_MIEJSCU, PaymentStatus.NIE_WYMAGANA);
+        Cache guestOrders = cacheManager.getCache("guestOrders");
+        assertNotNull(guestOrders);
+        String cacheKey = "guest-cancellation-test";
+        guestOrders.put(cacheKey, "cached");
+        try {
+            AdminCancellationResult result = orderCancellationService.cancelGuestOrder(guestOrder.getIdGuestOrder());
+
+            assertNull(result.refundResult());
+            assertEquals(OrderStatus.ANULOWANE,
+                    guestOrderRepository.findById(guestOrder.getIdGuestOrder()).orElseThrow().getOrderStatus());
+            assertEquals(0, reservedSlots(guestOrder.getVisitDate()));
+            assertTrue(paymentRefundRepository.findAll().isEmpty());
+            assertNotNull(guestOrders.get(cacheKey));
+            verifyNoInteractions(stripeRefundService);
+        } finally {
+            guestOrders.evict(cacheKey);
+        }
     }
 
     @ParameterizedTest
@@ -107,6 +165,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(OrderStatus.ANULOWANE, cancelledOrder.getOrderStatus());
         assertEquals(RefundStatus.PENDING, result.refundResult().refundStatus());
+        assertEquals(0, reservedSlots(order.getVisitDate()));
 
         assertEquals(1, refunds.size());
 
@@ -140,6 +199,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         List<PaymentRefund> refunds = getRefundsForPayment(guestOrder.getPayment().getIdPayment());
 
         assertEquals(OrderStatus.ANULOWANE, cancelledGuestOrder.getOrderStatus());
+        assertEquals(0, reservedSlots(guestOrder.getVisitDate()));
 
         assertEquals(1, refunds.size());
         assertEquals(RefundStatus.PENDING, result.refundResult().refundStatus());
@@ -214,11 +274,64 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldRollBackRegisteredOrderRefundAndSlotReleaseWhenAuditPublicationFails() {
+        Order order = createRegisteredOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+        Long orderId = order.getIdOrder();
+
+        assertRollbackOnAuditFailure(ActionType.ORDER_UPDATED, order.getPayment().getIdPayment(),
+                order.getVisitDate(), () -> orderCancellationService.cancelRegisteredOrder(orderId));
+
+        assertEquals(OrderStatus.NOWE, orderRepository.findById(orderId).orElseThrow().getOrderStatus());
+    }
+
+    @Test
+    void shouldRollBackGuestOrderRefundAndSlotReleaseWhenAuditPublicationFails() {
+        GuestOrder guestOrder = createGuestOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+        Long guestOrderId = guestOrder.getIdGuestOrder();
+
+        assertRollbackOnAuditFailure(ActionType.GUEST_ORDER_UPDATED, guestOrder.getPayment().getIdPayment(),
+                guestOrder.getVisitDate(), () -> orderCancellationService.cancelGuestOrder(guestOrderId));
+
+        assertEquals(OrderStatus.NOWE, guestOrderRepository.findById(guestOrderId).orElseThrow().getOrderStatus());
+    }
+
+    private void assertRollbackOnAuditFailure(ActionType action, Long paymentId, LocalDateTime visitDate,
+                                              Supplier<AdminCancellationResult> cancel) {
+        IllegalStateException failure = new IllegalStateException("Audit publication failed");
+        doAnswer(invocation -> {
+            entityManager.flush();
+            assertEquals(1, getRefundsForPayment(paymentId).size());
+            assertEquals(0, reservedSlots(visitDate));
+            throw failure;
+        }).when(cancellationAuditListener).onOrderUpdate(argThat(event -> event.action() == action));
+
+        assertSame(failure, assertThrows(IllegalStateException.class, cancel::get));
+
+        assertTrue(getRefundsForPayment(paymentId).isEmpty());
+        assertEquals(1, reservedSlots(visitDate));
+        verifyNoInteractions(stripeRefundService);
+    }
+
+    @Test
     @Timeout(30)
     void shouldAllowOnlyOneCancellationWhenRequestsAreConcurrent() throws Exception {
-
         Order order = createRegisteredOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
 
+        assertSingleConcurrentCancellation(order.getPayment().getIdPayment(),
+                () -> orderCancellationService.cancelRegisteredOrder(order.getIdOrder()));
+    }
+
+    @Test
+    @Timeout(30)
+    void shouldAllowOnlyOneGuestCancellationWhenRequestsAreConcurrent() throws Exception {
+        GuestOrder guestOrder = createGuestOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+
+        assertSingleConcurrentCancellation(guestOrder.getPayment().getIdPayment(),
+                () -> orderCancellationService.cancelGuestOrder(guestOrder.getIdGuestOrder()));
+    }
+
+    private void assertSingleConcurrentCancellation(Long paymentId, Supplier<AdminCancellationResult> cancel)
+            throws Exception {
         stubPendingRefund();
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -234,7 +347,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
             }
 
             try {
-                return orderCancellationService.cancelRegisteredOrder(order.getIdOrder());
+                return cancel.get();
             } catch (OrderStatusChangeNotAllowedException exception) {
                 return exception;
             }
@@ -264,7 +377,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
 
             assertEquals(
                     1,
-                    getRefundsForPayment(order.getPayment().getIdPayment()).size());
+                    getRefundsForPayment(paymentId).size());
 
             verify(stripeRefundService, times(1))
                     .submitReservedRefund(anyLong());
@@ -307,6 +420,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         payment.setOrder(order);
         order.setPayment(payment);
 
+        reserveSlot(order.getVisitDate());
         return orderRepository.saveAndFlush(order);
     }
 
@@ -334,7 +448,18 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         payment.setGuestOrder(guestOrder);
         guestOrder.setPayment(payment);
 
+        reserveSlot(guestOrder.getVisitDate());
         return guestOrderRepository.saveAndFlush(guestOrder);
+    }
+
+    private void reserveSlot(LocalDateTime visitDate) {
+        jdbc.update("INSERT INTO appointment_slot (visit_date) VALUES (?)", visitDate);
+        assertEquals(1, reservedSlots(visitDate));
+    }
+
+    private int reservedSlots(LocalDateTime visitDate) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE visit_date = ?",
+                Integer.class, visitDate);
     }
 
     private Payment createPayment(
