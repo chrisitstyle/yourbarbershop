@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
@@ -19,7 +20,9 @@ import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO;
 import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
+import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
+import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestCollisionException;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
@@ -75,6 +78,8 @@ class GuestOrderServiceTest {
     private OrderCreationCompletionHandler orderCreationCompletionHandler;
     @Mock
     private IdempotencyRequestHasher idempotencyRequestHasher;
+    @Spy
+    private IdempotencyRetryExecutor idempotencyRetryExecutor;
 
     @Mock
     private OrderModificationPolicy orderModificationPolicy;
@@ -220,6 +225,60 @@ class GuestOrderServiceTest {
                 IDEMPOTENCY_KEY,
                 REQUEST_HASH
         );
+        verify(orderCreationCompletionHandler).complete(transactionResult);
+    }
+
+    @Test
+    void addGuestOrder_ShouldRetryWithSameArgumentsAndCompleteOnce_WhenRegistrationCollides() {
+        GuestOrderCreationDTO request = createGuestOrderCreationDTO();
+        givenRequestHash(request);
+        var checkout = new PaymentCheckoutRequest(
+                10L, PaymentMethod.GOTOWKA, PaymentStatus.NIE_WYMAGANA, null, offer.getCost(), "PLN", offer.getKind());
+        var transactionResult = GuestOrderCreationTransactionResult.resourceCreated(
+                IDEMPOTENCY_REQUEST_ID, 1L, checkout);
+        when(guestOrderCreationTransaction.create(request, IDEMPOTENCY_KEY, REQUEST_HASH))
+                .thenThrow(IdempotencyRequestCollisionException.class)
+                .thenReturn(transactionResult);
+
+        var response = guestOrderService.addGuestOrder(request, IDEMPOTENCY_KEY);
+
+        assertEquals(1L, response.guestOrderId());
+        verify(idempotencyRequestHasher).hash(any(Object[].class));
+        verify(guestOrderCreationTransaction, times(2)).create(
+                same(request), eq(IDEMPOTENCY_KEY), eq(REQUEST_HASH));
+        verify(orderCreationCompletionHandler).complete(transactionResult);
+        verifyNoMoreInteractions(orderCreationCompletionHandler);
+    }
+
+    @Test
+    void addGuestOrder_ShouldReportConflictWithoutCompletion_WhenBothAttemptsCollide() {
+        GuestOrderCreationDTO request = createGuestOrderCreationDTO();
+        givenRequestHash(request);
+        when(guestOrderCreationTransaction.create(request, IDEMPOTENCY_KEY, REQUEST_HASH))
+                .thenThrow(IdempotencyRequestCollisionException.class);
+
+        var conflict = assertThrows(IdempotencyConflictException.class,
+                () -> guestOrderService.addGuestOrder(request, IDEMPOTENCY_KEY));
+
+        assertEquals(IdempotencyConflictException.alreadyProcessing().getMessage(), conflict.getMessage());
+        verify(guestOrderCreationTransaction, times(2)).create(request, IDEMPOTENCY_KEY, REQUEST_HASH);
+        verifyNoInteractions(orderCreationCompletionHandler);
+    }
+
+    @Test
+    void addGuestOrder_ShouldNotRetryCreation_WhenCompletionThrowsCollision() {
+        GuestOrderCreationDTO request = createGuestOrderCreationDTO();
+        givenRequestHash(request);
+        var transactionResult = GuestOrderCreationTransactionResult.inProgress(IDEMPOTENCY_REQUEST_ID);
+        var collision = new IdempotencyRequestCollisionException("Collision during completion", null);
+        when(guestOrderCreationTransaction.create(request, IDEMPOTENCY_KEY, REQUEST_HASH))
+                .thenReturn(transactionResult);
+        when(orderCreationCompletionHandler.complete(transactionResult)).thenThrow(collision);
+
+        assertSame(collision, assertThrows(IdempotencyRequestCollisionException.class,
+                () -> guestOrderService.addGuestOrder(request, IDEMPOTENCY_KEY)));
+
+        verify(guestOrderCreationTransaction).create(request, IDEMPOTENCY_KEY, REQUEST_HASH);
         verify(orderCreationCompletionHandler).complete(transactionResult);
     }
 
