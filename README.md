@@ -66,6 +66,7 @@ The application provides comprehensive management tools:
 - **Testcontainers** - Used for spinning up real Docker containers (MySQL, Redis/Valkey) during integration tests to ensure environment parity
 - **WireMock** - Used for testing Stripe integration scenarios without calling the real Stripe API
 - **Supabase** - Cloud storage for barber portfolio images and photo gallery
+- **SonarQube Community Build** - Local static code analysis, security checks, test coverage, duplication detection and Quality Gate verification
 
 ## 🚀 Getting Started
 
@@ -378,15 +379,15 @@ Payment retry flow:
 
 Both card and BLIK reservations have a persisted UTC payment deadline. Before contacting Stripe, the backend commits the original POST parameters (including both redirects), the complete idempotency key and the attempt start time. All instances sharing the database must use the same Stripe account and mode and synchronized clocks. During the V12 cutover, drain older backend instances before accepting bookings with the new version. V12 gives existing pending sessions a 24-hour grace period and routes missing legacy session IDs to review because their original request is unavailable.
 
-| Environment variable | Default | Operational effect |
-| --- | --- | --- |
-| `CHECKOUT_RECONCILIATION_ENABLED` | `true` | Enables scheduled recovery. With it disabled, local deadlines still deny links, but abandoned bookings can retain slots until the worker resumes. |
-| `CHECKOUT_RECONCILIATION_INTERVAL` | `1m` | Poll after the previous batch completes. A short interval keeps expiry close to the deadline. |
-| `CHECKOUT_HOLD` | `15m` | Time to pay a new online booking. Guest and customer forms show the configured duration for BLIK and online cards. The email includes the booking deadline in Warsaw time. The signed payment page counts down from the stored deadline using server time and checks payment status again at expiry. The deadline is fixed at creation so later configuration changes do not extend existing holds. |
-| `CHECKOUT_BATCH_SIZE` | `50` | Limits work per pass and database load. |
-| `CHECKOUT_MAX_ATTEMPTS` | `6` | Bounds automatic recovery when the provider is unavailable. |
-| `CHECKOUT_RETRY_DELAY` | `2m` | Spaces retries and permits another instance to reclaim interrupted work. |
-| `CHECKOUT_INTERVENTION_TIME` | `1h` | Time from escalation to required operator investigation. Monitor the incident endpoint for approaching or overdue deadlines. |
+| Environment variable               | Default | Operational effect                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHECKOUT_RECONCILIATION_ENABLED`  | `true`  | Enables scheduled recovery. With it disabled, local deadlines still deny links, but abandoned bookings can retain slots until the worker resumes.                                                                                                                                                                                                                                                   |
+| `CHECKOUT_RECONCILIATION_INTERVAL` | `1m`    | Poll after the previous batch completes. A short interval keeps expiry close to the deadline.                                                                                                                                                                                                                                                                                                       |
+| `CHECKOUT_HOLD`                    | `15m`   | Time to pay a new online booking. Guest and customer forms show the configured duration for BLIK and online cards. The email includes the booking deadline in Warsaw time. The signed payment page counts down from the stored deadline using server time and checks payment status again at expiry. The deadline is fixed at creation so later configuration changes do not extend existing holds. |
+| `CHECKOUT_BATCH_SIZE`              | `50`    | Limits work per pass and database load.                                                                                                                                                                                                                                                                                                                                                             |
+| `CHECKOUT_MAX_ATTEMPTS`            | `6`     | Bounds automatic recovery when the provider is unavailable.                                                                                                                                                                                                                                                                                                                                         |
+| `CHECKOUT_RETRY_DELAY`             | `2m`    | Spaces retries and permits another instance to reclaim interrupted work.                                                                                                                                                                                                                                                                                                                            |
+| `CHECKOUT_INTERVENTION_TIME`       | `1h`    | Time from escalation to required operator investigation. Monitor the incident endpoint for approaching or overdue deadlines.                                                                                                                                                                                                                                                                        |
 
 A worker first claims a payment under a database lock, commits, then calls Stripe. Replays use the stored request for up to 23 hours from the first attempt, leaving an hour of margin before Stripe can prune the key. A cached Stripe error can recur on every replay. The application preserves the slot on inconclusive results. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
 
@@ -402,11 +403,11 @@ After the deadline, a booking whose creation attempt never started can expire un
 
 Open **Payments** under `/adminpanel` using an administrator account. The existing navigation mounts one view at a time.
 
-| View | What an administrator can do |
-| --- | --- |
-| Refund history | Search and filter the existing paginated history, see global refund statistics and open refund details. A late capture refund links to its incident. Older refunds without an incident ID appear as booking cancellations. |
-| Bookings to review | Find open cases by booking ID or payment method, ordered by intervention deadline. Open details for the hold deadline, attempt count, Stripe identifiers and available operations. Overdue cases are marked explicitly. |
-| Late payments | Filter by handling status, payment method, booking type and booking ID. Details distinguish the booking, payment, refund and incident statuses and link back to the existing refund details. |
+| View               | What an administrator can do                                                                                                                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Refund history     | Search and filter the existing paginated history, see global refund statistics and open refund details. A late capture refund links to its incident. Older refunds without an incident ID appear as booking cancellations. |
+| Bookings to review | Find open cases by booking ID or payment method, ordered by intervention deadline. Open details for the hold deadline, attempt count, Stripe identifiers and available operations. Overdue cases are marked explicitly.    |
+| Late payments      | Filter by handling status, payment method, booking type and booking ID. Details distinguish the booking, payment, refund and incident statuses and link back to the existing refund details.                               |
 
 **Investigating Checkout.** Compare the payment with the matching Stripe records. Enter the Checkout Session ID and select **Verify Stripe session**. Verification can expire an open unpaid session after the payment deadline. The panel reads the incident again so a terminal response can be distinguished as collection or expiry, even after the case disappears from the open list. An inconclusive response needs further investigation. To confirm absence, follow the evidence procedure above, enter the Stripe Support case reference, tick the evidence declaration and explicitly confirm release. The backend checks eligibility again under lock.
 
@@ -414,13 +415,13 @@ The existing Checkout list accepts optional `reservationId` and `paymentMethod` 
 
 **Handling a late payment.** Open the incident and review the booking, amount, currency and payment method. **Refund payment** asks for confirmation of a full refund. The cancelled booking stays cancelled. **Recheck refund** separately asks for confirmation before checking a previous decision. It can recover a submitted refund, import a verified Dashboard refund or replay the previously reserved operation. Both actions use the server's eligibility flags. On a conflict or unavailable Stripe verification, read the refreshed details and review reason before acting again.
 
-| Incident status | Meaning |
-| --- | --- |
-| `AWAITING_DECISION` | An administrator can review and initiate a refund. |
-| `INITIATED` | The refund is reserved or being submitted. |
-| `PROCESSING` | Stripe is processing the refund. A BLIK refund can take up to 120 minutes. |
-| `RESOLVED` | The backend confirmed the successful full refund. |
-| `NEEDS_REVIEW` | Examine the review reason and use recheck when offered. |
+| Incident status     | Meaning                                                                    |
+| ------------------- | -------------------------------------------------------------------------- |
+| `AWAITING_DECISION` | An administrator can review and initiate a refund.                         |
+| `INITIATED`         | The refund is reserved or being submitted.                                 |
+| `PROCESSING`        | Stripe is processing the refund. A BLIK refund can take up to 120 minutes. |
+| `RESOLVED`          | The backend confirmed the successful full refund.                          |
+| `NEEDS_REVIEW`      | Examine the review reason and use recheck when offered.                    |
 
 The active late payments view polls the backend every 30 seconds while a displayed refund is requested, submitting or pending. Polling only reads status. After an operation, the panel refreshes the incident, lists and applicable refund, booking and audit caches. The total shown in each incident list applies to its server-side filters.
 
@@ -430,31 +431,47 @@ A late capture occurs when Stripe confirms collection after the booking closed. 
 
 **API** (administrator bearer token)
 
-| Request | Result |
-| --- | --- |
+| Request                                                     | Result                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /admin/payment-incidents/late-payments?page=0&size=50` | Newest incidents first. Combine optional `handlingStatus`, `paymentMethod`, `reservationType` (`ORDER` or `GUEST_ORDER`) and `reservationId` filters. For example, append `&handlingStatus=NEEDS_REVIEW&paymentMethod=BLIK_ONLINE`. Page size 1–100. Returns `items`, `page`, `size`, `totalElements`. |
-| `GET /admin/payment-incidents/late-payments/42` | Current local evidence and refund outcome for audit incident 42. |
-| `POST /admin/payment-incidents/late-payments/42/refund` | Explicit decision to verify, initiate, import or recheck the full refund. Send an empty request with no query parameters. The response is the current incident. |
+| `GET /admin/payment-incidents/late-payments/42`             | Current local evidence and refund outcome for audit incident 42.                                                                                                                                                                                                                                       |
+| `POST /admin/payment-incidents/late-payments/42/refund`     | Explicit decision to verify, initiate, import or recheck the full refund. Send an empty request with no query parameters. The response is the current incident.                                                                                                                                        |
 
 Example detail after Stripe accepts a BLIK refund:
 
-~~~json
-{"incidentId":42,"paymentId":17,"reservationId":"8","reservationType":"GUEST_ORDER",
- "paymentMethod":"BLIK_ONLINE","amount":120.00,"currency":"PLN","paymentIntentId":"pi_example",
- "detectedAt":"2026-12-10T09:30:00Z","paymentStatus":"WYGASLA","reservationStatus":"ANULOWANE",
- "handlingStatus":"PROCESSING","refundId":21,"refundStatus":"PENDING","stripeRefundId":"re_example",
- "refundAvailable":false,"recheckAvailable":false,"unavailableReason":"REFUND_PENDING","reviewReason":null}
-~~~
+```json
+{
+  "incidentId": 42,
+  "paymentId": 17,
+  "reservationId": "8",
+  "reservationType": "GUEST_ORDER",
+  "paymentMethod": "BLIK_ONLINE",
+  "amount": 120.0,
+  "currency": "PLN",
+  "paymentIntentId": "pi_example",
+  "detectedAt": "2026-12-10T09:30:00Z",
+  "paymentStatus": "WYGASLA",
+  "reservationStatus": "ANULOWANE",
+  "handlingStatus": "PROCESSING",
+  "refundId": 21,
+  "refundStatus": "PENDING",
+  "stripeRefundId": "re_example",
+  "refundAvailable": false,
+  "recheckAvailable": false,
+  "unavailableReason": "REFUND_PENDING",
+  "reviewReason": null
+}
+```
 
 The backend compares the original audit evidence with the current payment and cancelled booking. It verifies the PaymentIntent metadata, selected method, actual captured charge, PLN amount, dispute flag and refund history directly with Stripe. The payment lock serializes local reservations. V13 links a single `payment_refund` to an incident and retains the original submission key. The server submits the exact full amount. If a Dashboard refund wins the race, Stripe enforces the remaining refundable balance. [PaymentIntents](https://docs.stripe.com/api/payment_intents) · [Charges](https://docs.stripe.com/api/charges) · [Create a refund](https://docs.stripe.com/api/refunds/create)
 
-| Handling status | Operator or UI action |
-| --- | --- |
-| `AWAITING_DECISION` | Show the refund action when `refundAvailable` is true. |
-| `INITIATED` | A local refund has been reserved or claimed. Poll the detail endpoint. |
-| `PROCESSING` | Stripe reports `pending`. BLIK refunds can take up to 120 minutes. |
-| `RESOLVED` | Stripe confirmed a full successful refund. Payment becomes `ZWROCONA`. The after-commit listener sends the refund email and the booking remains cancelled. |
-| `NEEDS_REVIEW` | Inspect `refundStatus`, `unavailableReason` and `reviewReason`. A 409 indicates a qualification or evidence conflict. A 502 indicates that preflight was unavailable. Refresh details after either response. |
+| Handling status     | Operator or UI action                                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AWAITING_DECISION` | Show the refund action when `refundAvailable` is true.                                                                                                                                                       |
+| `INITIATED`         | A local refund has been reserved or claimed. Poll the detail endpoint.                                                                                                                                       |
+| `PROCESSING`        | Stripe reports `pending`. BLIK refunds can take up to 120 minutes.                                                                                                                                           |
+| `RESOLVED`          | Stripe confirmed a full successful refund. Payment becomes `ZWROCONA`. The after-commit listener sends the refund email and the booking remains cancelled.                                                   |
+| `NEEDS_REVIEW`      | Inspect `refundStatus`, `unavailableReason` and `reviewReason`. A 409 indicates a qualification or evidence conflict. A 502 indicates that preflight was unavailable. Refresh details after either response. |
 
 For a single independently issued full refund the API can import the verified Stripe object. It tracks pending and requires-action outcomes and closes the incident only on success. A partial refund, multiple refund records, mismatching metadata or inconsistent balances require investigation in Dashboard. The application does not issue the difference. Failed and cancelled local refunds remain visible for follow-up. For BLIK, also check the provider's 730-day submission limit. [Stripe refunds](https://docs.stripe.com/refunds) · [BLIK refunds](https://docs.stripe.com/payments/blik)
 
@@ -756,28 +773,32 @@ The separate `docker-compose.sonar.yml` stack runs SonarQube and PostgreSQL 17 o
 3. Run `make sonar-up` and check `make sonar-status`. Wait for [the system status](http://localhost:9000/api/system/status) to report `UP` before scanning.
 4. Sign in to [SonarQube](http://localhost:9000). On first use, follow the server's initial administrator password change prompt. Create the following local projects if they do not already exist. Set the main branch to `main` for each one.
 
-| Project name | Project key | Project token variable |
-| --- | --- | --- |
-| YourBarbershop Backend | `yourbarbershop-backend` | `SONAR_BACKEND_TOKEN` |
-| YourBarbershop Frontend | `yourbarbershop-frontend` | `SONAR_FRONTEND_TOKEN` |
+| Project name            | Project key               | Token name                      | Project token variable |
+| ----------------------- | ------------------------- | ------------------------------- | ---------------------- |
+| YourBarbershop Backend  | `yourbarbershop-backend`  | `yourbarbershop-backend-local`  | `SONAR_BACKEND_TOKEN`  |
+| YourBarbershop Frontend | `yourbarbershop-frontend` | `yourbarbershop-frontend-local` | `SONAR_FRONTEND_TOKEN` |
 
 ### Configure analysis credentials
 
-In **My Account → Security**, generate one **Project Analysis Token** for each project. Select the matching project, choose an expiration and save each token directly in its corresponding entry in `.env.sonar.tokens`. Use one unquoted `NAME=value` per line. A nonempty environment variable of the same name takes precedence. Make passes the selected credential to the scanner as `SONAR_TOKEN`.
+In **My Account → Security**, generate one **Project Analysis Token** for each project using the recommended token names listed above. Select the matching project and choose an expiration period (90 days is recommended). Save each generated token directly in its corresponding entry in `.env.sonar.tokens`.
+
+Use one unquoted `NAME=value` per line. A nonempty environment variable of the same name takes precedence. Make passes the selected credential to the scanner as `SONAR_TOKEN`.
+
+Tokens only need to be generated during initial setup or when they expire, are revoked or require rotation. Restarting SonarQube does not require generating new tokens.
 
 Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. Its services receive that file. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
 
 ### Run and review analyses
 
-| Command | Purpose |
-| --- | --- |
-| `make sonar-up` | Start the local server and its database. |
-| `make sonar-status` | Show container state and database health. |
-| `make sonar-logs` | Follow the server log. Press Ctrl+C to exit. |
-| `make sonar-backend` | Run Gradle tests and JaCoCo as needed, scan and wait for the Quality Gate. |
-| `make sonar-frontend` | Run Vitest with coverage, scan and wait for the Quality Gate. |
-| `make sonar-all` | Run backend then frontend, stopping on the first failure. |
-| `make sonar-down` | Remove the stack's containers and network while keeping named volumes. |
+| Command               | Purpose                                                                    |
+| --------------------- | -------------------------------------------------------------------------- |
+| `make sonar-up`       | Start the local server and its database.                                   |
+| `make sonar-status`   | Show container state and database health.                                  |
+| `make sonar-logs`     | Follow the server log. Press Ctrl+C to exit.                               |
+| `make sonar-backend`  | Run Gradle tests and JaCoCo as needed, scan and wait for the Quality Gate. |
+| `make sonar-frontend` | Run Vitest with coverage, scan and wait for the Quality Gate.              |
+| `make sonar-all`      | Run backend then frontend, stopping on the first failure.                  |
+| `make sonar-down`     | Remove the stack's containers and network while keeping named volumes.     |
 
 The Gradle scanner uses compiled classes and `backend/build/reports/jacoco/test/jacocoTestReport.xml`. After `(cd backend && sh ./gradlew check)`, Gradle can reuse up-to-date test and report tasks. The local npm scanner reads `frontend/coverage/lcov.info`. Let the frontend Make target run the full Vitest suite once. If you already generated fresh coverage, see the [frontend instructions](frontend/README.md#sonarqube) for scanning without repeating the tests.
 
