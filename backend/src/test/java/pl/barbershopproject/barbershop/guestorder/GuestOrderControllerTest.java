@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.guestorder;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -26,11 +28,14 @@ import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.GuestOrderTestEntities;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 @WebMvcTest(
         controllers = GuestOrderController.class,
@@ -49,6 +54,8 @@ class GuestOrderControllerTest {
     private MockMvc mockMvc;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private Clock clock;
 
     @MockitoBean
     private GuestOrderService guestOrderService;
@@ -59,10 +66,30 @@ class GuestOrderControllerTest {
     @MockitoBean
     private StringRedisTemplate stringRedisTemplate;
 
+    private GuestOrderCreationDTO visitFromNow(long seconds) {
+        var guest = GuestOrderTestEntities.createGuestOrderCreationDTO();
+        var visitDate = LocalDateTime.now(clock.withZone(BUSINESS_ZONE)).plusSeconds(seconds);
+        return new GuestOrderCreationDTO(guest.firstname(), guest.lastname(), guest.phonenumber(),
+                guest.email(), guest.idOffer(), visitDate, guest.paymentMethod());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-1800, 0})
+    void addGuestOrderRejectsPastAndCurrentSalonTime(long seconds) throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.post("/guestorders")
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(visitFromNow(seconds))))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].errorMessage").value("Data wizyty musi być w przyszłości"));
+
+        verifyNoInteractions(guestOrderService);
+    }
+
     @Test
     void addGuestOrder_ReturnsCreated() throws Exception {
         // given
-        GuestOrderCreationDTO inputDto = GuestOrderTestEntities.createGuestOrderCreationDTO();
+        GuestOrderCreationDTO inputDto = visitFromNow(1);
 
         GuestOrderCreationResponseDTO responseDTO = GuestOrderTestEntities.createGuestOrderCreationResponseDTO();
 
@@ -85,10 +112,7 @@ class GuestOrderControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.paymentMethod").value("GOTOWKA"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
 
-        verify(guestOrderService).addGuestOrder(
-                any(GuestOrderCreationDTO.class),
-                eq(IDEMPOTENCY_KEY)
-        );
+        verify(guestOrderService).addGuestOrder(inputDto, IDEMPOTENCY_KEY);
     }
 
     @Test
@@ -205,6 +229,8 @@ class GuestOrderControllerTest {
         mockMvc.perform(MockMvcRequestBuilders.get("/guestorders/1"))
                 .andExpect(MockMvcResultMatchers.status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.idGuestOrder").value(1L))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.orderDate").value("2026-01-16T15:00:00"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.visitDate").value("2026-10-17T17:00:00"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.lastname").value("GuestDoe"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
     }

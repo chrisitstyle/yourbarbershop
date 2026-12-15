@@ -3,6 +3,8 @@ package pl.barbershopproject.barbershop.payment;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.order.Order;
 
@@ -64,10 +66,14 @@ public class Payment implements Serializable {
     @Column(name = "currency", nullable = false)
     private String currency;
 
+    /** Creation time in the salon's zone. Checkout expiry uses the separate absolute hold deadline. */
     @Column(name = "created_at", nullable = false)
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime createdAt;
 
+    /** Local salon time when the application recorded payment. */
     @Column(name = "paid_at")
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime paidAt;
 
     @JsonIgnore

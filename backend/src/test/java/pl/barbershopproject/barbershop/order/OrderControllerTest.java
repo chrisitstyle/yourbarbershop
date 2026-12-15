@@ -39,13 +39,13 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 @WebMvcTest(
         controllers = OrderController.class,
@@ -78,7 +78,7 @@ class OrderControllerTest {
 
     @Test
     void addOrder_RejectsVisitAtCurrentLocalTime() throws Exception {
-        LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneId.systemDefault()));
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
         OrderCreationDTO order = new OrderCreationDTO(1L, now, PaymentMethod.GOTOWKA);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/orders")
@@ -95,7 +95,7 @@ class OrderControllerTest {
     @Test
     void addOrder_ReturnsCreated() throws Exception {
         // given
-        LocalDateTime nextSecond = LocalDateTime.now(clock.withZone(ZoneId.systemDefault())).plusSeconds(1);
+        LocalDateTime nextSecond = LocalDateTime.now(clock.withZone(BUSINESS_ZONE)).plusSeconds(1);
         OrderCreationDTO inputDto = new OrderCreationDTO(1L, nextSecond, PaymentMethod.GOTOWKA);
 
         OrderCreationResponseDTO responseDTO = new OrderCreationResponseDTO(
@@ -120,9 +120,7 @@ class OrderControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.paymentMethod").value("GOTOWKA"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
 
-        verify(orderService).addOrder(
-                any(OrderCreationDTO.class),
-                eq(IDEMPOTENCY_KEY));
+        verify(orderService).addOrder(inputDto, IDEMPOTENCY_KEY);
     }
 
     @Test
@@ -234,6 +232,8 @@ class OrderControllerTest {
         mockMvc.perform(MockMvcRequestBuilders.get("/orders/1"))
                 .andExpect(MockMvcResultMatchers.status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.idOrder").value(1L))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.orderDate").value("2026-01-16T15:00:00"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.visitDate").value("2026-10-17T17:00:00"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.user.email").value("johndoe@example.com"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.offer.cost").value(120.0));
     }

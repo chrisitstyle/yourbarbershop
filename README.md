@@ -68,6 +68,15 @@ The application provides comprehensive management tools:
 - **Supabase** - Cloud storage for barber portfolio images and photo gallery
 - **SonarQube Community Build** - Local static code analysis, security checks, test coverage, duplication detection and Quality Gate verification
 
+## Date and Time Handling
+
+- Appointment times (`visitDate`) are local to the salon in `Europe/Warsaw` (`TimeConfig.BUSINESS_ZONE`). Send and display them without an offset, for example `2026-12-15T11:30:00`. Creation requires a time strictly after the salon's current local time. Administrative edits retain their existing rules.
+- Use the injected UTC `Clock` for the current instant. Convert it to the salon zone for local comparisons and presentation. Payment deadlines, retry windows, refunds and token expiry use instants or elapsed durations. Payment emails display deadlines in Warsaw time.
+- Hibernate binds local appointment, order, payment and idempotency timestamps directly as `LocalDateTime` to MySQL `DATETIME` or `DATETIME(6)`. This preserves local fields even during a daylight saving gap in the server's default zone. Existing rows are read as stored. Verify their original time convention before any migration.
+- A local time alone cannot distinguish the two occurrences of a repeated hour. The future check compares local values and does not check whether a time exists during a clock change.
+
+To reproduce the JVM daylight saving gap regression, run `./gradlew test --tests '*TimeConfigTest' --tests '*LocalDateTimePersistenceIntegrationTest'` from `backend` with `JAVA_TOOL_OPTIONS=-Duser.timezone=America/New_York` scoped to that invocation. Repeat with `UTC`, `Europe/Warsaw` and `Asia/Tokyo`.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
