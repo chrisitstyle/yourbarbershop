@@ -25,6 +25,38 @@ Configure the public API, Supabase and reCAPTCHA settings in `.env` as described
 
 Open `coverage/index.html` to inspect coverage. The report includes untested JS and JSX sources. Test files, test helpers and the Vitest setup file are excluded from coverage.
 
+## Date and Time Handling
+
+- Keep `visitDate` and `orderDate` as local calendar fields. Submit visits as `YYYY-MM-DDTHH:mm:ss` without an offset. Local sorting preserves fractional seconds. Searches still match the original ISO text.
+- The booking form compares slots with the device clock expressed in `Europe/Warsaw`. It refreshes on minute boundaries and visibility changes and checks again on submission. An expired selection stays visible until the customer chooses another slot. Administrative edits allow historical dates. The backend decides whether the slot is available.
+- Use the UI language for formatting and the Warsaw zone for displaying instants. Audit logs include the offset at each event to distinguish repeated hours. The payment countdown uses `holdUntil - serverTime` and elapsed monotonic time, including across clock changes.
+
+Run the time-related tests from `frontend/` in separate processes. The test suite checks the actual time zone inside the Vitest worker against `EXPECTED_TZ`.
+
+```bash
+for zone in UTC Europe/Warsaw America/New_York Asia/Tokyo; do
+  TZ="$zone" EXPECTED_TZ="$zone" pnpm run test:run undefined || exit 1
+done
+```
+
+In PowerShell, restore the original process environment after the run.
+
+```powershell
+$previousZone = $env:TZ
+$previousExpected = $env:EXPECTED_TZ
+try {
+    foreach ($zone in 'UTC', 'Europe/Warsaw', 'America/New_York', 'Asia/Tokyo') {
+        $env:TZ = $zone
+        $env:EXPECTED_TZ = $zone
+        pnpm.cmd run test:run undefined
+        if ($LASTEXITCODE -ne 0) { throw "Vitest failed in $zone" }
+    }
+} finally {
+    $env:TZ = $previousZone
+    $env:EXPECTED_TZ = $previousExpected
+}
+```
+
 ## SonarQube
 
 Follow the [local SonarQube setup](../README.md#local-sonarqube) and run `make sonar-frontend` from the repository root. Make generates coverage and provides the frontend token to the local scanner. No global scanner installation is needed.

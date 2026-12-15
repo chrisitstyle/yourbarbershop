@@ -17,3 +17,4 @@ npm-debug.log*
 # Test coverage and SonarQube
 /coverage/
 /.scannerwork/
+*.zip

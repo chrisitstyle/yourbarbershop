@@ -75,6 +75,8 @@ The application provides comprehensive management tools:
 - Hibernate binds local appointment, order, payment and idempotency timestamps directly as `LocalDateTime` to MySQL `DATETIME` or `DATETIME(6)`. This preserves local fields even during a daylight saving gap in the server's default zone. Existing rows are read as stored. Verify their original time convention before any migration.
 - A local time alone cannot distinguish the two occurrences of a repeated hour. The future check compares local values and does not check whether a time exists during a clock change.
 
+The frontend uses the same Warsaw calendar for the earliest booking day, elapsed slots and opening hours. It preserves offset-free order and visit fields, including during a daylight saving transition in the browser's zone. It displays instants (payment deadlines, refunds, incidents and audit events) in Warsaw time. Audit entries also show the zone and the UTC offset at the event. The payment countdown uses the difference between the server time and the stored deadline. See the [frontend time-zone tests](frontend/README.md#date-and-time-handling).
+
 To reproduce the JVM daylight saving gap regression, run `./gradlew test --tests '*TimeConfigTest' --tests '*LocalDateTimePersistenceIntegrationTest'` from `backend` with `JAVA_TOOL_OPTIONS=-Duser.timezone=America/New_York` scoped to that invocation. Repeat with `UTC`, `Europe/Warsaw` and `Asia/Tokyo`.
 
 ## 🚀 Getting Started

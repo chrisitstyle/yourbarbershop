@@ -1,3 +1,4 @@
+import { SALON_TIME_ZONE } from "../api/dataParser";
 import { useState, memo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Modal, Button, Badge } from "react-bootstrap";
@@ -42,15 +43,24 @@ const fieldLabels = fields.reduce((acc, field, idx) => {
   return acc;
 }, {});
 
-/**
- * formats a utc timestamp string to readable local datetime
- */
-function formatTimestamp(value) {
+const auditOffset = new Intl.DateTimeFormat("en-GB", {
+  timeZone: SALON_TIME_ZONE,
+  timeZoneName: "longOffset",
+});
+
+/** Include the offset at the event to distinguish repeated autumn clock times. */
+function formatTimestamp(value, locale) {
   if (!value) return "—";
-  return new Date(value).toLocaleString(undefined, {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
+
+  const local = date.toLocaleString(locale, {
+    timeZone: SALON_TIME_ZONE,
     dateStyle: "short",
     timeStyle: "medium",
   });
+  const offset = auditOffset.formatToParts(date).find((part) => part.type === "timeZoneName");
+  return `${local} (${SALON_TIME_ZONE}, ${offset.value.replace("GMT", "UTC")})`;
 }
 
 /**
@@ -69,7 +79,8 @@ function parseDetails(raw) {
  * renders a single audit log row with mobile card support
  */
 const AuditRow = memo(function AuditRow({ log, onViewDetails }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage?.startsWith("en") ? "en-GB" : "pl-PL";
   const parsed = parseDetails(log.details);
 
   return (
@@ -85,7 +96,7 @@ const AuditRow = memo(function AuditRow({ log, onViewDetails }) {
           ) : field === "entityType" ? (
             <StatusBadge value={log[field]} />
           ) : field === "timestamp" ? (
-            <span className="text-nowrap">{formatTimestamp(log[field])}</span>
+            <span>{formatTimestamp(log[field], locale)}</span>
           ) : (
             <span>{log[field] ?? "—"}</span>
           )}

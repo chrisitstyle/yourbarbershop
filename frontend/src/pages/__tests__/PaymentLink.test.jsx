@@ -9,7 +9,7 @@ vi.mock("../../api/paymentService", () => ({
   resolvePaymentCheckout: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({ t: (key, values) => values?.date ?? key, i18n: { language: "en-GB" } }),
 }));
 
 const snapshot = {
@@ -50,6 +50,29 @@ it("uses server time despite client clock skew, ticks every second and resumes a
   await openLink();
   expect(screen.getByRole("timer")).toHaveTextContent("00:04");
 });
+
+it.each([
+  ["2026-03-29T00:59:59Z", "2026-03-29T01:00:01Z", "29/03/2026, 03:00:01"],
+  ["2026-10-25T02:59:59+02:00", "2026-10-25T02:00:01+01:00", "25/10/2026, 02:00:01"],
+])("uses elapsed seconds across the clock change at %s even after a delayed tick",
+  async (serverTime, holdUntil, localTime) => {
+    getPaymentLinkStatus.mockResolvedValueOnce({ ...snapshot, serverTime, holdUntil })
+      .mockResolvedValueOnce({ ...snapshot, serverTime: holdUntil, holdUntil });
+    await openLink();
+    expect(screen.getByRole("timer").closest("p")).toHaveTextContent(localTime);
+    expect(screen.getByRole("timer")).toHaveTextContent("00:02");
+    const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 60_000);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "payment.continuePayment" }));
+      expect(resolvePaymentCheckout).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(screen.getByRole("timer")).toHaveTextContent("00:00");
+      expect(getPaymentLinkStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  },
+);
 
 it("blocks checkout at zero, checks status once and displays the server result", async () => {
   getPaymentLinkStatus.mockResolvedValueOnce({ ...snapshot, serverTime: "2030-01-01T10:01:01Z" });

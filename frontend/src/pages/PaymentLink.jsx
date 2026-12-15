@@ -1,3 +1,4 @@
+import { SALON_TIME_ZONE } from "../api/dataParser";
 import { useEffect, useRef, useState } from "react";
 
 import { Button, Spinner } from "react-bootstrap";
@@ -131,7 +132,11 @@ function PaymentLinkContent({ token }) {
                 {canPay && <p className="text-body-secondary mb-0">{t("payment.retryDescription")}</p>}
                 {pending && snapshot.holdUntil && (
                   <p className="mt-2 mb-0">
-                    {t("payment.deadline", { date: new Date(snapshot.holdUntil).toLocaleString(i18n.language) })}
+                    {t("payment.deadline", {
+                      date: new Date(snapshot.holdUntil).toLocaleString(i18n.language, {
+                        timeZone: SALON_TIME_ZONE,
+                      }),
+                    })}
                     <br />
                     {t("payment.remaining")} <span role="timer">{formatPaymentTime(seconds)}</span>
                   </p>

@@ -6,18 +6,17 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import "./styles/contactinfo.css";
+import useSalonTime from "../hooks/useSalonTime";
 import { useTranslation } from "react-i18next";
 
 const ContactInfo = () => {
   const { t } = useTranslation();
-  const isOpen = (() => {
-    const day = new Date().getDay();
-    const hour = new Date().getHours();
-    // Mon-Fri: 8-19, Sat: 10-14, Sun: closed
-    if (day >= 1 && day <= 5 && hour >= 8 && hour < 19.5) return true;
-    if (day === 6 && hour >= 10 && hour < 14) return true;
-    return false;
-  })();
+  const { now } = useSalonTime();
+  const [date, time] = now.split("T");
+  const day = new Date(date).getUTCDay();
+  const isOpen =
+    (day >= 1 && day <= 5 && time >= "08:00" && time < "19:30") ||
+    (day === 6 && time >= "10:00" && time < "14:00");
 
   return (
     <div className="contactinfo-container bg-body">

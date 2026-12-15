@@ -1,3 +1,4 @@
+import { isLocalDate } from "../api/dataParser";
 import { useMemo, useState } from "react";
 
 const getValueByPath = (obj, path) => {
@@ -21,6 +22,12 @@ const normalizeSortableValue = (value) => {
 
   if (value instanceof Date) {
     return value.getTime();
+  }
+
+  if (isLocalDate(value)) {
+    // Equal-width fractions preserve sub-millisecond order with numeric collation.
+    const [local, fraction = ""] = value.split(".");
+    return local + "." + fraction.padEnd(9, "0");
   }
 
   if (isDateLikeString(value)) {

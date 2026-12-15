@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatSelectedDateTime } from "../api/dataParser";
+import useSalonTime from "../hooks/useSalonTime";
 import useOffers from "../hooks/useOffers";
 import { getPaymentMethods, isOnlinePayment } from "../utils/paymentMethods";
 import CheckoutHoldNotice from "./CheckoutHoldNotice";
@@ -11,7 +12,7 @@ import "./styles/OrderForm.css";
 const hours = Array.from({ length: 12 }, (_, index) => index + 8);
 const minutes = [0, 30];
 
-function TimeSelect({ id, label, options, value, onChange, disabled }) {
+function TimeSelect({ id, label, options, value, onChange, disabled, isUnavailable }) {
   return (
     <select
       className="form-select"
@@ -23,7 +24,7 @@ function TimeSelect({ id, label, options, value, onChange, disabled }) {
       aria-label={label}
     >
       {options.map((option) => (
-        <option key={option} value={option}>
+        <option key={option} value={option} disabled={isUnavailable(option)}>
           {String(option).padStart(2, "0")}
         </option>
       ))}
@@ -74,15 +75,21 @@ export default function BookingForm({
   const [selectedMinute, setSelectedMinute] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState("GOTOWKA");
 
+  const { now, refresh } = useSalonTime();
+  const visitDate = formatSelectedDateTime(selectedDate, selectedHour, selectedMinute);
+  const expired = Boolean(selectedDate) && visitDate <= now;
+
+  function isElapsed(hour, minute) {
+    return Boolean(selectedDate) && formatSelectedDateTime(selectedDate, hour, minute) <= now;
+  }
+
   function handleSubmit(e) {
     e.preventDefault();
+    if (!selectedDate || visitDate <= refresh()) return;
+
     onSubmit({
       idOffer: Number(selectedOffer),
-      visitDate: formatSelectedDateTime(
-        selectedDate,
-        selectedHour,
-        selectedMinute,
-      ),
+      visitDate,
       paymentMethod,
     });
   }
@@ -142,7 +149,7 @@ export default function BookingForm({
             id="selectdate"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            min={new Date().toISOString().split("T")[0]}
+            min={now.slice(0, 10)}
             required
             disabled={isPending}
           />
@@ -157,6 +164,7 @@ export default function BookingForm({
               id="selecthour"
               label={t("orders.selectHour")}
               options={hours}
+              isUnavailable={(hour) => minutes.every((minute) => isElapsed(hour, minute))}
               value={selectedHour}
               onChange={setSelectedHour}
               disabled={isPending}
@@ -168,12 +176,19 @@ export default function BookingForm({
               id="selectminute"
               label={t("orders.selectMinute")}
               options={minutes}
+              isUnavailable={(minute) => isElapsed(selectedHour, minute)}
               value={selectedMinute}
               onChange={setSelectedMinute}
               disabled={isPending}
             />
           </div>
         </div>
+
+        {expired && (
+          <p role="alert" className="text-danger">
+            {t("orders.visitMustBeFuture")}
+          </p>
+        )}
 
         <PaymentMethodField
           value={paymentMethod}
@@ -185,6 +200,7 @@ export default function BookingForm({
           type="submit"
           variant="primary"
           className="order-form__submit d-block mx-auto px-4"
+          disabled={expired}
           loading={isPending}
           loadingText={t("orders.registeringOrder")}
         >
