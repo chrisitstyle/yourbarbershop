@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
@@ -21,6 +23,9 @@ import java.util.Objects;
  *
  * <p>The request hash also prevents the same key from being reused
  * with different request data.</p>
+ *
+ * <p>Creation, update and completion times use the salon's local time.
+ * Stripe retry windows are measured separately using instants.</p>
  */
 @Entity
 @Table(name = "idempotency_request")
@@ -79,12 +84,15 @@ class IdempotencyRequest {
     private String checkoutUrl;
 
     @Column(name = "created_at", nullable = false)
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime createdAt;
 
     @Column(name = "updated_at", nullable = false)
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime updatedAt;
 
     @Column(name = "completed_at")
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime completedAt;
 
     /**

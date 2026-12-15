@@ -4,6 +4,8 @@ package pl.barbershopproject.barbershop.order;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
@@ -45,10 +47,11 @@ public class Order implements OrderUpdateTarget, Serializable {
     private BookedOffer bookedOffer;
 
     @Column(name = "order_date")
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime orderDate;
 
     @Column(name = "visit_date")
-
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime visitDate;
 
     @Enumerated(EnumType.STRING)

@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.appointment;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -23,6 +25,11 @@ public class AppointmentSlot {
     @Id
     private Long idAppointmentSlot;
 
+    /**
+     * The unique slot key is the salon's local date and time. Direct JDBC binding
+     * keeps the server's daylight saving gaps from shifting a reservation or its lookup.
+     */
     @Column(name = "visit_date", nullable = false, unique = true)
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime visitDate;
 }

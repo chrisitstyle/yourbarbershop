@@ -25,7 +25,6 @@ import pl.barbershopproject.barbershop.user.User;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -36,6 +35,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 import static pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities.createOffer;
 import static pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities.createOrderCreationDTO;
 import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.createUser;
@@ -49,7 +49,6 @@ class OrderCreationTransactionServiceTest {
     private static final String IDEMPOTENCY_KEY = "order-transaction-test-key";
     private static final String REQUEST_HASH = "a".repeat(64);
     private static final String CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_123";
-    private static final ZoneId TEST_ZONE = ZoneId.of("Europe/Warsaw");
     private static final Instant TEST_INSTANT = Instant.parse("2026-01-16T12:00:00Z");
 
     @Mock
@@ -69,10 +68,7 @@ class OrderCreationTransactionServiceTest {
 
     @BeforeEach
     void setUp() {
-        Clock clock = Clock.fixed(
-                TEST_INSTANT,
-                TEST_ZONE
-        );
+        Clock clock = Clock.fixed(TEST_INSTANT, BUSINESS_ZONE);
 
         orderCreationTransactionService = new OrderCreationTransactionService(
                         orderRepository,

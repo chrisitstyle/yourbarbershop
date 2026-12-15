@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -48,15 +49,16 @@ class StripeCheckoutServiceTest {
         stripeMock = new WireMockServer(options().dynamicPort());
         stripeMock.start();
 
+        Clock clock = Clock.fixed(Instant.parse("2026-01-16T12:00:00Z"), ZoneOffset.UTC);
         var attempts = Mockito.mock(CheckoutAttemptStore.class);
         Mockito.when(attempts.begin(ArgumentMatchers.anyLong(), ArgumentMatchers.anyString(),
                 ArgumentMatchers.anyMap())).thenAnswer(call ->
                 new CheckoutAttemptStore.Start(
                         new CheckoutPost(call.getArgument(1),
-                                call.getArgument(2), Instant.now()), null));
+                                call.getArgument(2), clock.instant()), null));
         stripeCheckoutService = new StripeCheckoutService(
                 RestClient.builder(),
-                new StripeProperties(URI.create(stripeMock.baseUrl()), SECRET_KEY, "whsec_test_checkout", "PLN", SUCCESS_URL, CANCEL_URL), attempts, Clock.systemUTC());
+                new StripeProperties(URI.create(stripeMock.baseUrl()), SECRET_KEY, "whsec_test_checkout", "PLN", SUCCESS_URL, CANCEL_URL), attempts, clock);
     }
 
     @AfterEach
