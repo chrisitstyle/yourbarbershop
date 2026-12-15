@@ -1,4 +1,42 @@
+# Local environment and safe templates
 .env
-.env.act
-*.zip
-AGENTS.md
+.env.*
+!.env.example
+!.env.*.example
+!.env.*_example
+!.env_example
+/AGENTS.md
+
+# Local credentials and private keys
+.netrc
+_netrc
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*-key.pem
+private*.pem
+id_rsa
+id_ed25519
+
+# IntelliJ IDEA and VS Code
+.idea/
+*.iws
+*.iml
+*.ipr
+**/.vscode/*
+!**/.vscode/extensions.json
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+# Operating system metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+.Trash-*/

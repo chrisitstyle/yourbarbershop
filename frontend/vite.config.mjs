@@ -53,8 +53,19 @@ export default defineConfig({
     environment: "jsdom", // simulate browser environment
     setupFiles: "./src/setupTests.js", // path to the setup file
     css: true, // enable css parsing for visibility assertions
-  },
 
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "html", "lcov"],
+      reportsDirectory: "./coverage",
+      include: ["src/**/*.{js,jsx}"],
+      exclude: [
+        "src/**/__tests__/**",
+        "src/**/*.{test,spec}.{js,jsx}",
+        "src/setupTests.js",
+      ],
+    },
+  },
   plugins: [react()],
   // use relative base path for deployment flexibility
   base: "./",
