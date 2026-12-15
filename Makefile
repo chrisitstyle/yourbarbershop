@@ -1,14 +1,20 @@
+# Dedicated SonarQube commands do not need application credentials.
+ifeq (,$(filter sonar-%,$(MAKECMDGOALS)))
 ifneq (,$(wildcard .env))
 include .env
 export
 endif
+unexport SONAR_BACKEND_TOKEN SONAR_FRONTEND_TOKEN SONAR_TOKEN
+endif
 
 STRIPE_FORWARD_URL ?= http://localhost:8080/stripe/webhook
+SONAR_COMPOSE ?= docker compose --env-file .env.sonar -f docker-compose.sonar.yml
 
 .PHONY: help up up-nc up-v up-v-nc down stop restart ps db-up backend-up frontend-up logs logs-live logs-backend logs-frontend logs-db logs-valkey \
         backend-run backend-test backend-build frontend-install frontend-dev frontend-build \
         act-frontend act-backend act-db act-security db-shell valkey-shell \
-        stripe-listen stripe-trigger clean clean-all
+        stripe-listen stripe-trigger clean clean-all \
+        sonar-up sonar-down sonar-status sonar-logs sonar-backend sonar-frontend sonar-all
 help:
 	@echo "Available commands:"
 	@echo ""
@@ -44,6 +50,15 @@ help:
 	@echo "  make frontend-install  - Install frontend dependencies"
 	@echo "  make frontend-dev      - Run frontend development server"
 	@echo "  make frontend-build    - Build frontend"
+	@echo ""
+	@echo "SonarQube:"
+	@echo "  make sonar-up          - Start local SonarQube"
+	@echo "  make sonar-down        - Stop SonarQube and keep volumes"
+	@echo "  make sonar-status      - Show SonarQube containers"
+	@echo "  make sonar-logs        - Show SonarQube logs"
+	@echo "  make sonar-backend     - Run backend tests, JaCoCo, analysis and Quality Gate"
+	@echo "  make sonar-frontend    - Run frontend tests, LCOV, analysis and Quality Gate"
+	@echo "  make sonar-all         - Analyze backend and frontend sequentially"
 	@echo ""
 	@echo "GitHub Actions with act:"
 	@echo "  make act-frontend      - Run frontend GitHub Actions workflow locally"
@@ -131,6 +146,43 @@ frontend-dev:
 
 frontend-build:
 	cd frontend && pnpm run build
+
+# SonarQube
+sonar-up:
+	$(SONAR_COMPOSE) up -d
+
+sonar-down:
+	$(SONAR_COMPOSE) down
+
+sonar-status:
+	$(SONAR_COMPOSE) ps
+
+sonar-logs:
+	$(SONAR_COMPOSE) logs -f sonarqube
+
+# Read only the requested key as data. Keep its value out of Make and command lines.
+define load_sonar_token
+token="$$$(1)"; \
+if [ -z "$$token" ] && [ -f .env.sonar.tokens ]; then \
+	token=$$(sed -n 's/^$(1)=\([A-Za-z0-9_-]*\)\r*$$/\1/p' .env.sonar.tokens); \
+fi; \
+unset SONAR_BACKEND_TOKEN SONAR_FRONTEND_TOKEN SONAR_TOKEN; \
+case "$$token" in \
+	''|*[!A-Za-z0-9_-]*) echo "Set $(1) in the environment or .env.sonar.tokens." >&2; exit 1 ;; \
+esac
+endef
+
+sonar-backend:
+	@$(call load_sonar_token,SONAR_BACKEND_TOKEN); \
+	cd backend && SONAR_TOKEN="$$token" sh ./gradlew sonar
+
+sonar-frontend:
+	@$(call load_sonar_token,SONAR_FRONTEND_TOKEN); \
+	cd frontend && pnpm run test:coverage && SONAR_TOKEN="$$token" pnpm run sonar
+
+sonar-all:
+	$(MAKE) sonar-backend
+	$(MAKE) sonar-frontend
 
 act-frontend:
 	act push -W .github/workflows/frontend-build.yml -j build-frontend

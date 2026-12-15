@@ -2,6 +2,11 @@
 .env
 **/.env
 .env.*
+**/.env.*
+**/gradle.properties
+**/.sonar
+**/.scannerwork
+frontend/coverage
 !.env_example
 **/.env_example
 

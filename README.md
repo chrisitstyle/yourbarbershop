@@ -735,6 +735,63 @@ make stripe-listen
 
 When Stripe CLI prints a new `whsec_...` webhook signing secret, copy it to `STRIPE_WEBHOOK_SECRET` and restart the backend. Use `make stripe-trigger` only as a quick webhook smoke test; real Checkout payments are still the best way to verify payment metadata and database updates.
 
+## Local SonarQube
+
+Use SonarQube Community Build to review issues, security hotspots, test coverage and duplicated code locally. Normal builds, tests and CI do not require SonarQube or analysis tokens.
+
+### Start the server
+
+Use Docker with Compose v2 or newer, GNU Make and a POSIX shell with `sed` (Git Bash on Windows). Run the following commands at the repository root. Scanning the backend also requires JDK 25 and Docker for Testcontainers. For the frontend use Node.js 24 and pnpm 12.29.0 as pinned in `frontend/package.json`. Install frontend dependencies once with `(cd frontend && pnpm install --frozen-lockfile)`.
+
+The separate `docker-compose.sonar.yml` stack runs SonarQube and PostgreSQL 17 on their own network. Only the dashboard port is published, on `127.0.0.1:9000`. The application stack and MySQL are independent.
+
+1. Create the local files only if they do not already exist.
+
+   ```bash
+   cp -n .env.sonar_example .env.sonar
+   cp -n .env.sonar.tokens_example .env.sonar.tokens
+   ```
+
+2. Set `SONAR_DB_PASSWORD` in `.env.sonar` using a local editor. Use a unique password for a new database. Keep the existing password when reusing an initialized database.
+3. Run `make sonar-up` and check `make sonar-status`. Wait for [the system status](http://localhost:9000/api/system/status) to report `UP` before scanning.
+4. Sign in to [SonarQube](http://localhost:9000). On first use, follow the server's initial administrator password change prompt. Create the following local projects if they do not already exist. Set the main branch to `main` for each one.
+
+| Project name | Project key | Project token variable |
+| --- | --- | --- |
+| YourBarbershop Backend | `yourbarbershop-backend` | `SONAR_BACKEND_TOKEN` |
+| YourBarbershop Frontend | `yourbarbershop-frontend` | `SONAR_FRONTEND_TOKEN` |
+
+### Configure analysis credentials
+
+In **My Account → Security**, generate one **Project Analysis Token** for each project. Select the matching project, choose an expiration and save each token directly in its corresponding entry in `.env.sonar.tokens`. Use one unquoted `NAME=value` per line. A nonempty environment variable of the same name takes precedence. Make passes the selected credential to the scanner as `SONAR_TOKEN`.
+
+Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. Its services receive that file. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
+
+### Run and review analyses
+
+| Command | Purpose |
+| --- | --- |
+| `make sonar-up` | Start the local server and its database. |
+| `make sonar-status` | Show container state and database health. |
+| `make sonar-logs` | Follow the server log. Press Ctrl+C to exit. |
+| `make sonar-backend` | Run Gradle tests and JaCoCo as needed, scan and wait for the Quality Gate. |
+| `make sonar-frontend` | Run Vitest with coverage, scan and wait for the Quality Gate. |
+| `make sonar-all` | Run backend then frontend, stopping on the first failure. |
+| `make sonar-down` | Remove the stack's containers and network while keeping named volumes. |
+
+The Gradle scanner uses compiled classes and `backend/build/reports/jacoco/test/jacocoTestReport.xml`. After `(cd backend && sh ./gradlew check)`, Gradle can reuse up-to-date test and report tasks. The local npm scanner reads `frontend/coverage/lcov.info`. Let the frontend Make target run the full Vitest suite once. If you already generated fresh coverage, see the [frontend instructions](frontend/README.md#sonarqube) for scanning without repeating the tests.
+
+Both scanners wait for server processing and the Quality Gate. A report upload alone does not confirm a pass. Check **Background Tasks** for processing failures or timeouts. Open the [backend](http://localhost:9000/dashboard?id=yourbarbershop-backend) or [frontend](http://localhost:9000/dashboard?id=yourbarbershop-frontend) dashboard to review **Quality Gate**, **Issues** and **Security Hotspots**. Under **Measures**, compare coverage and duplications for **Overall Code** and **New Code** against the previous analysis.
+
+Community Build uses one main branch per project. Scans from different working branches update the same project history. Check your working tree before submitting a report. For optional [SonarQube for IDE Connected Mode](https://docs.sonarsource.com/sonarqube-community-build/user-guide/connected-mode), connect to the local server through the IDE, authenticate with a user account and bind each module to its project key. Keep IDE credentials in the IDE's secure storage.
+
+### Troubleshooting and persistence
+
+- If the server is unavailable, check Docker, port 9000, database health and `make sonar-logs`. Container startup can finish before the server is ready.
+- For authentication errors, check the project key, token scope and expiration, including any environment override. Never print the token.
+- For missing coverage, verify that tests passed and the XML or LCOV report matches the current sources. Check the scanner output for unresolved paths. For Testcontainers failures, confirm that the Gradle process can reach Docker.
+- Named volumes preserve PostgreSQL data, SonarQube data, extensions and logs between runs. Keep the Compose project name and volumes unchanged. Never use `down -v` or prune these volumes if you need the analysis history.
+
 ## Local GitHub Actions Testing with act
 
 GitHub Actions workflows can be tested locally with [`act`](https://github.com/nektos/act). This is useful for checking workflow syntax and common CI steps before pushing changes to GitHub.
@@ -797,6 +854,7 @@ To run the frontend tests, navigate to the `frontend` directory and execute:
 
 - `pnpm test` - runs tests in watch mode.
 - `pnpm test:run` - runs all tests once.
+- `pnpm run test:coverage` - runs tests once and generates HTML and LCOV reports. See the [frontend README](frontend/README.md).
 
 ## 🗄️ Database Management (Flyway)
 
