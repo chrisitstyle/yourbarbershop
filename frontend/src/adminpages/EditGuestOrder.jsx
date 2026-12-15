@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { format } from "date-fns-tz";
 import { Alert } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
 
 import { updateGuestOrder } from "../api/guestOrderService";
-import { formatSelectedDateTime } from "../api/dataParser";
+import { formatSelectedDateTime, getVisitFields } from "../api/dataParser";
 
 import useOffers from "../hooks/useOffers";
 import useGuestOrder from "../hooks/useGuestOrder";
@@ -110,11 +109,10 @@ const EditGuestOrder = () => {
     setSelectedOffer(guestOrderData.offer?.idOffer || "");
 
     if (guestOrderData.visitDate) {
-      const visitDate = new Date(guestOrderData.visitDate);
-
-      setSelectedDate(format(visitDate, "yyyy-MM-dd"));
-      setSelectedHour(visitDate.getHours());
-      setSelectedMinute(visitDate.getMinutes());
+      const { date, hour, minute } = getVisitFields(guestOrderData.visitDate);
+      setSelectedDate(date);
+      setSelectedHour(hour);
+      setSelectedMinute(minute);
     }
 
     setSelectedStatus(guestOrderData.orderStatus || "");

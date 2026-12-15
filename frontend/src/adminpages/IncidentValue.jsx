@@ -1,3 +1,4 @@
+import { formatSalonTimestamp } from "../api/dataParser";
 import { useTranslation } from "react-i18next";
 import StatusBadge from "../components/common/StatusBadge";
 
@@ -23,11 +24,9 @@ export default function IncidentValue({ incident, field }) {
   }
   const locale = i18n.resolvedLanguage?.startsWith("en") ? "en-GB" : "pl-PL";
   if (dateFields.has(field)) {
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return "—";
-    return <time dateTime={value}>{new Intl.DateTimeFormat(locale, {
-      dateStyle: "medium", timeStyle: "short",
-    }).format(date)}</time>;
+    const formatted = formatSalonTimestamp(value, locale);
+    if (formatted === "—") return formatted;
+    return <time dateTime={value}>{formatted}</time>;
   }
   if (field === "amount") {
     if (!/^[A-Z]{3}$/i.test(incident.currency ?? "") || !Number.isFinite(Number(value))) return "—";

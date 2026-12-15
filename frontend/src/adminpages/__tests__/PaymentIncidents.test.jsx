@@ -95,6 +95,7 @@ it("shows overdue Checkout, verifies the session and leaves UNKNOWN open", async
   const posts = serve("checkout", checkout, (record) => ({ record, result: "UNKNOWN" }));
   const modal = await openDetails("checkout");
   expect(screen.getByText("Overdue")).toBeInTheDocument();
+  expect(modal.getByText(/10 Mar 2020, 13:00/)).toHaveAttribute("datetime", checkout.checkoutReviewDueAt);
   fireEvent.change(modal.getByRole("textbox", { name: "Stripe Checkout Session ID" }), { target: { value: "cs_test_abc" } });
   fireEvent.click(button(modal, "Verify Stripe session"));
   expect(await modal.findByText(en.admin.incidents.outcomes.unknown)).toBeVisible();

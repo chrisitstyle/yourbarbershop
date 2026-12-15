@@ -51,6 +51,7 @@ const variants = [
 ];
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
@@ -106,6 +107,8 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   }
 
   it("loads offers and validates the required fields before creating a key", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-19T23:15:00Z"));
     const loading = Promise.withResolvers();
     const { actor, uuid } = await setup(loading.promise);
     expect(screen.getByRole("status")).toHaveTextContent(orders.loadingServices);
@@ -115,7 +118,10 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(service).toBeInvalid();
     const date = screen.getByLabelText(orders.selectDate);
     expect(date).toBeInvalid();
-    expect(date.min).toBe(new Date().toISOString().split("T")[0]);
+    expect(date.min).toBe("2026-12-20");
+    vi.setSystemTime(new Date("2026-12-20T23:00:00Z"));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(date.min).toBe("2026-12-21");
     expect(document.getElementById("selecthour")).toHaveValue("8");
     expect(document.getElementById("selectminute")).toHaveValue("0");
     if (user) {
@@ -133,6 +139,39 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await actor.click(screen.getByRole("button", { name: orders.registerBtn }));
     expect(apiRequest).not.toHaveBeenCalled();
     expect(uuid).not.toHaveBeenCalled();
+  });
+
+  it("blocks elapsed Warsaw slots and retains a selection that expires while away", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-20T14:00:00Z"));
+    const { date, hour, minute, submit, uuid } = await fillForm();
+    fireEvent.change(date, { target: { value: "2026-12-20" } });
+    expect(hour.querySelector('[value="14"]')).toBeDisabled();
+    expect(hour.querySelector('[value="15"]')).toBeEnabled();
+    fireEvent.change(hour, { target: { value: "15" } });
+    expect(minute.querySelector('[value="0"]')).toBeDisabled();
+    expect(minute.querySelector('[value="30"]')).toBeEnabled();
+    expect(submit).toBeEnabled();
+
+    vi.setSystemTime(new Date("2026-12-20T14:30:00Z"));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(hour).toHaveValue("15");
+    expect(minute).toHaveValue("30");
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(orders.visitMustBeFuture);
+
+    vi.setSystemTime(new Date("2026-12-20T18:30:00Z"));
+    fireEvent(document, new Event("visibilitychange"));
+    expect([...hour.options].every((option) => option.disabled)).toBe(true);
+    fireEvent.change(date, { target: { value: "2026-12-21" } });
+    expect(submit).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    vi.setSystemTime(new Date("2026-12-21T14:30:00Z"));
+    fireEvent.submit(submit.form);
+    expect(submit).toBeDisabled();
+    expect(uuid).not.toHaveBeenCalled();
+    expect(apiRequest).not.toHaveBeenCalled();
   });
 
   it("locks all controls during a cash booking and clears the key on success", async () => {

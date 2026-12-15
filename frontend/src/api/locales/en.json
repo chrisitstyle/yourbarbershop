@@ -560,6 +560,7 @@
     "phoneNumber": "Phone Number",
     "selectService": "Select Service",
     "selectDate": "Select Date",
+    "visitMustBeFuture": "The selected appointment time has passed. Please choose another time.",
     "selectTime": "Select Time",
     "selectTimeFull": "Select hour and minute",
     "loadingServices": "Loading available services...",

@@ -560,6 +560,7 @@
     "phoneNumber": "Numer telefonu",
     "selectService": "Wybierz usługę",
     "selectDate": "Wybierz datę",
+    "visitMustBeFuture": "Wybrany termin już minął. Wybierz inny termin wizyty.",
     "selectTime": "Wybierz godzinę",
     "selectTimeFull": "Wybierz godzinę i minutę",
     "loadingServices": "Ładowanie dostępnych usług...",

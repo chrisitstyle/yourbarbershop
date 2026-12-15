@@ -44,7 +44,7 @@ describe.each([["pl", pl], ["en", en]])("refund administration (%s)", (lng, tran
       totalElements: 1,
       totalPages: 1,
     });
-    getAdminRefundDetails.mockResolvedValue({ ...refund, ...incident, paymentId: 99 });
+    getAdminRefundDetails.mockResolvedValue({ ...refund, ...incident, paymentId: 99, requestedAt: "2026-07-12T18:45:00Z" });
 
     await renderPage(<AdminRefundHistory />);
     const row = await screen.findByRole("row", { name: /#101/ });
@@ -53,6 +53,7 @@ describe.each([["pl", pl], ["en", en]])("refund administration (%s)", (lng, tran
 
     const modal = within(await screen.findByRole("dialog"));
     expect(await modal.findByText(history.reasons[reason])).toBeVisible();
+    expect(modal.getByText(/20:45/)).toBeVisible();
     expect(modal.getByText(history.reason)).toBeVisible();
     expect(getAdminRefundDetails).toHaveBeenCalledWith(42);
     const incidentLabel = translation.admin.refundDetails.incidentId;
@@ -67,7 +68,7 @@ describe.each([["pl", pl], ["en", en]])("refund administration (%s)", (lng, tran
   it("renders translated audit actions with their contextual colors", async () => {
     fetchAuditLogs.mockResolvedValue(Object.keys(auditTones).map((action, index) => ({
       id: index + 1,
-      timestamp: "2026-03-22T09:00:00Z",
+      timestamp: index % 2 ? "2026-10-25T02:30:00+02:00" : "2026-10-25T01:30:00Z",
       action,
       entityType: "GUEST_ORDER",
       entityId: 101,
@@ -79,5 +80,7 @@ describe.each([["pl", pl], ["en", en]])("refund administration (%s)", (lng, tran
       expect(badge).toBeVisible();
       expect(badge).toHaveClass("text-bg-" + tone);
     }
+    expect(screen.getAllByText(/02:30:00 .*Europe\/Warsaw, UTC\+02:00/)).toHaveLength(2);
+    expect(screen.getAllByText(/02:30:00 .*Europe\/Warsaw, UTC\+01:00/)).toHaveLength(2);
   });
 });

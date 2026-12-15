@@ -1,3 +1,4 @@
+import { formatSalonTimestamp } from "../api/dataParser";
 import { Alert, Badge, Button, Modal, Spinner } from "react-bootstrap";
 import { useQuery } from "@tanstack/react-query";
 import { refundReasonKey } from "./utils/refundReason";
@@ -79,30 +80,6 @@ const formatRefundAmount = (amount, currency, locale) => {
     style: "currency",
     currency: currency.toUpperCase(),
   }).format(numericAmount);
-};
-
-/**
- * Formats an ISO timestamp in the administrator's local timezone.
- *
- * @param {string|null} timestamp - ISO timestamp.
- * @param {string} locale - Formatting locale.
- * @returns {string} Localized date and time.
- */
-const formatRefundDateTime = (timestamp, locale) => {
-  if (!timestamp) {
-    return "—";
-  }
-
-  const refundDate = new Date(timestamp);
-
-  if (Number.isNaN(refundDate.getTime())) {
-    return "—";
-  }
-
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(refundDate);
 };
 
 /**
@@ -365,12 +342,12 @@ const AdminRefundDetailsModal = ({ show, onHide, refund, onRefundUpdated, onOpen
 
               <RefundDetailRow
                 label={t("admin.refundDetails.requestedAt")}
-                value={formatRefundDateTime(refundDetails.requestedAt, locale)}
+                value={formatSalonTimestamp(refundDetails.requestedAt, locale)}
               />
 
               <RefundDetailRow
                 label={t("admin.refundDetails.completedAt")}
-                value={formatRefundDateTime(refundDetails.completedAt, locale)}
+                value={formatSalonTimestamp(refundDetails.completedAt, locale)}
               />
             </section>
 
