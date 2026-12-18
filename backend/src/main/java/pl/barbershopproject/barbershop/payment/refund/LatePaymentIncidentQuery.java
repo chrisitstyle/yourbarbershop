@@ -64,6 +64,20 @@ public class LatePaymentIncidentQuery {
             )
             """;
 
+    /**
+     * Page and count share a constant predicate. Only named parameters carry request
+     * values, including the pagination bounds. The ordering is fixed by the API.
+     */
+    private static final String FILTERED_INCIDENTS = """
+             FROM incidents WHERE (:type IS NULL OR reservation_type=:type)
+               AND (:reservation IS NULL OR reservation_id=:reservation)
+               AND (:method IS NULL OR payment_method=:method)
+               AND (:status IS NULL OR handling_status=:status)
+            """;
+    private static final String LIST_SQL = WITH_INCIDENTS + "SELECT *" + FILTERED_INCIDENTS
+            + " ORDER BY incident_id DESC LIMIT :limit OFFSET :offset";
+    private static final String COUNT_SQL = WITH_INCIDENTS + "SELECT COUNT(*)" + FILTERED_INCIDENTS;
+
     public LatePaymentIncident get(long id) {
         return jdbc.sql(WITH_INCIDENTS + "SELECT * FROM incidents WHERE incident_id=:id")
                 .param("id", id).query(LatePaymentIncident.class)
@@ -74,12 +88,6 @@ public class LatePaymentIncidentQuery {
 
     public IncidentPage list(EntityType type, Long reservationId, PaymentMethod method,
                              LatePaymentIncident.HandlingStatus status, int page, int size) {
-        String filtered = """
-                 FROM incidents WHERE (:type IS NULL OR reservation_type=:type)
-                   AND (:reservation IS NULL OR reservation_id=:reservation)
-                   AND (:method IS NULL OR payment_method=:method)
-                   AND (:status IS NULL OR handling_status=:status)
-                """;
         var paging = PageRequest.of(page, size);
         var params = new MapSqlParameterSource()
                 .addValue("type", type == null ? null : type.name())
@@ -87,9 +95,9 @@ public class LatePaymentIncidentQuery {
                 .addValue("method", method == null ? null : method.name())
                 .addValue("status", status == null ? null : status.name())
                 .addValue("limit", size).addValue("offset", paging.getOffset());
-        var items = jdbc.sql(WITH_INCIDENTS + "SELECT *" + filtered + " ORDER BY incident_id DESC LIMIT :limit OFFSET :offset")
+        var items = jdbc.sql(LIST_SQL)
                 .paramSource(params).query(LatePaymentIncident.class).list();
-        long count = jdbc.sql(WITH_INCIDENTS + "SELECT COUNT(*)" + filtered)
+        long count = jdbc.sql(COUNT_SQL)
                 .paramSource(params).query(Long.class).single();
         return new IncidentPage(items, page, size, count);
     }

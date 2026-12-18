@@ -9,6 +9,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -35,6 +38,8 @@ import java.util.HexFormat;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
@@ -167,6 +172,24 @@ class StripeRefundWebhookIntegrationTest extends BaseIntegrationTest {
                 .orElseThrow();
 
         assertEquals(PaymentStatus.OPLACONA, updatedPayment.getPaymentStatus());
+    }
+
+    @Test
+    void webhookRequiresValidSignatureButNoBrowserOrigin(@Autowired WebApplicationContext context) throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        Payment payment = createPaidOnlinePayment();
+        var reservation = refundTransactionService.reserveFullRefund(payment.getIdPayment());
+        stubStripeRefund(reservation.refundId(), "succeeded", 8000);
+        String payload = createWebhookPayload("refund.updated");
+        String signature = createStripeSignature(payload);
+        mvc.perform(MockMvcRequestBuilders.post("/stripe/webhook").contentType("application/json")
+                        .content(payload + " ").header("Stripe-Signature", signature))
+                .andExpect(status().isBadRequest());
+        stripeServer.verify(0, anyRequestedFor(anyUrl()));
+        mvc.perform(MockMvcRequestBuilders.post("/stripe/webhook").contentType("application/json")
+                        .content(payload).header("Stripe-Signature", signature))
+                .andExpect(status().isOk());
+        assertEquals(RefundStatus.SUCCEEDED, getRefund(reservation.refundId()).getRefundStatus());
     }
 
     @Test

@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.auth.refresh;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
@@ -52,6 +53,8 @@ public class RefreshTokenService {
 
         refreshTokenRepository.save(oldToken);
 
+        // The controller builds the JWT after the rotation transaction closes.
+        Hibernate.initialize(oldToken.getUser());
         return new RefreshTokenRotation(oldToken.getUser(), newRawToken);
     }
 

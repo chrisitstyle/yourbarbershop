@@ -14,23 +14,44 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.filter.CorsFilter;
 import pl.barbershopproject.barbershop.auth.oauth2.OAuth2LoginSuccessHandler;
 import pl.barbershopproject.barbershop.user.Role;
+
+import static org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.pathPattern;
 
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
 public class SecurityWebConfig {
 
+    // Only OAuth2 stores authorization requests in the HTTP session. Both providers use GET redirects.
+    private static final RequestMatcher OAUTH_SESSION_WRITES = new AndRequestMatcher(
+            CsrfFilter.DEFAULT_CSRF_MATCHER,
+            new OrRequestMatcher(pathPattern("/oauth2/**"), pathPattern("/login/oauth2/**")));
+
     private final JwtAuthFilter jwtAuthFilter;
     private final AuthenticationProvider authenticationProvider;
     private final OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
+    private final TrustedFrontend frontend;
 
+    /**
+     * Browser credential changes use strict source checks after CORS. OAuth callbacks
+     * use session-bound state. Other privileged operations require explicit bearer
+     * credentials, signed payment links or a verified Stripe signature. Public guest
+     * operations do not inherit authority from a browser session.
+     */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) {
         http
-                .csrf(AbstractHttpConfigurer::disable) // Disable CSRF
+                .csrf(csrf -> csrf.requireCsrfProtectionMatcher(OAUTH_SESSION_WRITES))
+                .logout(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
+                .addFilterAfter(new TrustedOriginFilter(frontend), CorsFilter.class)
                 .authorizeHttpRequests(authorizeRequests ->
                         authorizeRequests
                                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
@@ -84,11 +105,13 @@ public class SecurityWebConfig {
                 .authenticationProvider(authenticationProvider)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .oauth2Login(oauth2 -> oauth2
-                        .failureUrl("http://localhost:3000/login?error=social_login_failed")
+                        .failureUrl(frontend.origin() + "/login?error=social_login_failed")
 
                         .successHandler(oAuth2LoginSuccessHandler))
 
                 .exceptionHandling(exception -> exception
+                        // sendError dispatches to /error without the bearer context and changes 403 to 401.
+                        .accessDeniedHandler((_, response, _) -> response.setStatus(HttpStatus.FORBIDDEN.value()))
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
 
         return http.build();

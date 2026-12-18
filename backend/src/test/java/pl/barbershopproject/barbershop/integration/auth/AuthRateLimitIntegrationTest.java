@@ -5,13 +5,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -20,16 +22,18 @@ import java.util.Objects;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.reset;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@AutoConfigureMockMvc
 class AuthRateLimitIntegrationTest extends BaseIntegrationTest {
 
     private static final String RATE_LIMIT_MESSAGE = "Przekroczono limit zapytań.";
 
-    @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private WebApplicationContext context;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -39,6 +43,7 @@ class AuthRateLimitIntegrationTest extends BaseIntegrationTest {
 
     @BeforeEach
     void setup() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         reset(captchaService);
         clearRedis();
     }
@@ -181,6 +186,7 @@ class AuthRateLimitIntegrationTest extends BaseIntegrationTest {
     ) throws Exception {
         for (int i = 0; i < requestCount; i++) {
             mockMvc.perform(post(endpoint)
+                            .header("Origin", TrustedFrontend.PRODUCTION.origin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(requestBody)))
                     .andExpect(expectedStatus);
@@ -192,6 +198,7 @@ class AuthRateLimitIntegrationTest extends BaseIntegrationTest {
             ObjectNode requestBody
     ) throws Exception {
         mockMvc.perform(post(endpoint)
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(requestBody)))
                 .andExpect(status().isTooManyRequests())
