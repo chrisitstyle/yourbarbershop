@@ -285,8 +285,8 @@ stripe.api-base-url=https://api.stripe.com
 stripe.secret-key=${STRIPE_SECRET_KEY}
 stripe.webhook-secret=${STRIPE_WEBHOOK_SECRET}
 stripe.currency=pln
-stripe.success-url=${FRONTEND_URL:http://localhost:3000}?payment=success
-stripe.cancel-url=${FRONTEND_URL:http://localhost:3000}?payment=cancel
+stripe.success-url=${STRIPE_SUCCESS_URL:${FRONTEND_URL:http://localhost:3000}/payment/success}
+stripe.cancel-url=${STRIPE_CANCEL_URL:${FRONTEND_URL:http://localhost:3000}/payment/cancel}
 
 # Payment retry link configuration
 payment.link-secret=${PAYMENT_LINK_SECRET}
@@ -296,6 +296,8 @@ payment.link-validity-hours=${PAYMENT_LINK_VALIDITY_HOURS:24}
 
 > **Security Note**: Never commit `.env` files to version control. Make sure they are included in `.gitignore`.
 > Stripe secret keys (`sk_test_...`, `sk_live_...`) and webhook signing secrets (`whsec_...`) are sensitive and must only be used on the backend.
+
+> **Stripe Checkout**: Set `STRIPE_SUCCESS_URL` or `STRIPE_CANCEL_URL` to override the corresponding return URL. By default, the backend appends `/payment/success` or `/payment/cancel` to `FRONTEND_URL`, which defaults to `http://localhost:3000`.
 
 > **Note**: `PAYMENT_LINK_SECRET` is required and is used to sign secure payment retry links.
 > `PAYMENT_LINK_VALIDITY_HOURS` is optional and defaults to `24`.
