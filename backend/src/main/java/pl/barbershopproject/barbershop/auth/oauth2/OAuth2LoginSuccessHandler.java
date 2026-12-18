@@ -4,7 +4,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -13,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshCookieService;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenService;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.user.User;
 
 import java.io.IOException;
@@ -36,11 +36,11 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
             RefreshTokenService refreshTokenService,
             RefreshCookieService refreshCookieService,
             List<OAuth2UserStrategy> strategyList,
-            @Value("${application.security.frontend-url-localhost:http://localhost:3000}") String frontendUrl
+            TrustedFrontend frontend
     ) {
         this.refreshTokenService = refreshTokenService;
         this.refreshCookieService = refreshCookieService;
-        this.frontendUrl = frontendUrl;
+        this.frontendUrl = frontend.origin();
         this.strategies = strategyList.stream()
                 .collect(Collectors.toMap(
                         OAuth2UserStrategy::getProviderName,

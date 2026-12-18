@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshCookieService;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenService;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
 
@@ -39,7 +40,7 @@ class OAuth2LoginSuccessHandlerTest {
                         refreshTokenService,
                         refreshCookieService,
                         List.of(googleStrategy),
-                        FRONTEND_URL
+                        TrustedFrontend.LOCAL
                 );
 
         OAuth2User oAuth2User = createOAuth2User();
@@ -90,7 +91,7 @@ class OAuth2LoginSuccessHandlerTest {
                         refreshTokenService,
                         refreshCookieService,
                         List.of(googleStrategy),
-                        FRONTEND_URL
+                        TrustedFrontend.LOCAL
                 );
 
         OAuth2User oAuth2User = createOAuth2User();
@@ -132,7 +133,7 @@ class OAuth2LoginSuccessHandlerTest {
                         refreshTokenService,
                         refreshCookieService,
                         List.of(googleStrategy, githubStrategy),
-                        FRONTEND_URL
+                        TrustedFrontend.LOCAL
                 );
 
         OAuth2User oAuth2User = createOAuth2User();

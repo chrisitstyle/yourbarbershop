@@ -326,6 +326,27 @@ POST /auth/refresh
 POST /auth/logout
 ```
 
+### Browser authentication and CSRF
+
+The backend uses one trusted origin for credentialed CORS, authentication requests and OAuth2 success and failure redirects.
+
+| Active Spring profiles | Trusted browser origin |
+| --- | --- |
+| `dev` without `prod` (including local Docker Compose) | `http://localhost:3000` |
+| No profile, `prod`, or any other combination without `dev` | `https://yourbarbershop.vercel.app` |
+
+`prod` takes precedence if both profiles are active. Localhost is blocked without `dev`, even when `FRONTEND_URL` points to localhost. That variable supplies payment URLs and cannot extend browser trust. Preview domains are not trusted.
+
+The following POST requests require a single trusted `Origin` header, or a valid `Referer` from that origin when `Origin` is absent.
+
+- `/login`, `/register` and `/login/email-code/verify` issue a refresh cookie.
+- `/auth/refresh` rotates an existing refresh cookie. A missing cookie still returns HTTP 401.
+- `/auth/logout` clears the cookie even when no cookie was sent. The framework's separate `/logout` endpoint is disabled.
+
+Missing source information, an untrusted source or a literal `null` origin returns HTTP 403 for protected requests. The browser sets these headers automatically. Clients such as HTTP test tools must send a trusted source explicitly. A trusted source does not replace authentication. The backend checks the exact scheme, host and port and allows trusted CORS preflights.
+
+Google and GitHub use GET redirects with session-bound `state`. Spring Security also requires a CSRF token for unsafe methods such as POST on `/oauth2/**` and `/login/oauth2/**` to protect pending authorization requests. Protected API calls require bearer tokens. Neither an OAuth2 session nor a refresh cookie grants API access. A missing bearer token returns HTTP 401. An authenticated user without the required role receives HTTP 403, so the client can avoid an unnecessary token refresh. Spring MVC and Spring Security use the default `PathPatternParser` settings in all profiles. Stripe webhook requests require a valid timestamped signature and do not require browser headers.
+
 The email OTP login flow uses two public endpoints:
 
 ```http
@@ -634,7 +655,8 @@ cd backend
 >
 > - Open the project in IntelliJ IDEA
 > - Navigate to `BarbershopApplication.java`
-> - Right-click and select "Run" or click the green play button
+> - In **Run → Edit Configurations → BarbershopApplication**, set **Active profiles** to `dev` and load `backend/.env` as an environment file.
+> - Run the configuration. Docker Compose already activates `dev` for the backend.
 
 **9. Install and run the frontend**
 

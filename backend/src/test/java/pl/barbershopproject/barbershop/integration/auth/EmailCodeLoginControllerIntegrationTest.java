@@ -4,13 +4,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
@@ -27,10 +29,10 @@ import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.reset;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@AutoConfigureMockMvc
 class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
     private static final String EXISTING_EMAIL = "johndoe@example.com";
@@ -43,8 +45,10 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
     private static final String ATTEMPTS_KEY_PREFIX = "auth:email-login-attempts:";
     private static final String REQUEST_COOLDOWN_KEY_PREFIX = "auth:email-login-request-cooldown:";
 
-    @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private WebApplicationContext context;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -60,6 +64,7 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
     @BeforeEach
     void setup() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         reset(captchaService);
         clearRedis();
     }
@@ -128,6 +133,7 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
         // when + then
         mockMvc.perform(post("/login/email-code/verify")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(verifyData)))
                 .andExpect(status().isOk())
@@ -157,6 +163,7 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
         // when + then
         mockMvc.perform(post("/login/email-code/verify")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(verifyData)))
                 .andExpect(status().isUnauthorized())
@@ -172,6 +179,7 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
         // when + then
         mockMvc.perform(post("/login/email-code/verify")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(verifyData)))
                 .andExpect(status().isUnauthorized())
@@ -187,6 +195,7 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
         // when + then
         mockMvc.perform(post("/login/email-code/verify")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(verifyData)))
                 .andExpect(status().isBadRequest())

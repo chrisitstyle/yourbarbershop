@@ -6,6 +6,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -21,7 +26,9 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.LocalDateTime;
 import java.time.Month;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -54,6 +61,26 @@ class SecurityAccessIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private OfferRepository offerRepository;
+
+    @Test
+    void storedAdminContextCannotAuthenticateApiOrOverrideUserBearer(@Autowired AuthenticationManager manager)
+            throws Exception {
+        var admin = manager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(ADMIN_EMAIL, "test1234"));
+        assertThat(admin.isAuthenticated()).isTrue();
+        assertThat(admin.getAuthorities()).extracting(GrantedAuthority::getAuthority).contains("ADMIN");
+        var session = new MockHttpSession();
+        session.setAttribute(SPRING_SECURITY_CONTEXT_KEY, new SecurityContextImpl(admin));
+        long offers = offerRepository.count();
+        String body = objectMapper.writeValueAsString(createOfferRequest());
+
+        mockMvc.perform(get("/users/me").session(session)).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/offers").session(session).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/offers").session(session).header("Authorization", bearer(tokenFor(USER_EMAIL)))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        assertThat(offerRepository.count()).isEqualTo(offers);
+    }
 
     @BeforeEach
     void setup() {

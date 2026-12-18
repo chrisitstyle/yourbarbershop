@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -46,6 +47,7 @@ class LoginControllerTest extends BaseIntegrationTest {
 
         // when
         MvcResult loginResult = mockMvc.perform(post("/login")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginData))
                 )
@@ -87,6 +89,7 @@ class LoginControllerTest extends BaseIntegrationTest {
 
         // when then
         mockMvc.perform(post("/login")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginData))
                 )
@@ -110,6 +113,7 @@ class LoginControllerTest extends BaseIntegrationTest {
                 .put("password", "test1234");
 
         MvcResult loginResult = mockMvc.perform(post("/login")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginData)))
                 .andExpect(status().isOk())

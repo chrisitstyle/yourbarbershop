@@ -16,6 +16,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.context.WebApplicationContext;
@@ -403,6 +404,46 @@ class LatePaymentRefundIntegrationTest extends BaseIntegrationTest {
                 .isInstanceOf(LatePaymentRefundConflictException.class)
                 .hasMessage("CAPTURE_OR_RESERVATION_MISMATCH");
         assertThat(count("payment_refund")).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"reservationId,1' OR '1'='1", "reservationType,ORDER/*comment*/",
+            "paymentMethod,KARTA_ONLINE' --", "handlingStatus,RESOLVED OR 1=1",
+            "page,-1", "size,101", "size,0", "reservationId,0"})
+    @WithMockUser(authorities = "ADMIN")
+    void rejectsInvalidIncidentFilters(String parameter, String value) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get(BASE).param(parameter, value))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test @WithMockUser(authorities = "ADMIN")
+    void filteredPagesKeepFixedOrderingAndTotalEvenWithUnknownSortParameters() throws Exception {
+        long first = capture("card", false);
+        jdbc.update("""
+                INSERT INTO audit_logs(actor_email, action, entity_type, entity_id, details)
+                SELECT actor_email, action, entity_type, entity_id, details FROM audit_logs WHERE id=?
+                """, first);
+        long latest = jdbc.queryForObject("SELECT MAX(id) FROM audit_logs", Long.class);
+        jdbc.update("""
+                INSERT INTO audit_logs(actor_email, action, entity_type, entity_id, details)
+                SELECT actor_email, action, entity_type, '900002', details FROM audit_logs WHERE id=?
+                """, first);
+        for (int page = 0; page <= 2; page++) {
+            var result = mvc.perform(MockMvcRequestBuilders.get(BASE)
+                            .param("reservationType", "GUEST_ORDER").param("reservationId", "900001")
+                            .param("paymentMethod", "KARTA_ONLINE").param("handlingStatus", "AWAITING_DECISION")
+                            .param("sort", "incident_id ASC; --").param("size", "1").param("page", String.valueOf(page)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(page))
+                    .andExpect(jsonPath("$.size").value(1)).andExpect(jsonPath("$.totalElements").value(2));
+            if (page == 2) {
+                result.andExpect(jsonPath("$.items").isEmpty());
+            } else {
+                result.andExpect(jsonPath("$.items.length()").value(1))
+                        .andExpect(jsonPath("$.items[0].incidentId").value(page == 0 ? latest : first))
+                        .andExpect(jsonPath("$.items[0].paymentId").value(900001))
+                        .andExpect(jsonPath("$.items[0].refundAvailable").value(true));
+            }
+        }
     }
 
     @Test @WithMockUser(authorities="ADMIN")

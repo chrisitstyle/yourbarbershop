@@ -3,24 +3,26 @@ package pl.barbershopproject.barbershop.integration.controller;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@AutoConfigureMockMvc
 class RegisterControllerTest extends BaseIntegrationTest {
 
     @Autowired
-    private MockMvc mockMvc;
+    private WebApplicationContext context;
     @Autowired
     private ObjectMapper objectMapper;
 
@@ -28,6 +30,7 @@ class RegisterControllerTest extends BaseIntegrationTest {
     @DisplayName("Should register new user and return orderStatus OK")
     @Test
     void shouldRegisterUser() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         // given
         JsonNode userData = objectMapper.createObjectNode()
                 .put("firstname", "New")
@@ -39,6 +42,7 @@ class RegisterControllerTest extends BaseIntegrationTest {
 
         // when then
         MvcResult registerResult = mockMvc.perform(post("/register")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(userData)))
                 .andExpect(status().isOk())
