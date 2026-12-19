@@ -82,12 +82,16 @@ class ConfigurationPropertiesBindingTest {
                         JwtConfiguration.class, TestClockConfig.class, JwtService.class);
     }
 
+    /** Checks the deployed profile files independently of the shadowing test configuration. */
     @ParameterizedTest
     @CsvSource({"default, true, None, false", "dev, false, Lax, true", "prod, true, None, false"})
     void shouldBindDeploymentProfilesAndEnvironmentVariables(String profile, boolean secureCookie,
                                                              String sameSite, boolean reconciliationEnabled) {
         withApplicationProperties().withPropertyValues("spring.profiles.active=" + profile).run(context -> {
             assertThat(context).hasNotFailed();
+            assertThat(context.getEnvironment().getProperty("spring.data.redis.repositories.enabled", Boolean.class))
+                    .isFalse();
+            assertThat(context.getEnvironment().getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
             JwtProperties jwt = context.getBean(JwtProperties.class);
             assertThat(jwt.tokenLifetime()).isEqualTo(Duration.ofHours(12));
             assertThat(jwt.accessTokenLifetime()).isEqualTo(Duration.ofMinutes(7));

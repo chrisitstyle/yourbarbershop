@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.integration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -16,6 +17,9 @@ import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 
 import java.time.Clock;
+import java.time.Duration;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestClockConfig.class)
@@ -45,6 +49,12 @@ public abstract class BaseIntegrationTest extends BaseTestEnvironment {
                     .withExposedPorts(6379);
 
     static {valkeyContainer.start();}
+
+    /** Checks the TTL stored in Valkey, allowing for elapsed time since the write. */
+    protected static void assertRemainingTtl(StringRedisTemplate redis, String key, Duration expected) {
+        assertThat(redis.getExpire(key)).as("Remaining TTL in seconds")
+                .isBetween(expected.minusSeconds(10).toSeconds(), expected.toSeconds());
+    }
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {

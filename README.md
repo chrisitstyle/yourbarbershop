@@ -42,7 +42,7 @@ The application provides comprehensive management tools:
 - **Java 25** - LTS version
 - **Spring Boot 4.0.6**
 - **Flyway** - Database migrations and schema versioning
-- **Valkey (Redis)** - High-performance data structure store used for efficient caching and short-lived email login OTP data
+- **Valkey (Redis)** - Stores cached offers and orders, short-lived email login codes (hashes only), and request counters
 - **OAuth2, JWT & Refresh Tokens** - Secure authentication with external providers, short-lived access tokens, and HttpOnly refresh-token cookies
 - **Google reCAPTCHA API** - Server-side validation of user interactions
 - **Stripe API** - Online card and BLIK payments with Stripe Checkout and webhook-based payment status updates
@@ -202,6 +202,8 @@ The command prints a webhook signing secret beginning with `whsec_`. Use that va
 
 Spring Boot loads `application.properties` and applies the active profile's overrides. Activate exactly one environment. The executable application accepts `dev` or `prod`. Missing, unknown and combined profiles are rejected, including `dev,prod` in either order. Setting `spring.profiles.default` alone does not select an active profile.
 
+**JPA and HTTP responses** - Open Session in View is disabled (`spring.jpa.open-in-view=false`) in both runtime and test configuration. Services must prepare DTOs with all data needed for serialization. Fetch required lazy associations in the repository query or map them within the service transaction. Pass IDs or independent values to asynchronous listeners. Keep Stripe HTTP calls outside database transactions.
+
 **Startup checks** - The application entry point registers an `ApplicationContextInitializer`. It checks effective settings after Config Data, OS variables and command-line overrides have been applied. Failures in these checks stop the backend before it creates a database pool, runs Flyway, initializes Hibernate or starts scheduled jobs. The Docker entry point still waits for the database TCP port before launching Java.
 
 - In `dev` and `prod`, startup checks the active profile, required credentials, JWT key encoding and length, Stripe API key mode and the constraints on `JwtProperties`, `RefreshTokenProperties` and `PaymentLinkProperties`. These include positive lifetimes, refresh cookie compatibility and a non-blank payment link URL.
@@ -272,7 +274,8 @@ In `dev` and `prod`, omit a lifetime setting to use its default. Each configured
 
 **Optional settings**
 
-- `MYSQL_DATABASE` defaults to `yourbarbershop`. Use `SPRING_DATASOURCE_URL` to override the complete JDBC URL. MySQL and Valkey default to localhost for manual runs. `VALKEY_HOST` and `VALKEY_PORT` override the cache and email OTP store connection (default port 6379).
+- `MYSQL_DATABASE` defaults to `yourbarbershop`. Use `SPRING_DATASOURCE_URL` to override the complete JDBC URL. MySQL and Valkey default to localhost for manual runs. `VALKEY_HOST` and `VALKEY_PORT` configure Valkey (default port 6379).
+- All repositories use JPA. Both runtime and test configuration set `spring.data.redis.repositories.enabled=false` to skip Redis repository scanning. Spring Cache still uses `RedisCacheManager` for offers (24 hours) and orders (5 minutes). Email login codes, retry counters, cooldowns and rate limits use `StringRedisTemplate` directly.
 - `CHECKOUT_RECONCILIATION_ENABLED` controls checkout recovery. Defaults are `CHECKOUT_RECONCILIATION_INTERVAL=1m`, `CHECKOUT_HOLD=15m`, `CHECKOUT_BATCH_SIZE=50`, `CHECKOUT_MAX_ATTEMPTS=6`, `CHECKOUT_RETRY_DELAY=2m` and `CHECKOUT_INTERVENTION_TIME=1h`.
 - `REFUND_RECONCILIATION_ENABLED` controls refund polling. When enabled, the initial and fixed delays are five minutes and the minimum refund age is two minutes.
 
@@ -684,7 +687,7 @@ corepack enable pnpm
 pnpm install --frozen-lockfile
 pnpm start
 
-# Or run in development mode with Vite
+# Alternatively, start the same local Vite server
 pnpm run dev
 ```
 
@@ -696,6 +699,12 @@ The application should now be running:
 ### Docker Deployment
 
 Copy [the root template](.env_example) to `.env` and fill in the required frontend and backend values. Compose explicitly selects `dev`, uses MySQL on `database` and Valkey on `valkey`. The MySQL image initializes `MYSQL_DATABASE` on an empty volume. An explicit `SPRING_DATASOURCE_URL` overrides the generated JDBC URL.
+
+Compose waits for MySQL to authenticate as `root` over TCP on `127.0.0.1:3306` and run `SELECT 1` in `MYSQL_DATABASE`. The temporary socket-only server used during initialization cannot pass this check. Flyway creates the tables after the backend starts. The probe passes client options through an anonymous pipe, so it leaves no password file behind even if Docker kills it.
+
+If first-time setup fails before MySQL opens port 3306, check the image initialization logs. The MySQL 8.0 entrypoint can fail to initialize a password containing an unescaped double quote even when the probe can read it. If MySQL stays unhealthy on a subsequent start, check that the database exists and the configured root password matches the existing volume. Changing initialization variables does not update an initialized database. Check the backend JDBC URL and credentials separately if MySQL is healthy but the backend cannot connect. The backend image also uses `dockerize` to wait for `database:3306` before launching Java.
+
+Vite binds to localhost by default for local runs. The frontend image binds to `0.0.0.0` inside the container and Compose publishes port 3000. See the [frontend setup](frontend/README.md#setup) for local network access.
 
 Validate the configuration with `docker compose config --quiet`. For local Stripe webhooks, keep port 8080 accessible and run `make stripe-listen` on the host. See [Spring Boot configuration](#spring-boot-configuration) for all backend settings.
 
