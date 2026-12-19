@@ -15,6 +15,8 @@ class PaymentCurrencyConfigurationIntegrationTest {
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withUserConfiguration(TestClockConfig.class, StripeConfiguration.class, PaymentCreationService.class)
             .withPropertyValues("stripe.secret-key=sk_test_currency", "stripe.webhook-secret=whsec_test_currency")
+            .withPropertyValues("stripe.success-url=https://frontend.example/payment/success",
+                    "stripe.cancel-url=https://frontend.example/payment/cancel")
             .withBean(PaymentRepository.class, () -> mock(PaymentRepository.class));
 
     @Test

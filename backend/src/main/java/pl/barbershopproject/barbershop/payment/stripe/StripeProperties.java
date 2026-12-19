@@ -11,6 +11,7 @@ import java.net.URI;
 import java.util.Locale;
 import java.util.Objects;
 
+/** Checkout return URLs must be supplied by the deployment or its test fixture. */
 @Validated
 @ConfigurationProperties("stripe")
 public record StripeProperties(
@@ -18,8 +19,8 @@ public record StripeProperties(
         @NotBlank String secretKey,
         @NotBlank String webhookSecret,
         @DefaultValue("pln") String currency,
-        @DefaultValue("http://localhost:3000?payment=success") @NotBlank String successUrl,
-        @DefaultValue("http://localhost:3000?payment=cancel") @NotBlank String cancelUrl
+        @NotBlank String successUrl,
+        @NotBlank String cancelUrl
 ) {
     public StripeProperties {
         currency = Objects.requireNonNull(currency, "Waluta nie może być null").trim();

@@ -59,8 +59,14 @@ class ConfigurationPropertiesBindingTest {
         });
     }
 
+    private ApplicationContextRunner withRuntimeConfig(Map<String, Object> variables) {
+        return withEnvironment(variables)
+                .withPropertyValues("spring.config.location=file:./src/main/resources/")
+                .withInitializer(new ConfigDataApplicationContextInitializer());
+    }
+
     private ApplicationContextRunner withApplicationProperties() {
-        return withEnvironment(Map.of(
+        return withRuntimeConfig(Map.of(
                 "JWT_SECRET_KEY", signingKey,
                 "GOOGLE_RECAPTCHA_SECRET", credential,
                 "PAYMENT_LINK_SECRET", credential,
@@ -70,8 +76,6 @@ class ConfigurationPropertiesBindingTest {
                 "PAYMENT_LINK_VALIDITY_HOURS", "36",
                 "JWT_EXPIRATION_HOURS", "12",
                 "JWT_ACCESS_EXPIRATION_MINUTES", "7"))
-                .withPropertyValues("spring.config.location=file:./src/main/resources/")
-                .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withBean(RestClient.Builder.class, RestClient::builder)
                 .withUserConfiguration(CaptchaClientConfig.class, RefreshTokenConfiguration.class,
                         PaymentLinkConfiguration.class, StripeConfiguration.class,
@@ -79,7 +83,7 @@ class ConfigurationPropertiesBindingTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"default, true, None, false", "dev, false, Lax, true"})
+    @CsvSource({"default, true, None, false", "dev, false, Lax, true", "prod, true, None, false"})
     void shouldBindDeploymentProfilesAndEnvironmentVariables(String profile, boolean secureCookie,
                                                              String sameSite, boolean reconciliationEnabled) {
         withApplicationProperties().withPropertyValues("spring.profiles.active=" + profile).run(context -> {
@@ -133,7 +137,20 @@ class ConfigurationPropertiesBindingTest {
                 ? "stripe.webhook-secret" : "stripe.secret-key";
 
         withEnvironment(Map.of()).withUserConfiguration(StripeConfiguration.class)
-                .withPropertyValues(configuredProperty + "=" + credential)
+                .withPropertyValues(configuredProperty + "=" + credential,
+                        "stripe.success-url=https://frontend.example/payment/success",
+                        "stripe.cancel-url=https://frontend.example/payment/cancel")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasRootCauseInstanceOf(BindValidationException.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stripe.success-url", "stripe.cancel-url"})
+    void shouldRequireBothCheckoutUrlsWithoutRuntimeConfiguration(String missingProperty) {
+        String otherUrl = "stripe.success-url".equals(missingProperty) ? "stripe.cancel-url" : "stripe.success-url";
+        withEnvironment(Map.of()).withUserConfiguration(StripeConfiguration.class)
+                .withPropertyValues("stripe.secret-key=" + credential, "stripe.webhook-secret=" + credential,
+                        otherUrl + "=https://frontend.example/payment")
                 .run(context -> assertThat(context.getStartupFailure())
                         .hasRootCauseInstanceOf(BindValidationException.class));
     }
@@ -163,14 +180,14 @@ class ConfigurationPropertiesBindingTest {
 
     @Test
     void shouldRejectMissingJwtSigningKey() {
-        withEnvironment(Map.of()).withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class)
+        withRuntimeConfig(Map.of()).withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class)
                 .run(context -> assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(BindValidationException.class));
     }
 
     @Test
     void shouldRejectWeakJwtSigningKeyWithoutDisclosingIt() {
         String weakSigningKey = Base64.getEncoder().encodeToString(new byte[8]);
-        withEnvironment(Map.of("JWT_SECRET_KEY", weakSigningKey))
+        withRuntimeConfig(Map.of("JWT_SECRET_KEY", weakSigningKey))
                 .withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class).run(context -> {
                     Throwable startupFailure = context.getStartupFailure();
                     assertThat(startupFailure)
@@ -181,7 +198,7 @@ class ConfigurationPropertiesBindingTest {
 
     @Test
     void shouldUseLegacyTokenLifetimesByDefault() {
-        withEnvironment(Map.of("JWT_SECRET_KEY", signingKey))
+        withRuntimeConfig(Map.of("JWT_SECRET_KEY", signingKey))
                 .withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class).run(context -> {
                     assertThat(context).hasNotFailed();
                     JwtProperties jwt = context.getBean(JwtProperties.class);
