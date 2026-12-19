@@ -11,7 +11,9 @@ cp -n .env_example .env
 pnpm install --frozen-lockfile
 ```
 
-Configure the public API, Supabase and reCAPTCHA settings in `.env` as described in the [project README](../README.md). Vite exposes `VITE_*` values to browser code. Keep secrets out of these variables. Run `pnpm start` and open [localhost:3000](http://localhost:3000). Use `pnpm run dev` to listen on network interfaces.
+Configure the public API, Supabase and reCAPTCHA settings in `.env` as described in the [project README](../README.md). Vite exposes `VITE_*` values to browser code. Keep secrets out of these variables.
+
+Both `pnpm start` and `pnpm run dev` listen on [localhost:3000](http://localhost:3000) by default. To allow access from other devices on a trusted network, run `pnpm run dev --host 0.0.0.0` explicitly. The Docker image supplies this flag inside the container so the published port and HMR work from the host. Vite reads the development port from `vite.config.mjs` in both environments.
 
 ## Build and test
 

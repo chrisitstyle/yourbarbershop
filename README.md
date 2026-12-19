@@ -684,7 +684,7 @@ corepack enable pnpm
 pnpm install --frozen-lockfile
 pnpm start
 
-# Or run in development mode with Vite
+# Alternatively, start the same local Vite server
 pnpm run dev
 ```
 
@@ -696,6 +696,12 @@ The application should now be running:
 ### Docker Deployment
 
 Copy [the root template](.env_example) to `.env` and fill in the required frontend and backend values. Compose explicitly selects `dev`, uses MySQL on `database` and Valkey on `valkey`. The MySQL image initializes `MYSQL_DATABASE` on an empty volume. An explicit `SPRING_DATASOURCE_URL` overrides the generated JDBC URL.
+
+Compose waits for MySQL to authenticate as `root` over TCP on `127.0.0.1:3306` and run `SELECT 1` in `MYSQL_DATABASE`. The temporary socket-only server used during initialization cannot pass this check. Flyway creates the tables after the backend starts. The probe passes client options through an anonymous pipe, so it leaves no password file behind even if Docker kills it.
+
+If first-time setup fails before MySQL opens port 3306, check the image initialization logs. The MySQL 8.0 entrypoint can fail to initialize a password containing an unescaped double quote even when the probe can read it. If MySQL stays unhealthy on a subsequent start, check that the database exists and the configured root password matches the existing volume. Changing initialization variables does not update an initialized database. Check the backend JDBC URL and credentials separately if MySQL is healthy but the backend cannot connect. The backend image also uses `dockerize` to wait for `database:3306` before launching Java.
+
+Vite binds to localhost by default for local runs. The frontend image binds to `0.0.0.0` inside the container and Compose publishes port 3000. See the [frontend setup](frontend/README.md#setup) for local network access.
 
 Validate the configuration with `docker compose config --quiet`. For local Stripe webhooks, keep port 8080 accessible and run `make stripe-listen` on the host. See [Spring Boot configuration](#spring-boot-configuration) for all backend settings.
 

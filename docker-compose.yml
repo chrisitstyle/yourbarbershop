@@ -67,13 +67,22 @@ services:
       - app-network
     healthcheck:
       test:
-        [
-          "CMD-SHELL",
-          "mysqladmin ping -h localhost -u root -p${MYSQL_ROOT_PASSWORD}",
-        ]
+        - CMD
+        - bash
+        - -euc
+        - |
+          # Escape a double-quoted MySQL option and pass it through an anonymous pipe.
+          password=$${MYSQL_ROOT_PASSWORD//\\/\\\\}
+          password=$${password//\"/\\\"}
+          password=$${password//$$'\n'/\\n}
+          password=$${password//$$'\r'/\\r}
+          exec mysql --defaults-extra-file=<(printf '[client]\npassword="%s"\n' "$$password") \
+            --protocol=TCP --host=127.0.0.1 --port=3306 --connect-timeout=2 \
+            --user=root --database="$${MYSQL_DATABASE:?}" --execute='SELECT 1' >/dev/null 2>&1
       interval: 5s
-      timeout: 10s
+      timeout: 5s
       retries: 10
+      start_period: 20s
 
 networks:
   app-network:
