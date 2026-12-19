@@ -91,6 +91,7 @@ class ConfigurationPropertiesBindingTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getEnvironment().getProperty("spring.data.redis.repositories.enabled", Boolean.class))
                     .isFalse();
+            assertThat(context.getEnvironment().getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
             JwtProperties jwt = context.getBean(JwtProperties.class);
             assertThat(jwt.tokenLifetime()).isEqualTo(Duration.ofHours(12));
             assertThat(jwt.accessTokenLifetime()).isEqualTo(Duration.ofMinutes(7));

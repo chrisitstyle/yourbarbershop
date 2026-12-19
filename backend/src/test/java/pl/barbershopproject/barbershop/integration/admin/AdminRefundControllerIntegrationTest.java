@@ -174,11 +174,12 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
     }
 
 
+    /** Equal timestamps must still give stable, complete pages across both reservation types. */
     @Test
     @WithMockUser(authorities = "ADMIN")
     void shouldReturnPaginatedRefundHistoryWithSummary() throws Exception {
-        createRegisteredRefund(RefundStatus.SUCCEEDED);
-        createGuestRefund();
+        PaymentRefund successfulRefund = createRegisteredRefund(RefundStatus.SUCCEEDED);
+        PaymentRefund guestRefund = createGuestRefund();
 
         PaymentRefund failedRefund = createRegisteredRefund(RefundStatus.FAILED);
 
@@ -199,7 +200,18 @@ class AdminRefundControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.content[0].reservationType")
                         .value("REGISTERED"))
                 .andExpect(jsonPath("$.content[0].status")
-                        .value("FAILED"));
+                        .value("FAILED"))
+                .andExpect(jsonPath("$.content[1].refundId").value(guestRefund.getIdPaymentRefund()))
+                .andExpect(jsonPath("$.content[1].reservationType").value("GUEST"));
+
+        mockMvc.perform(get("/admin/refunds").param("page", "1").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].refundId").value(successfulRefund.getIdPaymentRefund()))
+                .andExpect(jsonPath("$.content[0].reservationType").value("REGISTERED"));
     }
 
     @Test

@@ -12,6 +12,8 @@ import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenRepository;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenRotation;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
+import pl.barbershopproject.barbershop.security.UserPrincipal;
+import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
 
@@ -40,12 +42,17 @@ class RefreshTokenServiceIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    /** The controller builds the JWT principal after the rotation transaction has committed. */
     @Test
     void rotateRefreshToken_RevokesOldTokenAndPersistsReplacement() {
         String originalToken = createToken();
 
         RefreshTokenRotation rotation = refreshTokenService
                 .rotateRefreshToken(originalToken, request());
+
+        UserPrincipal principal = UserPrincipal.from(rotation.user());
+        assertEquals("johndoe@example.com", principal.email());
+        assertEquals(Role.USER, principal.role());
 
         RefreshToken oldToken = refreshTokenRepository
                 .findByTokenHash(sha256(originalToken))
