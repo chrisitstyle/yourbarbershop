@@ -1,8 +1,11 @@
 package pl.barbershopproject.barbershop.integration;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -10,15 +13,20 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderRepository;
+import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO;
+import pl.barbershopproject.barbershop.guestorder.mapper.GuestOrderDTOMapper;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferRepository;
 import pl.barbershopproject.barbershop.order.OrderRepository;
+import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
+import pl.barbershopproject.barbershop.order.mapper.OrderDTOMapper;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
@@ -29,13 +37,17 @@ import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -60,6 +72,10 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
     private GuestOrderRepository guestOrders;
     @Autowired
     private ObjectMapper mapper;
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private TransactionTemplate transactions;
 
     private MockMvc mvc;
     private Cache orderCache;
@@ -191,6 +207,94 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.paymentMethod").value("GOTOWKA"));
     }
 
+    /**
+     * Compares complete responses against committed fixtures with a fresh persistence context.
+     * With no ORDER BY in the list contract, compare elements including their multiplicities.
+     */
+    @ParameterizedTest
+    @CsvSource({"0,0", "1,1", "5,5", "20,20", "100,100", "100,0", "100,1", "100,5", "100,20"})
+    void shouldFetchOrdersWithoutPerRowQueries(int total, int matching) {
+        List<OrderDTO> registered = new ArrayList<>();
+        List<GuestOrderDTO> guests = new ArrayList<>();
+        transactions.executeWithoutResult(transaction -> {
+            for (int index = 0; index < total; index++) {
+                OrderStatus status = index < matching ? OrderStatus.NOWE : OrderStatus.ANULOWANE;
+                LocalDateTime visit = now.plusDays(index + 1L);
+                var order = createOrder(customer, offer, now, visit, status);
+                var guest = createGuestOrder("Test", "Guest", "500600700", "guest@example.test",
+                        offer, now, visit, status);
+                guest.setBookedOffer(BookedOffer.from(offer));
+                order.setPayment(paymentFor(index));
+                guest.setPayment(paymentFor(index));
+                if (order.getPayment() != null) {
+                    order.getPayment().setOrder(order);
+                    guest.getPayment().setGuestOrder(guest);
+                }
+                registered.add(OrderDTOMapper.toDTO(orders.save(order)));
+                guests.add(GuestOrderDTOMapper.toDTO(guestOrders.save(guest)));
+            }
+            offer.setKind("Updated service");
+            offer.setCost(offer.getCost().add(BigDecimal.TEN));
+            offers.save(offer);
+            entityManager.flush();
+            entityManager.clear();
+        });
+
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+        assertAll(
+                () -> assertList("/orders", registered, "all"),
+                () -> assertList("/orders?orderStatus=NOWE", registered.subList(0, matching), "status_NOWE"),
+                () -> assertList("/guestorders", guests, null),
+                () -> assertList("/guestorders?orderStatus=NOWE", guests.subList(0, matching), null)
+        );
+    }
+
+    @Test
+    void shouldFetchOrdersForDifferentCustomersAndOffersInOneQuery() throws Exception {
+        User otherCustomer = users.findByEmail("admin@test.com").orElseThrow();
+        Offer otherOffer = offers.saveAndFlush(Offer.builder()
+                .kind("Beard trim").cost(new BigDecimal("45.00")).build());
+        var first = createOrder(customer, offer, now, now.plusDays(1), OrderStatus.NOWE);
+        var second = createOrder(otherCustomer, otherOffer, now, now.plusDays(2), OrderStatus.NOWE);
+        var expected = orders.saveAllAndFlush(List.of(first, second)).stream()
+                .map(OrderDTOMapper::toDTO).toList();
+
+        assertList("/orders", expected, "all");
+    }
+
+    private void assertList(String path, List<?> expected, String cacheKey) throws Exception {
+        var read = SqlStatementRecorder.measure(() -> mvc.perform(get(path))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var actual = mapper.readTree(read.result());
+        assertThat(actual.isArray()).isTrue();
+        assertThat(actual.values()).containsExactlyInAnyOrderElementsOf(
+                mapper.readTree(mapper.writeValueAsString(expected)).values());
+        if (cacheKey != null) {
+            await().untilAsserted(() -> assertThat(orderCache.get(cacheKey)).isNotNull());
+            var cached = SqlStatementRecorder.measure(() -> mvc.perform(get(path))
+                    .andExpect(status().isOk()).andExpect(content().string(read.result())).andReturn());
+            assertThat(cached.statements()).containsExactly(read.statements().getFirst());
+        }
+        // One JWT principal lookup and one list query, including orders without a payment.
+        assertThat(read.statements()).as(path).hasSize(2);
+        assertThat(read.statements().getFirst()).containsIgnoringCase("from `user`");
+        assertThat(read.statements().getLast())
+                .containsIgnoringCase(path.startsWith("/orders") ? "from user_order" : "from guest_order");
+    }
+
+    private Payment paymentFor(int index) {
+        return switch (index % 8) {
+            case 0 -> cashPayment();
+            case 1 -> payment(PaymentMethod.KARTA_NA_MIEJSCU, PaymentStatus.NIE_WYMAGANA);
+            case 2 -> payment(PaymentMethod.BLIK_ONLINE, PaymentStatus.OCZEKUJE_NA_PLATNOSC);
+            case 3 -> payment(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+            case 4 -> null;
+            case 5 -> payment(PaymentMethod.BLIK_ONLINE, PaymentStatus.NIEUDANA);
+            case 6 -> payment(PaymentMethod.KARTA_ONLINE, PaymentStatus.WYGASLA);
+            default -> payment(PaymentMethod.BLIK_ONLINE, PaymentStatus.ZWROCONA);
+        };
+    }
+
     /** Persists the owning payment side and the booking in a single repository transaction. */
     private Long saveOrder(int daysAhead, OrderStatus status) {
         var order = createOrder(customer, offer, now, now.plusDays(daysAhead), status);
@@ -212,8 +316,12 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
     }
 
     private Payment cashPayment() {
-        return Payment.builder().paymentMethod(PaymentMethod.GOTOWKA)
-                .paymentStatus(PaymentStatus.NIE_WYMAGANA)
+        return payment(PaymentMethod.GOTOWKA, PaymentStatus.NIE_WYMAGANA);
+    }
+
+    private Payment payment(PaymentMethod method, PaymentStatus status) {
+        return Payment.builder().paymentMethod(method)
+                .paymentStatus(status)
                 .amount(offer.getCost()).currency("PLN").createdAt(now).build();
     }
 }

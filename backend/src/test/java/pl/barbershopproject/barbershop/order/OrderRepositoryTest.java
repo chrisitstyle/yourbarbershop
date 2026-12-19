@@ -206,6 +206,10 @@ class OrderRepositoryTest extends AbstractRepositoryTest {
         entityManager.clear();
 
         List<Order> orders = orderRepository.findAll();
+        entityManager.clear();
+
+        assertThat(orders).extracting(Order::getIdOrder).doesNotHaveDuplicates();
+        assertThat(orders).extracting(Order::getPayment).containsOnlyNulls();
 
         assertThat(orders)
                 .hasSize(2)
@@ -285,10 +289,12 @@ class OrderRepositoryTest extends AbstractRepositoryTest {
 
         List<Order> newOrders =
                 orderRepository.findOrdersByStatus(OrderStatus.NOWE);
+        entityManager.clear();
 
         assertThat(newOrders)
                 .hasSize(1)
                 .allSatisfy(order -> {
+                    assertThat(order.getPayment()).isNull();
                     assertThat(order.getOrderStatus())
                             .isEqualTo(OrderStatus.NOWE);
 

@@ -14,17 +14,27 @@ import java.util.Optional;
 @Repository
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
-
-    @Query("SELECT DISTINCT o FROM Order o " +
-            "LEFT JOIN FETCH o.user " +
-            "LEFT JOIN FETCH o.offer " +
-            "WHERE o.orderStatus = :orderStatus")
+    /**
+     * Fetches matching orders with the to-one associations needed for DTO mapping.
+     * The left join keeps orders without a payment and avoids a lookup per order.
+     */
+    @Query("""
+            select o from Order o
+            left join fetch o.user
+            left join fetch o.offer
+            left join fetch o.payment
+            where o.orderStatus = :orderStatus
+            """)
     List<Order> findOrdersByStatus(@Param("orderStatus") OrderStatus orderStatus);
 
+    /** Loads the unpaged list with the same optional payment data as the status filter. */
     @Override
-    @Query("SELECT DISTINCT o FROM Order o " +
-            "LEFT JOIN FETCH o.user " +
-            "LEFT JOIN FETCH o.offer")
+    @Query("""
+            select o from Order o
+            left join fetch o.user
+            left join fetch o.offer
+            left join fetch o.payment
+            """)
     List<Order> findAll();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

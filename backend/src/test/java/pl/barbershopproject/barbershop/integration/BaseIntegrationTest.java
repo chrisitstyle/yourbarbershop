@@ -58,6 +58,8 @@ public abstract class BaseIntegrationTest extends BaseTestEnvironment {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.jpa.properties.hibernate.session_factory.statement_inspector",
+                SqlStatementRecorder.class::getName);
         registry.add(
                 "spring.data.redis.host",
                 valkeyContainer::getHost
