@@ -12,6 +12,7 @@ import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.PayloadApplicationEvent;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
@@ -31,8 +32,11 @@ import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
@@ -78,6 +82,28 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
         @Override
         public void onApplicationEvent(PayloadApplicationEvent<AuditEvent> event) {
             // Synchronous failure point before the service transaction commits.
+        }
+    }
+
+    /** Checks the five-minute TTL and asynchronous eviction of cached DTOs when a booking is deleted. */
+    @Test
+    void shouldEvictCachedOrderDetailsAndListOnDeletion(@Autowired StringRedisTemplate redis) {
+        Order order = createRegisteredOrder(PaymentMethod.GOTOWKA);
+        Long id = order.getIdOrder();
+        var keys = List.of("orders::" + id, "orders::all");
+        redis.delete(keys);
+        try {
+            var details = orderService.getSingleOrder(id);
+            assertEquals(List.of(details), orderService.getAllOrders());
+            await().atMost(Duration.ofSeconds(3)).untilAsserted(() ->
+                    keys.forEach(key -> assertRemainingTtl(redis, key, Duration.ofMinutes(5))));
+            assertEquals(details, orderService.getSingleOrder(id));
+            assertEquals(List.of(details), orderService.getAllOrders());
+
+            orderService.deleteOrderById(id);
+            await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertEquals(0L, redis.countExistingKeys(keys)));
+        } finally {
+            redis.delete(keys);
         }
     }
 

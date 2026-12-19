@@ -91,6 +91,8 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
         assertFalse(storedCodeHash.isBlank());
         assertNotEquals(VALID_CODE, storedCodeHash);
         assertEquals("1", stringRedisTemplate.opsForValue().get(cooldownKey));
+        assertRemainingTtl(stringRedisTemplate, codeKey, Duration.ofMinutes(10));
+        assertRemainingTtl(stringRedisTemplate, cooldownKey, Duration.ofMinutes(1));
     }
 
     @DisplayName("Should return generic message and not store code when user does not exist")
@@ -122,6 +124,7 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
         String codeKey = buildCodeKey(EXISTING_EMAIL);
         String attemptsKey = buildAttemptsKey(EXISTING_EMAIL);
+        stringRedisTemplate.opsForValue().set(attemptsKey, "1", Duration.ofMinutes(10));
 
         stringRedisTemplate.opsForValue().set(
                 codeKey,
@@ -169,6 +172,10 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Invalid or expired login code"))
                 .andExpect(jsonPath("$.status").value("UNAUTHORIZED"));
+
+        String attemptsKey = buildAttemptsKey(EXISTING_EMAIL);
+        assertEquals("1", stringRedisTemplate.opsForValue().get(attemptsKey));
+        assertRemainingTtl(stringRedisTemplate, attemptsKey, Duration.ofMinutes(10));
     }
 
     @DisplayName("Should return unauthorized when email login code does not exist")
