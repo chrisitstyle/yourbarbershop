@@ -40,7 +40,7 @@ The application provides comprehensive management tools:
 ### Backend
 
 - **Java 25** - LTS version
-- **Spring Boot 4.0.0**
+- **Spring Boot 4.0.6**
 - **Flyway** - Database migrations and schema versioning
 - **Valkey (Redis)** - High-performance data structure store used for efficient caching and short-lived email login OTP data
 - **OAuth2, JWT & Refresh Tokens** - Secure authentication with external providers, short-lived access tokens, and HttpOnly refresh-token cookies
@@ -121,10 +121,7 @@ CREATE DATABASE yourbarbershop;
 > - **Admin**: `admin@test.com` / `test1234`
 > - **User (Customer)**: `johndoe@example.com` / `test1234`
 
-**Note on Profiles:**
-
-- **Default Profile:** Runs core migrations (schema).
-- **Dev Profile:** Additionally runs repeatable migrations from `db/dev-migration` to populate the database with sample users and orders for testing.
+Only the `dev` profile adds repeatable migrations from `db/dev-migration` to populate sample users and orders. Keep local and production databases separate. See [Spring Boot configuration](#spring-boot-configuration) for migration and profile defaults.
 
 **3. Configure Supabase**
 
@@ -199,58 +196,93 @@ The command prints a webhook signing secret beginning with `whsec_`. Use that va
 
 **7. Configure environment variables**
 
-**Backend configuration** - Create `backend/.env` file:
+**Backend configuration** - For local Gradle or IntelliJ runs, copy [backend/.env_example](backend/.env_example) to `backend/.env` and fill in the required values. Docker Compose uses the [root template](.env_example) instead. Keep credentials out of version control, command arguments, browser variables and logs.
 
-```env
-MAIL_USERNAME=your-email@gmail.com
-MAIL_PASSWORD=your-app-password
-JWT_SECRET_KEY=your-secret-key
-JWT_ACCESS_EXPIRATION_MINUTES=15
-REFRESH_TOKEN_DAYS=14
-REFRESH_COOKIE_SECURE=false
-REFRESH_COOKIE_SAME_SITE=Lax
-MYSQL_USERNAME=yor-mysql-username
-MYSQL_PASSWORD=your-mysql-password
+### Spring Boot configuration
 
-# Stripe Refund Reconciliation
-REFUND_RECONCILIATION_ENABLED=true
+Spring Boot loads `application.properties` and applies the active profile's overrides. Activate exactly one environment. The executable application accepts `dev` or `prod`. Missing, unknown and combined profiles are rejected, including `dev,prod` in either order. Setting `spring.profiles.default` alone does not select an active profile.
 
-# OAuth2 Configuration
+**Startup checks** - The application entry point registers an `ApplicationContextInitializer`. It checks effective settings after Config Data, OS variables and command-line overrides have been applied. Failures in these checks stop the backend before it creates a database pool, runs Flyway, initializes Hibernate or starts scheduled jobs. The Docker entry point still waits for the database TCP port before launching Java.
 
-GOOGLE_CLIENT_ID=your-google-id
-GOOGLE_CLIENT_SECRET=your-google-secret
-GITHUB_CLIENT_ID=your-github-id
-GITHUB_CLIENT_SECRET=your-github-secret
+- In `dev` and `prod`, startup checks the active profile, required credentials, JWT key encoding and length, Stripe API key mode and the constraints on `JwtProperties`, `RefreshTokenProperties` and `PaymentLinkProperties`. These include positive lifetimes, refresh cookie compatibility and a non-blank payment link URL.
+- In `prod`, the initializer also enforces the production safeguards and URL rules below.
+- Other constraints, including checkout reconciliation intervals and batch sizes, are checked when Spring creates the corresponding configuration beans. These errors can surface after Flyway has run. Startup checks do not verify external credentials or service availability.
 
-# Valkey/Redis Configuration
-VALKEY_HOST=localhost (default)
-VALKEY_PORT=6379 (default)
+Only the test classpath registers the test initializer through `META-INF/spring.factories`. It accepts `test` or `integration-test` and checks configured Stripe API keys. The executable JAR rejects both test profiles. Use Gradle for tests.
 
-# Google reCAPTCHA Secret Key
-GOOGLE_RECAPTCHA_SECRET=your-recaptcha-secret-key
+| Environment | SQL output | OpenAPI and Swagger UI | Flyway locations | Refresh cookie Secure / SameSite | Checkout / refund jobs |
+| --- | --- | --- | --- | --- | --- |
+| `dev` | On | On | Core + sample data | false / Lax | On / On |
+| `prod` | Off | Off | Core | true / None | On / Off |
+| `test` | Off | Off | Core | true / None | Off / Off |
+| `integration-test` | On | On | Core | true / None | Off / Off |
 
-# Stripe Payments
-STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key
-STRIPE_WEBHOOK_SECRET=whsec_your_webhook_signing_secret
-FRONTEND_URL=http://localhost:3000
-STRIPE_FORWARD_URL=http://localhost:8080/stripe/webhook
+Core migrations live in `db/migration`. Runtime profiles use Flyway baseline-on-migrate and Hibernate validation. Compose overrides Hibernate DDL mode to `none`. Test resources shadow the runtime `application.properties` on the test classpath. They select `test` by default, disable baseline and SQL scripts, and use isolated JWT settings. Integration tests select `integration-test`, load fixtures with `@Sql` and exercise Swagger and OpenAPI over HTTP. Testcontainers provides MySQL and Valkey, and WireMock tests override the local Stripe endpoint. Individual reconciliation tests enable their jobs explicitly.
 
-# Payment Retry Links
-PAYMENT_LINK_SECRET=generate-a-long-random-secret
-PAYMENT_LINK_VALIDITY_HOURS=24
-PAYMENT_LINK_URL=http://localhost:3000/payment
-```
+**Required runtime settings**
 
-> **Note**: `JWT_ACCESS_EXPIRATION_MINUTES` is optional. If it is not set, the backend uses the default short access-token lifetime. Refresh token settings are also optional: `REFRESH_TOKEN_DAYS` controls refresh token lifetime, while `REFRESH_COOKIE_SECURE` and `REFRESH_COOKIE_SAME_SITE` control the refresh cookie flags. For local HTTP development use `REFRESH_COOKIE_SECURE=false` and `REFRESH_COOKIE_SAME_SITE=Lax`. For HTTPS production deployments use `REFRESH_COOKIE_SECURE=true` and `REFRESH_COOKIE_SAME_SITE=None`.
+| Service | Variables and setup |
+| --- | --- |
+| MySQL | Set `MYSQL_USERNAME` and `MYSQL_PASSWORD` locally. Compose uses `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` and `MYSQL_ROOT_PASSWORD`. Use credentials for an existing database account. |
+| JWT | Set `JWT_SECRET_KEY` to a Base64-encoded key with at least 256 bits of random material. |
+| Gmail SMTP | Set `MAIL_USERNAME` and `MAIL_PASSWORD` using a [Google App Password](https://myaccount.google.com/apppasswords). The backend uses port 587 and STARTTLS. |
+| Google and GitHub | Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. |
+| reCAPTCHA | Set `GOOGLE_RECAPTCHA_SECRET` on the backend. |
+| Stripe | Set `STRIPE_SECRET_KEY` and the separate signing secret `STRIPE_WEBHOOK_SECRET`. Use test credentials for local development. |
+| Payment retries | Set `PAYMENT_LINK_SECRET` to a separate, long random value. |
 
-> **Note**: Passwordless email OTP login uses the existing mail configuration (`MAIL_USERNAME`, `MAIL_PASSWORD`) and Valkey/Redis configuration (`VALKEY_HOST`, `VALKEY_PORT`). No additional environment variables are required for this feature.
+**Stripe key modes**
 
-> **Important**: For `MAIL_PASSWORD`, you need to generate a Google App Password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Regular Gmail passwords won't work for security reasons.
+| Environment | Accepted API keys |
+| --- | --- |
+| `dev`, `test`, `integration-test` | Test secret or restricted keys with the `sk_test_` or `rk_test_` prefix. A test slice without Stripe can omit the key. |
+| `prod` | Live keys with the `sk_live_` or `rk_live_` prefix. To verify a deployment with a test key, explicitly set `STRIPE_ALLOW_TEST_KEYS=true` and remove it after verification. |
 
-> **Refund reconciliation:** `REFUND_RECONCILIATION_ENABLED`
-> controls the background refund reconciliation scheduler.
-> The default value is `false`. Set it to `true` to enable
-> periodic synchronization of pending refunds with Stripe.
+Production uses `https://api.stripe.com`. Startup checks the key format locally without making a Stripe request. The webhook signing secret is separate and must match the configured endpoint. Keep payment data for test and live modes in separate databases.
+
+**Production safeguards**
+
+- Keep `REFRESH_COOKIE_SECURE=true` and `REFRESH_COOKIE_SAME_SITE=None` for cross-site HTTPS refresh requests. The cookie remains HttpOnly and scoped to `/auth`.
+- Leave Swagger UI, OpenAPI and SQL output disabled. Enable Flyway with only `classpath:db/migration`. Use `validate` or `none` for Hibernate DDL mode and remove native schema generation overrides.
+- Public URLs must be absolute HTTPS URLs with a host and no embedded credentials. Startup rejects localhost, loopback and unspecified addresses and ambiguous IP literals. Private IP ranges are allowed. The checks do not resolve DNS or verify public reachability. Internal MySQL and Valkey hosts can still use localhost.
+
+**Production URLs**
+
+- In `prod`, set `PUBLIC_BACKEND_URL` to the public HTTPS backend base without a trailing slash. Register `${PUBLIC_BACKEND_URL}/login/oauth2/code/google` and `${PUBLIC_BACKEND_URL}/login/oauth2/code/github` with the respective providers. Local callbacks use the request base URL.
+- Set `FRONTEND_URL` to the HTTPS payment frontend base without a trailing slash, or supply all three complete URLs below. Only `dev` defaults to `http://localhost:3000`. In production a supplied base is always checked, even if all three URLs are overridden. Omit query strings, fragments and trailing slashes from base URLs, including `PAYMENT_LINK_URL`. These settings do not grant browser trust or change OAuth2 redirects to the frontend.
+
+| Override | Default relative to `FRONTEND_URL` |
+| --- | --- |
+| `STRIPE_SUCCESS_URL` | `/payment/success` |
+| `STRIPE_CANCEL_URL` | `/payment/cancel` |
+| `PAYMENT_LINK_URL` | `/payment` (the backend appends the signed token) |
+
+**JWT, refresh tokens and payment links**
+
+In `dev` and `prod`, omit a lifetime setting to use its default. Each configured lifetime must be a positive Spring Boot duration. Bare numbers use the units below. Explicit units such as `30m` and ISO-8601 durations such as `PT1H` are also supported.
+
+| Variable | Spring property | Default |
+| --- | --- | --- |
+| `JWT_ACCESS_EXPIRATION_MINUTES` | `application.security.jwt.access-token-lifetime` | 15 minutes |
+| `JWT_EXPIRATION_HOURS` (legacy) | `application.security.jwt.token-lifetime` | 8 hours |
+| `REFRESH_TOKEN_DAYS` | `application.security.refresh-token-days` | 14 days |
+| `PAYMENT_LINK_VALIDITY_HOURS` | `payment.link-validity-hours` | 24 hours |
+
+`REFRESH_COOKIE_SECURE` and `REFRESH_COOKIE_SAME_SITE` override the profile defaults. SameSite accepts `Strict`, `Lax` or `None` (case-insensitive). `None` requires Secure. Production requires both Secure and `None`. Refresh cookies are HttpOnly and scoped to `/auth`.
+
+**Optional settings**
+
+- `MYSQL_DATABASE` defaults to `yourbarbershop`. Use `SPRING_DATASOURCE_URL` to override the complete JDBC URL. MySQL and Valkey default to localhost for manual runs. `VALKEY_HOST` and `VALKEY_PORT` override the cache and email OTP store connection (default port 6379).
+- `CHECKOUT_RECONCILIATION_ENABLED` controls checkout recovery. Defaults are `CHECKOUT_RECONCILIATION_INTERVAL=1m`, `CHECKOUT_HOLD=15m`, `CHECKOUT_BATCH_SIZE=50`, `CHECKOUT_MAX_ATTEMPTS=6`, `CHECKOUT_RETRY_DELAY=2m` and `CHECKOUT_INTERVENTION_TIME=1h`.
+- `REFUND_RECONCILIATION_ENABLED` controls refund polling. When enabled, the initial and fixed delays are five minutes and the minimum refund age is two minutes.
+
+**Troubleshooting**
+
+- For profile errors, check `SPRING_PROFILES_ACTIVE`, IntelliJ active profiles, `spring.profiles.include` and command-line arguments. Remove conflicting settings.
+- For a missing credential, set the named property through the corresponding deployment variable. Use a valid Base64 JWT key and keep webhook and API credentials separate.
+- For a lifetime error, check the effective Spring property and the corresponding environment variable. Remove an empty override to restore the default. Blank, malformed, zero and negative durations stop startup.
+- For an invalid redirect, check the payment base and individual URL overrides. Restore the Google and GitHub callback properties to the paths derived from `PUBLIC_BACKEND_URL`.
+- Spring Boot does not load `.env` automatically. Check the active profile and working directory if variables are missing. OS environment variables override Config Data, including imported files. Java system properties and command-line overrides can take precedence over OS variables. Check the effective overrides if cookies, redirects or scheduler settings differ from the table. Never print the environment to diagnose configuration.
 
 **Frontend configuration** - Create `frontend/.env` file:
 
@@ -261,48 +293,6 @@ VITE_SUPABASE_CDNURL=CDNURL_FROM_STORAGE
 VITE_API_URL=Spring_URL
 VITE_RECAPTCHA_SITE_KEY=your-recaptcha-site-key
 ```
-
-Update `backend/src/main/resources/application.properties` to use these environment variables:
-
-```properties
-# Database configuration
-spring.datasource.url=jdbc:mysql://localhost:3306/${MYSQL_DATABASE:yourbarbershop}?sessionVariables=sql_mode='NO_ENGINE_SUBSTITUTION'&jdbcCompliantTruncation=false
-spring.datasource.username=${MYSQL_USERNAME}
-spring.datasource.password=${MYSQL_PASSWORD}
-
-# JWT / refresh token configuration
-JWT_ACCESS_EXPIRATION_MINUTES=${JWT_ACCESS_EXPIRATION_MINUTES:15}
-application.security.refresh-token-days=${REFRESH_TOKEN_DAYS:14}
-application.security.refresh-cookie-secure=${REFRESH_COOKIE_SECURE:true}
-application.security.refresh-cookie-same-site=${REFRESH_COOKIE_SAME_SITE:None}
-
-# Mail configuration
-spring.mail.username=${MAIL_USERNAME}
-spring.mail.password=${MAIL_PASSWORD}
-
-# Stripe configuration
-stripe.api-base-url=https://api.stripe.com
-stripe.secret-key=${STRIPE_SECRET_KEY}
-stripe.webhook-secret=${STRIPE_WEBHOOK_SECRET}
-stripe.currency=pln
-stripe.success-url=${STRIPE_SUCCESS_URL:${FRONTEND_URL:http://localhost:3000}/payment/success}
-stripe.cancel-url=${STRIPE_CANCEL_URL:${FRONTEND_URL:http://localhost:3000}/payment/cancel}
-
-# Payment retry link configuration
-payment.link-secret=${PAYMENT_LINK_SECRET}
-payment.link-url=${PAYMENT_LINK_URL:${FRONTEND_URL:http://localhost:3000}/payment}
-payment.link-validity-hours=${PAYMENT_LINK_VALIDITY_HOURS:24}
-```
-
-> **Security Note**: Never commit `.env` files to version control. Make sure they are included in `.gitignore`.
-> Stripe secret keys (`sk_test_...`, `sk_live_...`) and webhook signing secrets (`whsec_...`) are sensitive and must only be used on the backend.
-
-> **Stripe Checkout**: Set `STRIPE_SUCCESS_URL` or `STRIPE_CANCEL_URL` to override the corresponding return URL. By default, the backend appends `/payment/success` or `/payment/cancel` to `FRONTEND_URL`, which defaults to `http://localhost:3000`.
-
-> **Note**: `PAYMENT_LINK_SECRET` is required and is used to sign secure payment retry links.
-> `PAYMENT_LINK_VALIDITY_HOURS` is optional and defaults to `24`.
-> `PAYMENT_LINK_URL` is optional and defaults to `${FRONTEND_URL}/payment`.
-> Use a long, randomly generated value for `PAYMENT_LINK_SECRET` and never commit it to version control.
 
 ### Authentication features
 
@@ -328,16 +318,29 @@ POST /auth/refresh
 POST /auth/logout
 ```
 
+### Password recovery
+
+`POST /forgot-password` verifies reCAPTCHA and allows three requests per 15 minutes. A valid request receives the same response whether or not the account exists. For a registered email, the backend replaces the previous token and stores only its SHA-256 hash. The email listener sends the reset link asynchronously after the transaction commits.
+
+`TrustedFrontend` selects the destination for the active profile. The frontend reads the single URL-encoded `token` query parameter on `/resetpassword`.
+
+| Profile | Reset page |
+| --- | --- |
+| `dev` | `http://localhost:3000/resetpassword` |
+| `prod` | `https://yourbarbershop.vercel.app/resetpassword` |
+
+The link is independent of payment settings such as `FRONTEND_URL` and request headers such as `Host`, `Origin`, `Referer`, `Forwarded` and `X-Forwarded-Host`. The token expires after 30 minutes. A successful `POST /reset-password` consumes it. Keep full links and raw tokens out of logs and reports.
+
 ### Browser authentication and CSRF
 
 The backend uses one trusted origin for credentialed CORS, authentication requests and OAuth2 success and failure redirects.
 
 | Active Spring profiles | Trusted browser origin |
 | --- | --- |
-| `dev` without `prod` (including local Docker Compose) | `http://localhost:3000` |
-| No profile, `prod`, or any other combination without `dev` | `https://yourbarbershop.vercel.app` |
+| `dev` (including local Docker Compose) | `http://localhost:3000` |
+| `prod`, `test`, `integration-test` | `https://yourbarbershop.vercel.app` |
 
-`prod` takes precedence if both profiles are active. Localhost is blocked without `dev`, even when `FRONTEND_URL` points to localhost. That variable supplies payment URLs and cannot extend browser trust. Preview domains are not trusted.
+Localhost is blocked without `dev`, even when `FRONTEND_URL` points to localhost. That variable supplies payment URLs and cannot extend browser trust. Preview domains are not trusted.
 
 The following POST requests require a single trusted `Origin` header, or a valid `Referer` from that origin when `Origin` is absent.
 
@@ -648,17 +651,27 @@ make up
 # Or rebuild without Docker cache
 make up-nc
 
-# Manual Backend
+# Manual backend from the repository root
 cd backend
-./gradlew bootRun --args='--spring.profiles.active=dev'
+./gradlew bootRun --args='--spring.profiles.active=dev --spring.config.import=optional:file:.env[.properties]'
 ```
 
-> **Alternative**: If the Gradle command doesn't work, you can run the backend through IntelliJ IDEA:
->
-> - Open the project in IntelliJ IDEA
-> - Navigate to `BarbershopApplication.java`
-> - In **Run → Edit Configurations → BarbershopApplication**, set **Active profiles** to `dev` and load `backend/.env` as an environment file.
-> - Run the configuration. Docker Compose already activates `dev` for the backend.
+**Windows PowerShell** - From `backend`, run:
+
+```powershell
+.\gradlew.bat bootRun --args="--spring.profiles.active=dev --spring.config.import=optional:file:.env[.properties]"
+```
+
+**IntelliJ IDEA** - Open the run configuration for `BarbershopApplication`, set **Active profiles** to `dev` and load `backend/.env` as an environment file.
+
+**Make** - `make backend-run` selects `dev` and imports `backend/.env`. Make also exports the root `.env` when present. Its values can override the imported file, including the database and Valkey settings.
+
+**Production JAR** - From `backend`, build the executable JAR and supply the production variables through the deployment environment. Use the actual versioned filename in `build/libs`. Select `prod` with the argument below or set `SPRING_PROFILES_ACTIVE=prod`.
+
+```bash
+./gradlew bootJar
+java -jar build/libs/barbershop-0.0.1-SNAPSHOT.jar --spring.profiles.active=prod
+```
 
 **9. Install and run the frontend**
 
@@ -682,68 +695,9 @@ The application should now be running:
 
 ### Docker Deployment
 
-You can use Docker Compose to run the entire application stack. First, create a .env file in the root directory of the project (use the provided **.env_example** as a template):
+Copy [the root template](.env_example) to `.env` and fill in the required frontend and backend values. Compose explicitly selects `dev`, uses MySQL on `database` and Valkey on `valkey`. The MySQL image initializes `MYSQL_DATABASE` on an empty volume. An explicit `SPRING_DATASOURCE_URL` overrides the generated JDBC URL.
 
-```bash
-# ENVS FOR DOCKER
-
-# Frontend
-VITE_SUPABASE_PROJECTURL=YourProjectURL
-VITE_SUPABASE_PUBLICAPIKEY=ValueOfAPIKEY
-VITE_SUPABASE_CDNURL=CDNURL_FROM_STORAGE
-VITE_API_URL=SPRING_API_URL
-VITE_RECAPTCHA_SITE_KEY=your-recaptcha-site-key-frontend
-
-# Backend
-SPRING_DATASOURCE_USERNAME=db-username
-SPRING_DATASOURCE_PASSWORD=db-password
-JWT_SECRET_KEY=generate-your-secret-key
-JWT_ACCESS_EXPIRATION_MINUTES=15
-REFRESH_TOKEN_DAYS=14
-REFRESH_COOKIE_SECURE=false
-REFRESH_COOKIE_SAME_SITE=Lax
-GOOGLE_RECAPTCHA_SECRET=your-recaptcha-secret-key-backend
-
-# Stripe Payments
-STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key
-STRIPE_WEBHOOK_SECRET=whsec_your_webhook_signing_secret
-FRONTEND_URL=http://localhost:3000
-STRIPE_FORWARD_URL=http://localhost:8080/stripe/webhook
-STRIPE_SUCCESS_URL=http://localhost:3000/payment/success
-STRIPE_CANCEL_URL=http://localhost:3000/payment/cancel
-REFUND_RECONCILIATION_ENABLED=true
-
-# Database
-MYSQL_ROOT_PASSWORD=your-root-password
-MYSQL_DATABASE=yourbarbershop
-
-# Mail
-MAIL_USERNAME=email-address
-MAIL_PASSWORD=your-generated-password
-
-# Github OAuth
-GITHUB_CLIENT_ID=github-client-id
-GITHUB_CLIENT_SECRET=github-client-secret
-
-# Google OAuth
-GOOGLE_CLIENT_ID=google-client-id
-GOOGLE_CLIENT_SECRET=google-client-secret
-
-### Redis/Valkey ###
-VALKEY_HOST=valkey # (default for docker is valkey, default for springboot is localhost)
-VALKEY_PORT=6379 # (default both)
-
-# Payment Retry Links
-PAYMENT_LINK_SECRET=generate-a-long-random-secret
-PAYMENT_LINK_VALIDITY_HOURS=24
-PAYMENT_LINK_URL=http://localhost:3000/payment
-```
-
-> **Note**: Passwordless email OTP login uses the configured mail provider to send one-time login codes and Valkey/Redis to store short-lived hashed codes, cooldowns, and attempt counters. Refresh tokens are persisted in MySQL as hashes and sent to the browser only as HttpOnly cookies.
-
-> **Note**: For local Stripe webhook testing with Docker, keep the backend exposed on `http://localhost:8080` and run `make stripe-listen` from your host machine. You can also run `stripe listen --api-key sk_test_your_secret_key --forward-to http://localhost:8080/stripe/webhook` manually.
-
-Compose uses `MYSQL_DATABASE` for both MySQL initialization and the backend JDBC URL on host `database`. Set `SPRING_DATASOURCE_URL` only when supplying a complete connection URL. An explicit URL takes precedence.
+Validate the configuration with `docker compose config --quiet`. For local Stripe webhooks, keep port 8080 accessible and run `make stripe-listen` on the host. See [Spring Boot configuration](#spring-boot-configuration) for all backend settings.
 
 Then run:
 
@@ -884,11 +838,12 @@ yourbarbershop/
 │   ├── src/main/java/                 # Backend Java source code
 │   ├── src/main/resources/
 │   │   ├── data/                      # Database dump files
-│   │   ├── db/migration/              # Flyway migration scripts
-│   │   │   ├── dev/                   # Sample data for development
-│   │   │   └── V1__...                # Core schema
-│   │   ├── application.properties     # Configuration
-│   │   └── application-dev.properties # Dev Profile Configuration
+│   │   ├── db/migration/              # Core Flyway migrations
+│   │   ├── db/dev-migration/          # Development sample data
+│   │   ├── application.properties     # Shared runtime settings
+│   │   ├── application-dev.properties # Local development overrides
+│   │   └── application-prod.properties # Production callbacks and Stripe policy
+│   ├── src/test/resources/            # Isolated test profiles
 │   ├── .env                           # Backend environment variables (not in git)
 │   └── build.gradle                   # Gradle build configuration
 ├── frontend/

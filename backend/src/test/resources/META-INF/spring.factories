@@ -1,0 +1,2 @@
+org.springframework.context.ApplicationContextInitializer=\
+pl.barbershopproject.barbershop.config.TestStartupConfigurationInitializer

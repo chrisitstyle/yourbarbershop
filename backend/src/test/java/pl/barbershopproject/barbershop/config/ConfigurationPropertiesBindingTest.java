@@ -40,7 +40,7 @@ class ConfigurationPropertiesBindingTest {
     @ParameterizedTest
     @CsvSource({"'', https://yourbarbershop.vercel.app", "prod, https://yourbarbershop.vercel.app",
             "dev, http://localhost:3000", "'dev,prod', https://yourbarbershop.vercel.app"})
-    void onlyDevTrustsLocalhostRegardlessOfPaymentFrontendUrl(String profiles, String expected) {
+    void isolatedWebConfigTrustsLocalhostOnlyForDevEvenWithoutStartupChecks(String profiles, String expected) {
         String conflicting = profiles.equals("dev") ? "https://yourbarbershop.vercel.app" : "http://localhost:3000";
         withEnvironment(Map.of("FRONTEND_URL", conflicting))
                 .withPropertyValues("spring.profiles.active=" + profiles, "spring.profiles.default=dev")
@@ -59,8 +59,14 @@ class ConfigurationPropertiesBindingTest {
         });
     }
 
+    private ApplicationContextRunner withRuntimeConfig(Map<String, Object> variables) {
+        return withEnvironment(variables)
+                .withPropertyValues("spring.config.location=file:./src/main/resources/")
+                .withInitializer(new ConfigDataApplicationContextInitializer());
+    }
+
     private ApplicationContextRunner withApplicationProperties() {
-        return withEnvironment(Map.of(
+        return withRuntimeConfig(Map.of(
                 "JWT_SECRET_KEY", signingKey,
                 "GOOGLE_RECAPTCHA_SECRET", credential,
                 "PAYMENT_LINK_SECRET", credential,
@@ -70,8 +76,6 @@ class ConfigurationPropertiesBindingTest {
                 "PAYMENT_LINK_VALIDITY_HOURS", "36",
                 "JWT_EXPIRATION_HOURS", "12",
                 "JWT_ACCESS_EXPIRATION_MINUTES", "7"))
-                .withPropertyValues("spring.config.location=file:./src/main/resources/")
-                .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withBean(RestClient.Builder.class, RestClient::builder)
                 .withUserConfiguration(CaptchaClientConfig.class, RefreshTokenConfiguration.class,
                         PaymentLinkConfiguration.class, StripeConfiguration.class,
@@ -79,7 +83,7 @@ class ConfigurationPropertiesBindingTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"default, true, None, false", "dev, false, Lax, true"})
+    @CsvSource({"default, true, None, false", "dev, false, Lax, true", "prod, true, None, false"})
     void shouldBindDeploymentProfilesAndEnvironmentVariables(String profile, boolean secureCookie,
                                                              String sameSite, boolean reconciliationEnabled) {
         withApplicationProperties().withPropertyValues("spring.profiles.active=" + profile).run(context -> {
@@ -127,13 +131,55 @@ class ConfigurationPropertiesBindingTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"application.security.refresh-token-days", "application.security.jwt.access-token-lifetime",
+            "application.security.jwt.token-lifetime", "payment.link-validity-hours"})
+    void standardBindingRejectsNonPositiveDurations(String property) {
+        for (String value : new String[]{"0", "-1"}) {
+            withApplicationProperties().withPropertyValues(property + "=" + value).run(context ->
+                    assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(BindValidationException.class));
+        }
+    }
+
+    @Test
+    void standardBindingFallsBackForEmptyDefaultedDurations() {
+        withApplicationProperties().withPropertyValues("application.security.refresh-token-days=",
+                "payment.link-validity-hours=").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(RefreshTokenProperties.class).tokenLifetime()).isEqualTo(Duration.ofDays(14));
+            assertThat(context.getBean(PaymentLinkProperties.class).linkValidity()).isEqualTo(Duration.ofHours(24));
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application.security.jwt.access-token-lifetime=", "application.security.jwt.token-lifetime=",
+            "application.security.refresh-token-days=invalid", "application.security.jwt.access-token-lifetime=invalid",
+            "application.security.jwt.token-lifetime=invalid", "payment.link-validity-hours=invalid",
+            "application.security.refresh-cookie-same-site=", "payment.link-url="})
+    void standardBindingRejectsMalformedOrBlankSettings(String setting) {
+        withApplicationProperties().withPropertyValues(setting).run(context -> assertThat(context).hasFailed());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"stripe.secret-key", "stripe.webhook-secret"})
     void shouldRejectMissingStripeCredential(String missingProperty) {
         String configuredProperty = "stripe.secret-key".equals(missingProperty)
                 ? "stripe.webhook-secret" : "stripe.secret-key";
 
         withEnvironment(Map.of()).withUserConfiguration(StripeConfiguration.class)
-                .withPropertyValues(configuredProperty + "=" + credential)
+                .withPropertyValues(configuredProperty + "=" + credential,
+                        "stripe.success-url=https://frontend.example/payment/success",
+                        "stripe.cancel-url=https://frontend.example/payment/cancel")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasRootCauseInstanceOf(BindValidationException.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stripe.success-url", "stripe.cancel-url"})
+    void shouldRequireBothCheckoutUrlsWithoutRuntimeConfiguration(String missingProperty) {
+        String otherUrl = "stripe.success-url".equals(missingProperty) ? "stripe.cancel-url" : "stripe.success-url";
+        withEnvironment(Map.of()).withUserConfiguration(StripeConfiguration.class)
+                .withPropertyValues("stripe.secret-key=" + credential, "stripe.webhook-secret=" + credential,
+                        otherUrl + "=https://frontend.example/payment")
                 .run(context -> assertThat(context.getStartupFailure())
                         .hasRootCauseInstanceOf(BindValidationException.class));
     }
@@ -163,14 +209,14 @@ class ConfigurationPropertiesBindingTest {
 
     @Test
     void shouldRejectMissingJwtSigningKey() {
-        withEnvironment(Map.of()).withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class)
+        withRuntimeConfig(Map.of()).withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class)
                 .run(context -> assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(BindValidationException.class));
     }
 
     @Test
     void shouldRejectWeakJwtSigningKeyWithoutDisclosingIt() {
         String weakSigningKey = Base64.getEncoder().encodeToString(new byte[8]);
-        withEnvironment(Map.of("JWT_SECRET_KEY", weakSigningKey))
+        withRuntimeConfig(Map.of("JWT_SECRET_KEY", weakSigningKey))
                 .withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class).run(context -> {
                     Throwable startupFailure = context.getStartupFailure();
                     assertThat(startupFailure)
@@ -181,7 +227,7 @@ class ConfigurationPropertiesBindingTest {
 
     @Test
     void shouldUseLegacyTokenLifetimesByDefault() {
-        withEnvironment(Map.of("JWT_SECRET_KEY", signingKey))
+        withRuntimeConfig(Map.of("JWT_SECRET_KEY", signingKey))
                 .withUserConfiguration(JwtConfiguration.class, JwtService.class, TestClockConfig.class).run(context -> {
                     assertThat(context).hasNotFailed();
                     JwtProperties jwt = context.getBean(JwtProperties.class);
