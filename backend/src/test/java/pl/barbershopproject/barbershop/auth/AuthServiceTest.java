@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -17,6 +18,7 @@ import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -30,12 +32,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
-import static com.github.dockerjava.zerodep.shaded.org.apache.commons.codec.digest.DigestUtils.sha256Hex;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static pl.barbershopproject.barbershop.utils.testentities.AuthTestEntities.*;
 import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.createPasswordResetToken;
+import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.sha256Hex;
 import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -74,8 +76,12 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(userRepository, passwordEncoder, jwtService, authenticationManager,
-                passwordResetTokenRepository, captchaService, eventPublisher, clock);
+        authService = authServiceFor(TrustedFrontend.LOCAL);
+    }
+
+    private AuthService authServiceFor(TrustedFrontend frontend) {
+        return new AuthService(userRepository, passwordEncoder, jwtService, authenticationManager,
+                passwordResetTokenRepository, captchaService, eventPublisher, clock, frontend);
     }
 
     @Test
@@ -220,8 +226,10 @@ class AuthServiceTest {
         verify(jwtService).generateAccessToken(principal);
     }
 
-    @Test
-    void forgotPassword_SavesHashedPasswordResetTokenAndPublishesEvent_WhenUserExists() {
+    @ParameterizedTest
+    @CsvSource({"LOCAL, http://localhost:3000", "PRODUCTION, https://yourbarbershop.vercel.app"})
+    void forgotPassword_SavesHashedPasswordResetTokenAndPublishesEvent_WhenUserExists(
+            TrustedFrontend frontend, String expectedOrigin) {
         // given
         ForgotPasswordRequest request = createForgotPasswordRequest();
 
@@ -232,7 +240,7 @@ class AuthServiceTest {
         when(userRepository.findByEmail(request.email())).thenReturn(Optional.of(user));
 
         // when
-        authService.forgotPassword(request);
+        authServiceFor(frontend).forgotPassword(request);
 
         // then
         verify(captchaService).verify(request.captchaToken());
@@ -262,13 +270,22 @@ class AuthServiceTest {
         assertEquals(user.getEmail(), event.email());
         assertEquals(user.getFirstname(), event.firstname());
         assertEquals(30, event.expirationMinutes());
-        assertTrue(event.resetUrl().startsWith("http://localhost:3000/resetpassword?token="));
-
-        String rawTokenFromUrl = event.resetUrl()
-                .substring(event.resetUrl().lastIndexOf("=") + 1);
-
-        assertNotEquals(rawTokenFromUrl, savedToken.getToken());
+        String prefix = expectedOrigin + "/resetpassword?token=";
+        // Keep the entire URL out of failure messages.
+        assertTrue(event.resetUrl().startsWith(prefix));
+        String rawTokenFromUrl = event.resetUrl().substring(prefix.length());
+        assertTrue(rawTokenFromUrl.matches("[A-Za-z0-9_-]{43}"));
+        assertFalse(savedToken.getToken().contains(rawTokenFromUrl));
         assertEquals(sha256Hex(rawTokenFromUrl), savedToken.getToken());
+        assertFalse(event.toString().contains(rawTokenFromUrl));
+        assertFalse(event.toString().contains(user.getEmail()));
+    }
+
+    @Test
+    void resetUrlEncodesReservedCharactersAsOneQueryValue() {
+        String url = authService.buildPasswordResetUrl("a+b/c?d=e&f#% g");
+
+        assertEquals("http://localhost:3000/resetpassword?token=a%2Bb%2Fc%3Fd%3De%26f%23%25%20g", url);
     }
 
     @Test

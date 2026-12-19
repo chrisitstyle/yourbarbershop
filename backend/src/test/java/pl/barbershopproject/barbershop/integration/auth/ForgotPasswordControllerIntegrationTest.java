@@ -8,8 +8,12 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
+import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
@@ -27,8 +31,10 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.sha256Hex;
 
 @AutoConfigureMockMvc
+@RecordApplicationEvents
 class ForgotPasswordControllerIntegrationTest extends BaseIntegrationTest {
 
     private static final String EXISTING_EMAIL = "johndoe@example.com";
@@ -41,6 +47,9 @@ class ForgotPasswordControllerIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private ApplicationEvents applicationEvents;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -97,6 +106,53 @@ class ForgotPasswordControllerIntegrationTest extends BaseIntegrationTest {
         assertTrue(savedToken.getToken().matches("[0-9a-f]{64}"));
         assertNotNull(savedToken.getExpiryDate());
         assertNotEquals(OLD_TOKEN_EXPIRY_DATE, savedToken.getExpiryDate());
+        assertEquals(clock.instant().plusSeconds(30 * 60L), savedToken.getExpiryDate());
+        assertEquals(1, applicationEvents.stream(PasswordResetRequestedEvent.class).count());
+    }
+
+    @Test
+    void repeatedRequestsIgnoreUntrustedHeadersAndReplaceThePreviousToken() throws Exception {
+        String body = objectMapper.writeValueAsString(createForgotPasswordRequest(EXISTING_EMAIL, CAPTCHA_TOKEN));
+        mockMvc.perform(post("/forgot-password").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(content().string(SUCCESS_MESSAGE));
+        String firstHash = passwordResetTokenRepository.findAll().getFirst().getToken();
+
+        mockMvc.perform(post("/forgot-password")
+                        .header(HttpHeaders.HOST, "untrusted.example")
+                        .header(HttpHeaders.REFERER, "https://untrusted.example/form")
+                        .header("Forwarded", "host=proxy.example;proto=https")
+                        .header("X-Forwarded-Host", "forwarded.example")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(content().string(SUCCESS_MESSAGE));
+
+        var requests = applicationEvents.stream(PasswordResetRequestedEvent.class).toList();
+        assertEquals(2, requests.size());
+        assertEquals(firstHash, hashOfEmailedToken(requests.getFirst()));
+        assertTrue(passwordResetTokenRepository.findByToken(firstHash).isEmpty());
+        var remaining = passwordResetTokenRepository.findAll();
+        assertEquals(1, remaining.size());
+        assertEquals(hashOfEmailedToken(requests.getLast()), remaining.getFirst().getToken());
+    }
+
+    @Test
+    void untrustedCrossOriginRequestCannotTriggerAResetEmail() throws Exception {
+        var request = createForgotPasswordRequest(EXISTING_EMAIL, CAPTCHA_TOKEN);
+        mockMvc.perform(post("/forgot-password")
+                        .header(HttpHeaders.ORIGIN, "https://untrusted.example")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+
+        assertEquals(0, applicationEvents.stream(PasswordResetRequestedEvent.class).count());
+        assertEquals(0, passwordResetTokenRepository.count());
+    }
+
+    private static String hashOfEmailedToken(PasswordResetRequestedEvent event) {
+        String prefix = "https://yourbarbershop.vercel.app/resetpassword?token=";
+        assertTrue(event.resetUrl().startsWith(prefix));
+        return sha256Hex(event.resetUrl().substring(prefix.length()));
     }
 
     @DisplayName("Should return generic message and not create token when user does not exist")
@@ -115,6 +171,7 @@ class ForgotPasswordControllerIntegrationTest extends BaseIntegrationTest {
         verify(captchaService).verify(CAPTCHA_TOKEN);
 
         assertEquals(0, passwordResetTokenRepository.count());
+        assertEquals(0, applicationEvents.stream(PasswordResetRequestedEvent.class).count());
     }
 
     @DisplayName("Should return bad request when email is invalid")

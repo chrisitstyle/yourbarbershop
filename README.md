@@ -302,6 +302,19 @@ POST /auth/refresh
 POST /auth/logout
 ```
 
+### Password recovery
+
+`POST /forgot-password` verifies reCAPTCHA and allows three requests per 15 minutes. A valid request receives the same response whether or not the account exists. For a registered email, the backend replaces the previous token and stores only its SHA-256 hash. The email listener sends the reset link asynchronously after the transaction commits.
+
+`TrustedFrontend` selects the destination for the active profile. The frontend reads the single URL-encoded `token` query parameter on `/resetpassword`.
+
+| Profile | Reset page |
+| --- | --- |
+| `dev` | `http://localhost:3000/resetpassword` |
+| `prod` | `https://yourbarbershop.vercel.app/resetpassword` |
+
+The link is independent of payment settings such as `FRONTEND_URL` and request headers such as `Host`, `Origin`, `Referer`, `Forwarded` and `X-Forwarded-Host`. The token expires after 30 minutes. A successful `POST /reset-password` consumes it. Keep full links and raw tokens out of logs and reports.
+
 ### Browser authentication and CSRF
 
 The backend uses one trusted origin for credentialed CORS, authentication requests and OAuth2 success and failure redirects.

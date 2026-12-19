@@ -9,11 +9,13 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.UriComponentsBuilder;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
 import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -47,6 +49,7 @@ public class AuthService {
     private final CaptchaService captchaService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final TrustedFrontend trustedFrontend;
 
     public AuthResult register(RegisterRequest request) {
         captchaService.verify(request.captchaToken());
@@ -96,6 +99,10 @@ public class AuthService {
         return new AuthResult(accessToken, user);
     }
 
+    /**
+     * Replaces the user's reset token and publishes the email request in the same transaction.
+     * Only the hash is persisted. An unknown email address produces no event or account-specific response.
+     */
     @Transactional
     public void forgotPassword(ForgotPasswordRequest request) {
         captchaService.verify(request.captchaToken());
@@ -117,13 +124,11 @@ public class AuthService {
 
             passwordResetTokenRepository.save(passwordResetToken);
 
-            String resetLink = "http://localhost:3000/resetpassword?token=" + rawToken;
-
             eventPublisher.publishEvent(
                     new PasswordResetRequestedEvent(
                             user.getEmail(),
                             user.getFirstname(),
-                            resetLink,
+                            buildPasswordResetUrl(rawToken),
                             PASSWORD_RESET_EXPIRATION_MINUTES
                     )
             );
@@ -153,6 +158,21 @@ public class AuthService {
 
         // delete the token after use
         passwordResetTokenRepository.delete(passwordResetToken);
+    }
+
+    /**
+     * Uses the profile's trusted origin so request headers and payment settings cannot redirect
+     * the reset token. Expanding after encoding treats the token as a single query value.
+     *
+     * @return the sensitive URL for the reset email, which must never be logged
+     */
+    String buildPasswordResetUrl(String rawToken) {
+        return UriComponentsBuilder.fromUriString(trustedFrontend.origin())
+                .pathSegment("resetpassword")
+                .queryParam("token", "{token}")
+                .encode()
+                .buildAndExpand(rawToken)
+                .toUriString();
     }
 
     private String generateSecureToken() {
