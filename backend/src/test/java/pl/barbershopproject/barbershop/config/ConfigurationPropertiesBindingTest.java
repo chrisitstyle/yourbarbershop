@@ -131,6 +131,35 @@ class ConfigurationPropertiesBindingTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"application.security.refresh-token-days", "application.security.jwt.access-token-lifetime",
+            "application.security.jwt.token-lifetime", "payment.link-validity-hours"})
+    void standardBindingRejectsNonPositiveDurations(String property) {
+        for (String value : new String[]{"0", "-1"}) {
+            withApplicationProperties().withPropertyValues(property + "=" + value).run(context ->
+                    assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(BindValidationException.class));
+        }
+    }
+
+    @Test
+    void standardBindingFallsBackForEmptyDefaultedDurations() {
+        withApplicationProperties().withPropertyValues("application.security.refresh-token-days=",
+                "payment.link-validity-hours=").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(RefreshTokenProperties.class).tokenLifetime()).isEqualTo(Duration.ofDays(14));
+            assertThat(context.getBean(PaymentLinkProperties.class).linkValidity()).isEqualTo(Duration.ofHours(24));
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application.security.jwt.access-token-lifetime=", "application.security.jwt.token-lifetime=",
+            "application.security.refresh-token-days=invalid", "application.security.jwt.access-token-lifetime=invalid",
+            "application.security.jwt.token-lifetime=invalid", "payment.link-validity-hours=invalid",
+            "application.security.refresh-cookie-same-site=", "payment.link-url="})
+    void standardBindingRejectsMalformedOrBlankSettings(String setting) {
+        withApplicationProperties().withPropertyValues(setting).run(context -> assertThat(context).hasFailed());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"stripe.secret-key", "stripe.webhook-secret"})
     void shouldRejectMissingStripeCredential(String missingProperty) {
         String configuredProperty = "stripe.secret-key".equals(missingProperty)

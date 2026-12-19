@@ -2,14 +2,19 @@ package pl.barbershopproject.barbershop.config;
 
 import jakarta.persistence.EntityManagerFactory;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.Banner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.event.ApplicationContextInitializedEvent;
 import org.springframework.boot.context.event.ApplicationPreparedEvent;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
@@ -44,6 +49,34 @@ class ApplicationStartupTest {
         String expected = profile.equals("dev") ? "Live Stripe" : "STRIPE_ALLOW_TEST_KEYS";
         assertRejected(Map.of("SPRING_PROFILES_ACTIVE", "test", "STRIPE_SECRET_KEY", "sk_test_" + UUID.randomUUID()),
                 expected, "--spring.profiles.active=" + profile, "--stripe.secret-key=" + key);
+    }
+
+    @ParameterizedTest
+    @MethodSource("pl.barbershopproject.barbershop.config.StartupConfigurationInitializerTest#invalidLifetimes")
+    void rejectsInvalidCommandLineLifetimeBeforeInfrastructure(String variable, String property, String value) {
+        var variables = StartupConfigurationInitializerTest.runtimeVariables();
+        variables.put(variable, "5");
+        assertRejected(variables, property, "--spring.profiles.active=dev", "--" + property + "=" + value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid", "", "  "})
+    void rejectsInvalidCommandLineSameSiteBeforeInfrastructure(String value) {
+        String property = "application.security.refresh-cookie-same-site";
+        assertRejected(StartupConfigurationInitializerTest.runtimeVariables(), property,
+                "--spring.profiles.active=dev", "--" + property + "=" + value);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void rejectedDurationAndCredentialsStayOutOfStartupLogs(CapturedOutput output) {
+        var variables = StartupConfigurationInitializerTest.runtimeVariables();
+        String marker = UUID.randomUUID().toString();
+        variables.put("PAYMENT_LINK_VALIDITY_HOURS", marker);
+        assertRejected(variables, "payment.link-validity-hours", "--spring.profiles.active=dev");
+        assertThat(output.getAll()).contains("payment.link-validity-hours")
+                .doesNotContain(marker, variables.get("JWT_SECRET_KEY").toString(),
+                        variables.get("PAYMENT_LINK_SECRET").toString());
     }
 
     @ParameterizedTest

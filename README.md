@@ -202,7 +202,11 @@ The command prints a webhook signing secret beginning with `whsec_`. Use that va
 
 Spring Boot loads `application.properties` and applies the active profile's overrides. Activate exactly one environment. The executable application accepts `dev` or `prod`. Missing, unknown and combined profiles are rejected, including `dev,prod` in either order. Setting `spring.profiles.default` alone does not select an active profile.
 
-**Startup checks** - The application entry point registers an `ApplicationContextInitializer`. It validates the effective environment after Config Data, OS variables and command-line overrides have been applied. Invalid settings stop startup before application bean definitions are loaded, so the backend cannot open a database pool, run Flyway, initialize Hibernate or start scheduled jobs. The Docker entry point still waits for the database TCP port before launching Java.
+**Startup checks** - The application entry point registers an `ApplicationContextInitializer`. It checks effective settings after Config Data, OS variables and command-line overrides have been applied. Failures in these checks stop the backend before it creates a database pool, runs Flyway, initializes Hibernate or starts scheduled jobs. The Docker entry point still waits for the database TCP port before launching Java.
+
+- In `dev` and `prod`, startup checks the active profile, required credentials, JWT key encoding and length, Stripe API key mode and the constraints on `JwtProperties`, `RefreshTokenProperties` and `PaymentLinkProperties`. These include positive lifetimes, refresh cookie compatibility and a non-blank payment link URL.
+- In `prod`, the initializer also enforces the production safeguards and URL rules below.
+- Other constraints, including checkout reconciliation intervals and batch sizes, are checked when Spring creates the corresponding configuration beans. These errors can surface after Flyway has run. Startup checks do not verify external credentials or service availability.
 
 Only the test classpath registers the test initializer through `META-INF/spring.factories`. It accepts `test` or `integration-test` and checks configured Stripe API keys. The executable JAR rejects both test profiles. Use Gradle for tests.
 
@@ -240,7 +244,7 @@ Production uses `https://api.stripe.com`. Startup checks the key format locally 
 
 - Keep `REFRESH_COOKIE_SECURE=true` and `REFRESH_COOKIE_SAME_SITE=None` for cross-site HTTPS refresh requests. The cookie remains HttpOnly and scoped to `/auth`.
 - Leave Swagger UI, OpenAPI and SQL output disabled. Enable Flyway with only `classpath:db/migration`. Use `validate` or `none` for Hibernate DDL mode and remove native schema generation overrides.
-- Public URLs must be absolute HTTPS URLs with a host and no embedded credentials. Localhost, loopback and unspecified addresses are rejected. The checks do not resolve DNS. Internal MySQL and Valkey hosts can still use localhost.
+- Public URLs must be absolute HTTPS URLs with a host and no embedded credentials. Startup rejects localhost, loopback and unspecified addresses and ambiguous IP literals. Private IP ranges are allowed. The checks do not resolve DNS or verify public reachability. Internal MySQL and Valkey hosts can still use localhost.
 
 **Production URLs**
 
@@ -253,11 +257,22 @@ Production uses `https://api.stripe.com`. Startup checks the key format locally 
 | `STRIPE_CANCEL_URL` | `/payment/cancel` |
 | `PAYMENT_LINK_URL` | `/payment` (the backend appends the signed token) |
 
+**JWT, refresh tokens and payment links**
+
+In `dev` and `prod`, omit a lifetime setting to use its default. Each configured lifetime must be a positive Spring Boot duration. Bare numbers use the units below. Explicit units such as `30m` and ISO-8601 durations such as `PT1H` are also supported.
+
+| Variable | Spring property | Default |
+| --- | --- | --- |
+| `JWT_ACCESS_EXPIRATION_MINUTES` | `application.security.jwt.access-token-lifetime` | 15 minutes |
+| `JWT_EXPIRATION_HOURS` (legacy) | `application.security.jwt.token-lifetime` | 8 hours |
+| `REFRESH_TOKEN_DAYS` | `application.security.refresh-token-days` | 14 days |
+| `PAYMENT_LINK_VALIDITY_HOURS` | `payment.link-validity-hours` | 24 hours |
+
+`REFRESH_COOKIE_SECURE` and `REFRESH_COOKIE_SAME_SITE` override the profile defaults. SameSite accepts `Strict`, `Lax` or `None` (case-insensitive). `None` requires Secure. Production requires both Secure and `None`. Refresh cookies are HttpOnly and scoped to `/auth`.
+
 **Optional settings**
 
 - `MYSQL_DATABASE` defaults to `yourbarbershop`. Use `SPRING_DATASOURCE_URL` to override the complete JDBC URL. MySQL and Valkey default to localhost for manual runs. `VALKEY_HOST` and `VALKEY_PORT` override the cache and email OTP store connection (default port 6379).
-- `JWT_ACCESS_EXPIRATION_MINUTES` defaults to 15 and the legacy `JWT_EXPIRATION_HOURS` to 8. `REFRESH_TOKEN_DAYS` defaults to 14. `REFRESH_COOKIE_SECURE` and `REFRESH_COOKIE_SAME_SITE` override the table defaults. Keep Secure enabled with SameSite=None for cross-site HTTPS. Refresh cookies are HttpOnly and scoped to `/auth`.
-- `PAYMENT_LINK_VALIDITY_HOURS` defaults to 24.
 - `CHECKOUT_RECONCILIATION_ENABLED` controls checkout recovery. Defaults are `CHECKOUT_RECONCILIATION_INTERVAL=1m`, `CHECKOUT_HOLD=15m`, `CHECKOUT_BATCH_SIZE=50`, `CHECKOUT_MAX_ATTEMPTS=6`, `CHECKOUT_RETRY_DELAY=2m` and `CHECKOUT_INTERVENTION_TIME=1h`.
 - `REFUND_RECONCILIATION_ENABLED` controls refund polling. When enabled, the initial and fixed delays are five minutes and the minimum refund age is two minutes.
 
@@ -265,6 +280,7 @@ Production uses `https://api.stripe.com`. Startup checks the key format locally 
 
 - For profile errors, check `SPRING_PROFILES_ACTIVE`, IntelliJ active profiles, `spring.profiles.include` and command-line arguments. Remove conflicting settings.
 - For a missing credential, set the named property through the corresponding deployment variable. Use a valid Base64 JWT key and keep webhook and API credentials separate.
+- For a lifetime error, check the effective Spring property and the corresponding environment variable. Remove an empty override to restore the default. Blank, malformed, zero and negative durations stop startup.
 - For an invalid redirect, check the payment base and individual URL overrides. Restore the Google and GitHub callback properties to the paths derived from `PUBLIC_BACKEND_URL`.
 - Spring Boot does not load `.env` automatically. Check the active profile and working directory if variables are missing. OS environment variables override Config Data, including imported files. Java system properties and command-line overrides can take precedence over OS variables. Check the effective overrides if cookies, redirects or scheduler settings differ from the table. Never print the environment to diagnose configuration.
 

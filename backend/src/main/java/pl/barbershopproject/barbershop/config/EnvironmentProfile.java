@@ -21,7 +21,13 @@ enum EnvironmentProfile {
         return this == TEST || this == INTEGRATION_TEST;
     }
 
-    /** Rejects ambiguous or unrecognized profiles without echoing arbitrary configuration input. */
+    /**
+     * Resolves the sole explicit profile. Each initializer decides which profiles it permits.
+     *
+     * @param environment effective Spring environment after profile activation
+     * @return the active dev, prod, test or integration-test profile
+     * @throws IllegalStateException if no profile, multiple profiles or an unknown profile is active
+     */
     static EnvironmentProfile require(Environment environment) {
         String[] active = environment.getActiveProfiles();
         if (active.length == 0) {

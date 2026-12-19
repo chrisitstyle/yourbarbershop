@@ -13,7 +13,14 @@ final class StripeConfigurationValidator {
     private StripeConfigurationValidator() {
     }
 
-    /** Test slices may omit Stripe entirely. Any configured key must match the environment. */
+    /**
+     * Checks secret and restricted API key formats before refresh. Live keys require prod.
+     * Test keys in prod require explicit opt-in. Only the test profile may omit the key.
+     *
+     * @param binder source of the effective API key and test-mode opt-in
+     * @param profile sole active environment
+     * @throws IllegalStateException if the key is missing, malformed or disallowed for the profile
+     */
     static void validate(Binder binder, EnvironmentProfile profile) {
         var configured = binder.bind("stripe.secret-key", String.class);
         if (profile == EnvironmentProfile.TEST && !configured.isBound()) {

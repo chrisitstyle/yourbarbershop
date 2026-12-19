@@ -14,6 +14,14 @@ final class ProductionConfigurationValidator {
     private ProductionConfigurationValidator() {
     }
 
+    /**
+     * Checks production cookies, API documentation, SQL output, schema management and
+     * Stripe, payment and OAuth2 destinations before context refresh.
+     *
+     * @param environment source of the deployment's frontend and backend base URLs
+     * @param binder resolves effective settings including command-line overrides
+     * @throws IllegalStateException if a production safeguard is violated
+     */
     static void validate(Environment environment, Binder binder) {
         requireSetting(binder, "application.security.refresh-cookie-secure", "true");
         requireSetting(binder, "application.security.refresh-cookie-same-site", "None");

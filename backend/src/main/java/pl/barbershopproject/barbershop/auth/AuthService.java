@@ -164,6 +164,7 @@ public class AuthService {
      * Uses the profile's trusted origin so request headers and payment settings cannot redirect
      * the reset token. Expanding after encoding treats the token as a single query value.
      *
+     * @param rawToken unencoded, single-use token whose hash is stored for verification
      * @return the sensitive URL for the reset email, which must never be logged
      */
     String buildPasswordResetUrl(String rawToken) {

@@ -14,7 +14,13 @@ final class PublicUrlValidator {
     private PublicUrlValidator() {
     }
 
-    /** A base must allow a path segment to be appended without changing a query or fragment. */
+    /**
+     * Requires an HTTPS base to which a callback path or payment token can be appended.
+     *
+     * @param property safe configuration name for diagnostics
+     * @param value candidate base URL
+     * @throws IllegalStateException if the HTTPS check fails or the base has a query, fragment or trailing slash
+     */
     static void requireBase(String property, String value) {
         URI uri = requireHttps(property, value);
         if (uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getRawPath().endsWith("/")) {
@@ -22,7 +28,15 @@ final class PublicUrlValidator {
         }
     }
 
-    /** Rejects ambiguous authorities and never attaches the source URI to a diagnostic. */
+    /**
+     * Rejects embedded credentials, invalid ports, localhost, loopback, unspecified addresses
+     * and ambiguous IP literals. Private addresses are allowed. No DNS or reachability check is made.
+     *
+     * @param property safe configuration name for diagnostics
+     * @param value candidate URL, excluded from error messages
+     * @return the parsed absolute HTTPS URI
+     * @throws IllegalStateException if the URI is malformed or violates the production URL policy
+     */
     static URI requireHttps(String property, String value) {
         URI uri;
         try {
@@ -33,13 +47,13 @@ final class PublicUrlValidator {
         String host = uri.getHost();
         if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null || uri.getRawUserInfo() != null
                 || uri.getRawAuthority().endsWith(":") || uri.getPort() == 0 || uri.getPort() > 65535
-                || !isPublicHost(host)) {
+                || !isAllowedProductionHost(host)) {
             throw invalidUrl(property);
         }
         return uri;
     }
 
-    private static boolean isPublicHost(String host) {
+    private static boolean isAllowedProductionHost(String host) {
         String name = host.toLowerCase(Locale.ROOT);
         if (name.endsWith(".")) {
             name = name.substring(0, name.length() - 1);

@@ -3,17 +3,25 @@ package pl.barbershopproject.barbershop.config;
 import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenConfiguration;
+import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenProperties;
+import pl.barbershopproject.barbershop.payment.link.PaymentLinkConfiguration;
+import pl.barbershopproject.barbershop.payment.link.PaymentLinkProperties;
 
+import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,16 +35,7 @@ class StartupConfigurationInitializerTest {
     }
 
     private static ApplicationContextRunner runtime(String profile, Map<String, Object> overrides) {
-        Map<String, Object> variables = new HashMap<>();
-        for (String name : new String[]{"MYSQL_USERNAME", "MYSQL_PASSWORD", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
-                "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GOOGLE_RECAPTCHA_SECRET", "MAIL_USERNAME",
-                "MAIL_PASSWORD", "STRIPE_WEBHOOK_SECRET", "PAYMENT_LINK_SECRET"}) {
-            variables.put(name, UUID.randomUUID().toString());
-        }
-        variables.put("JWT_SECRET_KEY", Base64.getEncoder().encodeToString(new byte[32]));
-        variables.put("STRIPE_SECRET_KEY", "sk_test_" + UUID.randomUUID());
-        variables.put("STRIPE_ALLOW_TEST_KEYS", "true");
-        variables.put("PUBLIC_BACKEND_URL", "https://api.example");
+        var variables = runtimeVariables();
         variables.putAll(overrides);
         return new ApplicationContextRunner()
                 .withInitializer(context -> {
@@ -48,6 +47,83 @@ class StartupConfigurationInitializerTest {
                 .withPropertyValues("spring.config.location=file:./src/main/resources/", "spring.profiles.active=" + profile)
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withInitializer(new StartupConfigurationInitializer());
+    }
+
+    static Map<String, Object> runtimeVariables() {
+        Map<String, Object> variables = new HashMap<>();
+        for (String name : new String[]{"MYSQL_USERNAME", "MYSQL_PASSWORD", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+                "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GOOGLE_RECAPTCHA_SECRET", "MAIL_USERNAME",
+                "MAIL_PASSWORD", "STRIPE_WEBHOOK_SECRET", "PAYMENT_LINK_SECRET"}) {
+            variables.put(name, UUID.randomUUID().toString());
+        }
+        variables.put("JWT_SECRET_KEY", Base64.getEncoder().encodeToString(new byte[32]));
+        variables.put("STRIPE_SECRET_KEY", "sk_test_" + UUID.randomUUID());
+        variables.put("STRIPE_ALLOW_TEST_KEYS", "true");
+        variables.put("PUBLIC_BACKEND_URL", "https://api.example");
+        return variables;
+    }
+
+    static Stream<Arguments> invalidLifetimes() {
+        return Map.of("REFRESH_TOKEN_DAYS", "application.security.refresh-token-days",
+                        "JWT_ACCESS_EXPIRATION_MINUTES", "application.security.jwt.access-token-lifetime",
+                        "JWT_EXPIRATION_HOURS", "application.security.jwt.token-lifetime",
+                        "PAYMENT_LINK_VALIDITY_HOURS", "payment.link-validity-hours")
+                .entrySet().stream().flatMap(setting -> Stream.of("0", "-1", "invalid", "", "  ")
+                        .map(value -> Arguments.of(setting.getKey(), setting.getValue(), value)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidLifetimes")
+    void rejectsLifetimeFromEnvironmentBeforeRefresh(String variable, String property, String value) {
+        config("dev", Map.of(variable, value)).run(context -> assertThat(context.getStartupFailure())
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining(property).hasNoCause());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidLifetimes")
+    void rejectsDirectLifetimeOverrideBeforeRefresh(String variable, String property, String value) {
+        config("prod", Map.of(variable, "5")).withPropertyValues(property + "=" + value)
+                .run(context -> assertThat(context.getStartupFailure())
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining(property).hasNoCause());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  ", "invalid"})
+    void rejectsInvalidSameSiteBeforeRefresh(String value) {
+        config("dev", Map.of("REFRESH_COOKIE_SAME_SITE", value))
+                .run(context -> assertThat(context.getStartupFailure())
+                        .isInstanceOf(IllegalStateException.class).hasNoCause());
+    }
+
+    @Test
+    void rejectsBlankPaymentLinkUrlBeforeRefresh() {
+        config("dev", Map.of("PAYMENT_LINK_URL", ""))
+                .run(context -> assertThat(context.getStartupFailure())
+                        .isInstanceOf(IllegalStateException.class).hasNoCause());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dev", "prod"})
+    void acceptsDefaultAndExplicitLifetimesWithTheirUnits(String profile) {
+        var runner = config(profile, Map.of()).withUserConfiguration(RefreshTokenConfiguration.class,
+                JwtConfiguration.class, PaymentLinkConfiguration.class);
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(RefreshTokenProperties.class).tokenLifetime()).isEqualTo(Duration.ofDays(14));
+            assertThat(context.getBean(JwtProperties.class).tokenLifetime()).isEqualTo(Duration.ofHours(8));
+            assertThat(context.getBean(JwtProperties.class).accessTokenLifetime()).isEqualTo(Duration.ofMinutes(15));
+            assertThat(context.getBean(PaymentLinkProperties.class).linkValidity()).isEqualTo(Duration.ofHours(24));
+        });
+        runner.withPropertyValues("application.security.refresh-token-days=21",
+                "application.security.jwt.token-lifetime=PT30M",
+                "application.security.jwt.access-token-lifetime=1ns",
+                "payment.link-validity-hours=2d").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(RefreshTokenProperties.class).tokenLifetime()).isEqualTo(Duration.ofDays(21));
+            assertThat(context.getBean(JwtProperties.class).tokenLifetime()).isEqualTo(Duration.ofMinutes(30));
+            assertThat(context.getBean(JwtProperties.class).accessTokenLifetime()).isEqualTo(Duration.ofNanos(1));
+            assertThat(context.getBean(PaymentLinkProperties.class).linkValidity()).isEqualTo(Duration.ofDays(2));
+        });
     }
 
     @ParameterizedTest

@@ -12,7 +12,8 @@ class PublicUrlValidatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"https://payments.example/payment", "https://localhost.example.com",
-            "HTTPS://example.org:8443/path", "https://203.0.113.1", "https://[2001:db8::1]"})
+            "HTTPS://example.org:8443/path", "https://203.0.113.1", "https://[2001:db8::1]",
+            "https://10.1.2.3", "https://192.168.10.1", "https://[fd00::1]"})
     void acceptsHttpsDestinationsWithoutResolvingNames(String url) {
         assertThatNoException().isThrownBy(() -> PublicUrlValidator.requireBase("PAYMENT_LINK_URL", url));
     }
