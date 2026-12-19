@@ -40,7 +40,7 @@ class ConfigurationPropertiesBindingTest {
     @ParameterizedTest
     @CsvSource({"'', https://yourbarbershop.vercel.app", "prod, https://yourbarbershop.vercel.app",
             "dev, http://localhost:3000", "'dev,prod', https://yourbarbershop.vercel.app"})
-    void onlyDevTrustsLocalhostRegardlessOfPaymentFrontendUrl(String profiles, String expected) {
+    void isolatedWebConfigTrustsLocalhostOnlyForDevEvenWithoutStartupChecks(String profiles, String expected) {
         String conflicting = profiles.equals("dev") ? "https://yourbarbershop.vercel.app" : "http://localhost:3000";
         withEnvironment(Map.of("FRONTEND_URL", conflicting))
                 .withPropertyValues("spring.profiles.active=" + profiles, "spring.profiles.default=dev")

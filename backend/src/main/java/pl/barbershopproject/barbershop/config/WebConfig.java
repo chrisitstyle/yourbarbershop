@@ -7,15 +7,12 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-import java.util.List;
-
 @Configuration
 class WebConfig {
 
     @Bean
     TrustedFrontend trustedFrontend(Environment environment) {
-        var activeProfiles = List.of(environment.getActiveProfiles());
-        return activeProfiles.contains("dev") && !activeProfiles.contains("prod")
+        return EnvironmentProfile.DEV.isSoleProfile(environment)
                 ? TrustedFrontend.LOCAL : TrustedFrontend.PRODUCTION;
     }
 

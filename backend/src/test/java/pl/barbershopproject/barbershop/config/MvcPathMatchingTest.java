@@ -11,6 +11,7 @@ import org.springframework.web.util.pattern.PathPatternParser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** Tests the MVC parser in isolation, including the shared defaults before any profile overrides. */
 class MvcPathMatchingTest {
 
     @ParameterizedTest

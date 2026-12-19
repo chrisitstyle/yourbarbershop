@@ -200,11 +200,14 @@ The command prints a webhook signing secret beginning with `whsec_`. Use that va
 
 ### Spring Boot configuration
 
-Spring Boot loads `application.properties` and applies the active profile's overrides. The backend does not select a runtime profile automatically. Choose one profile per deployment. Without a profile the shared settings apply, including core migrations and an enabled checkout scheduler. No local payment URL is supplied. Combining profiles can apply development settings to a production database.
+Spring Boot loads `application.properties` and applies the active profile's overrides. Activate exactly one environment. The executable application accepts `dev` or `prod`. Missing, unknown and combined profiles are rejected, including `dev,prod` in either order. Setting `spring.profiles.default` alone does not select an active profile.
+
+**Startup checks** - The application entry point registers an `ApplicationContextInitializer`. It validates the effective environment after Config Data, OS variables and command-line overrides have been applied. Invalid settings stop startup before application bean definitions are loaded, so the backend cannot open a database pool, run Flyway, initialize Hibernate or start scheduled jobs. The Docker entry point still waits for the database TCP port before launching Java.
+
+Only the test classpath registers the test initializer through `META-INF/spring.factories`. It accepts `test` or `integration-test` and checks configured Stripe API keys. The executable JAR rejects both test profiles. Use Gradle for tests.
 
 | Environment | SQL output | OpenAPI and Swagger UI | Flyway locations | Refresh cookie Secure / SameSite | Checkout / refund jobs |
 | --- | --- | --- | --- | --- | --- |
-| Shared defaults | Off | Off | Core | true / None | On / Off |
 | `dev` | On | On | Core + sample data | false / Lax | On / On |
 | `prod` | Off | Off | Core | true / None | On / Off |
 | `test` | Off | Off | Core | true / None | Off / Off |
@@ -224,10 +227,25 @@ Core migrations live in `db/migration`. Runtime profiles use Flyway baseline-on-
 | Stripe | Set `STRIPE_SECRET_KEY` and the separate signing secret `STRIPE_WEBHOOK_SECRET`. Use test credentials for local development. |
 | Payment retries | Set `PAYMENT_LINK_SECRET` to a separate, long random value. |
 
+**Stripe key modes**
+
+| Environment | Accepted API keys |
+| --- | --- |
+| `dev`, `test`, `integration-test` | Test secret or restricted keys with the `sk_test_` or `rk_test_` prefix. A test slice without Stripe can omit the key. |
+| `prod` | Live keys with the `sk_live_` or `rk_live_` prefix. To verify a deployment with a test key, explicitly set `STRIPE_ALLOW_TEST_KEYS=true` and remove it after verification. |
+
+Production uses `https://api.stripe.com`. Startup checks the key format locally without making a Stripe request. The webhook signing secret is separate and must match the configured endpoint. Keep payment data for test and live modes in separate databases.
+
+**Production safeguards**
+
+- Keep `REFRESH_COOKIE_SECURE=true` and `REFRESH_COOKIE_SAME_SITE=None` for cross-site HTTPS refresh requests. The cookie remains HttpOnly and scoped to `/auth`.
+- Leave Swagger UI, OpenAPI and SQL output disabled. Enable Flyway with only `classpath:db/migration`. Use `validate` or `none` for Hibernate DDL mode and remove native schema generation overrides.
+- Public URLs must be absolute HTTPS URLs with a host and no embedded credentials. Localhost, loopback and unspecified addresses are rejected. The checks do not resolve DNS. Internal MySQL and Valkey hosts can still use localhost.
+
 **Production URLs**
 
 - In `prod`, set `PUBLIC_BACKEND_URL` to the public HTTPS backend base without a trailing slash. Register `${PUBLIC_BACKEND_URL}/login/oauth2/code/google` and `${PUBLIC_BACKEND_URL}/login/oauth2/code/github` with the respective providers. Local callbacks use the request base URL.
-- Set `FRONTEND_URL` to the HTTPS payment frontend base without a trailing slash, or supply all three complete URLs below. Only `dev` defaults to `http://localhost:3000`. These settings do not grant browser trust or change OAuth2 redirects to the frontend.
+- Set `FRONTEND_URL` to the HTTPS payment frontend base without a trailing slash, or supply all three complete URLs below. Only `dev` defaults to `http://localhost:3000`. In production a supplied base is always checked, even if all three URLs are overridden. Omit query strings, fragments and trailing slashes from base URLs, including `PAYMENT_LINK_URL`. These settings do not grant browser trust or change OAuth2 redirects to the frontend.
 
 | Override | Default relative to `FRONTEND_URL` |
 | --- | --- |
@@ -243,7 +261,12 @@ Core migrations live in `db/migration`. Runtime profiles use Flyway baseline-on-
 - `CHECKOUT_RECONCILIATION_ENABLED` controls checkout recovery. Defaults are `CHECKOUT_RECONCILIATION_INTERVAL=1m`, `CHECKOUT_HOLD=15m`, `CHECKOUT_BATCH_SIZE=50`, `CHECKOUT_MAX_ATTEMPTS=6`, `CHECKOUT_RETRY_DELAY=2m` and `CHECKOUT_INTERVENTION_TIME=1h`.
 - `REFUND_RECONCILIATION_ENABLED` controls refund polling. When enabled, the initial and fixed delays are five minutes and the minimum refund age is two minutes.
 
-**Troubleshooting** - Spring Boot does not load `.env` automatically. Check the active profile and working directory if variables are missing. OS environment variables override Config Data, including imported files. Java system properties and command-line overrides can take precedence over OS variables. Check the effective overrides if cookies, redirects or scheduler settings differ from the table. Never print the environment to diagnose configuration.
+**Troubleshooting**
+
+- For profile errors, check `SPRING_PROFILES_ACTIVE`, IntelliJ active profiles, `spring.profiles.include` and command-line arguments. Remove conflicting settings.
+- For a missing credential, set the named property through the corresponding deployment variable. Use a valid Base64 JWT key and keep webhook and API credentials separate.
+- For an invalid redirect, check the payment base and individual URL overrides. Restore the Google and GitHub callback properties to the paths derived from `PUBLIC_BACKEND_URL`.
+- Spring Boot does not load `.env` automatically. Check the active profile and working directory if variables are missing. OS environment variables override Config Data, including imported files. Java system properties and command-line overrides can take precedence over OS variables. Check the effective overrides if cookies, redirects or scheduler settings differ from the table. Never print the environment to diagnose configuration.
 
 **Frontend configuration** - Create `frontend/.env` file:
 
@@ -285,10 +308,10 @@ The backend uses one trusted origin for credentialed CORS, authentication reques
 
 | Active Spring profiles | Trusted browser origin |
 | --- | --- |
-| `dev` without `prod` (including local Docker Compose) | `http://localhost:3000` |
-| No profile, `prod`, or any other combination without `dev` | `https://yourbarbershop.vercel.app` |
+| `dev` (including local Docker Compose) | `http://localhost:3000` |
+| `prod`, `test`, `integration-test` | `https://yourbarbershop.vercel.app` |
 
-`prod` takes precedence if both profiles are active. Localhost is blocked without `dev`, even when `FRONTEND_URL` points to localhost. That variable supplies payment URLs and cannot extend browser trust. Preview domains are not trusted.
+Localhost is blocked without `dev`, even when `FRONTEND_URL` points to localhost. That variable supplies payment URLs and cannot extend browser trust. Preview domains are not trusted.
 
 The following POST requests require a single trusted `Origin` header, or a valid `Referer` from that origin when `Origin` is absent.
 
@@ -790,7 +813,7 @@ yourbarbershop/
 │   │   ├── db/dev-migration/          # Development sample data
 │   │   ├── application.properties     # Shared runtime settings
 │   │   ├── application-dev.properties # Local development overrides
-│   │   └── application-prod.properties # Production OAuth2 callbacks
+│   │   └── application-prod.properties # Production callbacks and Stripe policy
 │   ├── src/test/resources/            # Isolated test profiles
 │   ├── .env                           # Backend environment variables (not in git)
 │   └── build.gradle                   # Gradle build configuration

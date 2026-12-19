@@ -29,9 +29,14 @@ public class JwtService {
     public JwtService(Clock clock, JwtProperties jwtProperties) {
         this.clock = clock;
         this.jwtProperties = jwtProperties;
+        this.signingKey = decodeSigningKey(jwtProperties.signingSecret());
+    }
+
+    /** Shares the signing key requirements with startup checks without exposing decoder input. */
+    static SecretKey decodeSigningKey(String encodedKey) {
         try {
-            this.signingKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtProperties.signingSecret()));
-        } catch (DecodingException | WeakKeyException exception) {
+            return Keys.hmacShaKeyFor(Decoders.BASE64.decode(encodedKey));
+        } catch (DecodingException | WeakKeyException | IllegalArgumentException _) {
             throw new IllegalArgumentException("JWT_SECRET_KEY must be a Base64-encoded key of at least 256 bits");
         }
     }
