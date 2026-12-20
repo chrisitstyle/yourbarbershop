@@ -78,7 +78,7 @@ services:
     image: valkey/valkey:8.0-alpine
     container_name: barbershop-valkey
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - barbershop-valkey_data:/data
     networks:
@@ -93,7 +93,7 @@ services:
     image: mysql:8.0
     container_name: barbershop-db
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-yourbarbershop}

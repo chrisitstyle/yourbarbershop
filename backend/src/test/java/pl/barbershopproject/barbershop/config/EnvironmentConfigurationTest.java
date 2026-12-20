@@ -56,6 +56,32 @@ class EnvironmentConfigurationTest {
         });
     }
 
+    @ParameterizedTest
+    @CsvSource({"dev, 127.0.0.1", "prod, localhost"})
+    void onlyDevDefaultsToIpv4Loopback(String profile, String host) {
+        config("main", Map.of("MYSQL_DATABASE", "local_test"))
+                .withPropertyValues("spring.profiles.active=" + profile).run(context -> {
+                    var env = context.getEnvironment();
+                    assertThat(env.getProperty("spring.datasource.url")).isEqualTo(
+                            "jdbc:mysql://" + host + ":3306/local_test?sessionVariables=sql_mode='NO_ENGINE_SUBSTITUTION'"
+                                    + "&jdbcCompliantTruncation=false");
+                    assertThat(env.getProperty("spring.data.redis.host")).isEqualTo(host);
+                    assertThat(env.getProperty("spring.data.redis.port")).isEqualTo("6379");
+                });
+    }
+
+    @Test
+    void devHonorsExplicitDatabaseAndValkeyAddresses() {
+        String jdbcUrl = "jdbc:mysql://database:3306/override";
+        config("main", Map.of("SPRING_DATASOURCE_URL", jdbcUrl, "VALKEY_HOST", "valkey", "VALKEY_PORT", "6380"))
+                .withPropertyValues("spring.profiles.active=dev").run(context -> {
+                    var env = context.getEnvironment();
+                    assertThat(env.getProperty("spring.datasource.url")).isEqualTo(jdbcUrl);
+                    assertThat(env.getProperty("spring.data.redis.host")).isEqualTo("valkey");
+                    assertThat(env.getProperty("spring.data.redis.port")).isEqualTo("6380");
+                });
+    }
+
     @Test
     void testResourcesSelectTestWithoutImportingRuntimeDefaults() {
         config("test", Map.of()).run(context -> {

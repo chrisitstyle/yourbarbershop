@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,7 +22,9 @@ const dumpPath = join("backend", "dev", "database", dumpName);
 const project = "ybcheck-" + randomUUID();
 const temp = mkdtempSync(join(tmpdir(), "ybcheck-"));
 const work = join(temp, "project");
-const services = ["backend", "database", "frontend", "valkey"];
+const ports = { backend: 8080, database: 3306, frontend: 3000, valkey: 6379 };
+const services = Object.keys(ports);
+const loopback = "127.0.0.1";
 const images = ["frontend", "backend"].map(name => project + "-" + name);
 const marker = "YB_PRIVATE_CANARY_";
 const jwt = Buffer.from(marker + "synthetic_signing_material").toString("base64");
@@ -123,6 +126,15 @@ function checkConfiguration() {
   step = "Compose without .env or backend settings";
   const config = model();
   check(!config.services.backend.environment.JWT_SECRET_KEY, "unexpected JWT default");
+  for (const name of ["database", "valkey"]) {
+    const service = config.services[name];
+    const [binding] = service.ports ?? [];
+    check(service.ports?.length === 1 && binding.host_ip === loopback && binding.protocol === "tcp" &&
+      binding.target === ports[name] && Number(binding.published) === ports[name], name + " must publish only on IPv4 loopback");
+    check(service.healthcheck?.test?.length && config.services.backend.depends_on[name]?.condition === "service_healthy",
+      name + " must gate backend startup on health");
+    console.log("PASS Compose " + name + " " + binding.host_ip + ":" + binding.published + " -> " + binding.target);
+  }
   writeFixture(database);
   compose("config", "--quiet");
   step = "Compose root .env and optional defaults";
@@ -186,12 +198,16 @@ function isolateStack() {
   step = "resource isolation";
   const host = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").trim();
   check(/^(unix|npipe):/.test(host), "local Docker socket required");
+  // Docker does not publish ports on internal-only networks. Keep both app processes offline.
+  const infrastructure = ["database", "valkey"];
   const override = services.map(name => [
     "  " + name + ":", "    container_name: !reset null",
-    "    ports: !override " + (name === "frontend" ? '["127.0.0.1::3000"]' :
-      name === "backend" ? '["127.0.0.1::8080"]' : "[]"),
+    ...(infrastructure.includes(name) ? ["    networks: [host-checks]"] : []),
+    '    ports: !override ["' + loopback + '::' + ports[name] + '"]',
   ].join("\n"));
-  writeFileSync(join(work, "test.yml"), ["services:", ...override, "networks:", "  app-network:", "    internal: true", ""].join("\n"));
+  writeFileSync(join(work, "test.yml"), [
+    "services:", ...override, "networks:", "  app-network:", "    internal: true", "  host-checks:", "    driver: bridge", "",
+  ].join("\n"));
   files.push("-f", "test.yml");
   const config = model();
   checkModel(config, expected);
@@ -204,7 +220,10 @@ function isolateStack() {
   check(config.networks["app-network"].internal, "external network");
   for (const [name, service] of Object.entries(config.services)) {
     check(!service.container_name && !service.network_mode && !service.privileged && !service.volumes_from, "unsafe container");
-    check((service.ports ?? []).every(p => p.host_ip === "127.0.0.1" && !p.published), "unsafe port");
+    const networks = infrastructure.includes(name) ? "app-network,host-checks" : "app-network";
+    check(Object.keys(service.networks).sort().join() === networks, "unexpected service network");
+    check(service.ports?.length === 1 && service.ports.every(p =>
+      p.host_ip === loopback && !p.published && p.target === ports[name] && p.protocol === "tcp"), "unsafe port");
     check((service.volumes ?? []).every(v => v.type === "volume" && Object.hasOwn(config.volumes, v.source)), "unsafe mount");
     if (name === "frontend" || name === "backend") {
       check(!service.image && !service.build.args && !service.build.secrets &&
@@ -298,7 +317,35 @@ function environment(entries) {
   }));
 }
 
-function checkContainers() {
+// Check the MySQL protocol greeting and Valkey PONG through the actual host bindings.
+// The DEV backend separately exercises authenticated JDBC, Flyway and the cache over Docker DNS.
+async function checkHostConnection(service, container) {
+  const published = Object.entries(container.NetworkSettings.Ports).filter(([, bindings]) => bindings?.length);
+  check(published.length === 1 && published[0][0] === ports[service] + "/tcp", service + " unexpected port");
+  const bindings = published[0][1];
+  const port = Number(bindings[0].HostPort);
+  check(bindings.length === 1 && bindings[0].HostIp === loopback && port > 0 && !Object.values(ports).includes(port),
+    service + " unsafe host binding");
+
+  const socket = createConnection({ host: loopback, port });
+  socket.setTimeout(5000, () => socket.destroy(new IsolationError(service + " host timeout")));
+  try {
+    if (service === "valkey") socket.write("PING\r\n");
+    let response = Buffer.alloc(0);
+    for await (const chunk of socket) {
+      response = Buffer.concat([response, chunk]);
+      if (response.length >= 7) break;
+    }
+    const valid = service === "database" ? response[3] === 0 && response[4] === 10 :
+      response.toString() === "+PONG\r\n";
+    check(valid, service + " invalid host response");
+    console.log("PASS host " + service + " " + loopback + ":" + port + " -> " + ports[service]);
+  } finally {
+    socket.destroy();
+  }
+}
+
+async function checkContainers() {
   for (const service of services) {
     step = "runtime " + service;
     const id = compose("ps", "-q", service).trim();
@@ -320,6 +367,7 @@ function checkContainers() {
     check(container.Mounts.every(m => m.Type === "volume" && m.Name.startsWith(project + "_")), "unexpected mount");
     if (service === "database" || service === "valkey") {
       check(container.State.Health?.Status === "healthy", "healthcheck failed");
+      await checkHostConnection(service, container);
     } else {
       const location = service === "frontend" ? "/frontend" : "/app";
       inside(service, "sh", "-ec", 'for file do test ! -e "$file"; done', "check", ...probes.map(p => location + "/" + p));
@@ -420,12 +468,18 @@ async function runtime() {
     checkPartialConfiguration();
     step = "isolated DEV startup";
     compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "180");
-    checkContainers();
+    await checkContainers();
     await checkConnections();
     checkBundle();
   } finally {
     writeFixture(database);
-    compose("down", "--volumes", "--rmi", "local");
+    compose("down", "--rmi", "local");
+    const volumes = docker("volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + project);
+    const expectedVolumes = Object.values(model().volumes).map(volume => volume.name);
+    for (const name of volumes.trim().split(/\r?\n/).filter(Boolean)) {
+      check(name.startsWith(project + "_") && expectedVolumes.includes(name), "unexpected test volume");
+      docker("volume", "rm", name);
+    }
     checkNoResources();
     console.log("PASS isolated cleanup");
   }
