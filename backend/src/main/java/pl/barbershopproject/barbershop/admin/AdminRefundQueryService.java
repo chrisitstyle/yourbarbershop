@@ -1,32 +1,23 @@
 
 package pl.barbershopproject.barbershop.admin;
 
-import jakarta.persistence.criteria.Join;
-import jakarta.persistence.criteria.JoinType;
-import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundHistoryItemDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundHistoryResponseDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundHistorySummaryDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundResponseDTO;
-import pl.barbershopproject.barbershop.guestorder.GuestOrder;
-import pl.barbershopproject.barbershop.order.Order;
-import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefund;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.List;
 
 /**
  * Provides read-only access to refund details, history, and statistics.
@@ -101,55 +92,13 @@ public class AdminRefundQueryService {
                 Sort.by(Sort.Order.desc("requestedAt"),
                         Sort.Order.desc("idPaymentRefund")));
 
-        Specification<PaymentRefund> refundFilters = createRefundFilters(refundStatus, reservationId);
-
         Page<AdminRefundHistoryItemDTO> refundPage = paymentRefundRepository
-                        .findAll(refundFilters, pageable)
-                        .map(AdminRefundHistoryItemDTO::from);
+                .findRefundHistory(refundStatus, reservationId, pageable)
+                .map(AdminRefundHistoryItemDTO::fromHistoryRow);
 
         AdminRefundHistorySummaryDTO summary = getRefundHistorySummary();
 
         return AdminRefundHistoryResponseDTO.from(refundPage, summary);
-    }
-
-    /**
-     * Builds database-level filters for the refund history.
-     */
-    private Specification<PaymentRefund> createRefundFilters(
-            RefundStatus refundStatus,
-            Long reservationId
-    ) {
-        return (refundRoot, query, criteriaBuilder) -> {
-            List<Predicate> predicates = new ArrayList<>();
-
-            if (refundStatus != null) {
-                predicates.add(criteriaBuilder.equal(
-                                refundRoot.get("refundStatus"),
-                                refundStatus));
-            }
-
-            if (reservationId != null) {
-                Join<PaymentRefund, Payment> paymentJoin = refundRoot.join("payment");
-
-                Join<Payment, Order> registeredOrderJoin = paymentJoin.join("order", JoinType.LEFT);
-
-                Join<Payment, GuestOrder> guestOrderJoin = paymentJoin.join("guestOrder", JoinType.LEFT);
-
-                Predicate matchesRegisteredReservation = criteriaBuilder.equal(
-                                registeredOrderJoin.get("idOrder"),
-                                reservationId);
-
-                Predicate matchesGuestReservation = criteriaBuilder.equal(
-                                guestOrderJoin.get("idGuestOrder"),
-                                reservationId);
-
-                predicates.add(criteriaBuilder.or(
-                                matchesRegisteredReservation,
-                                matchesGuestReservation));
-            }
-
-            return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
-        };
     }
 
     /**

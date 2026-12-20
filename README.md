@@ -607,6 +607,18 @@ The dashboard displays:
 Administrators can also open refund details directly from
 cancelled online reservations.
 
+**Refund history queries and regression tests**
+
+The administrator history uses a scalar projection with one row per refund. A payment belongs to either a registered order or a guest order. The query left joins both reservation types and reads their IDs without loading the entities or triggering inverse payment lookups. The same numeric reservation ID can match both types. The page and its optional count share the same status and reservation filters. Results are ordered by request time and then refund ID, both descending.
+
+The three dashboard totals always cover all refunds. With an administrator JWT, a history request issues one authentication query, one page query, three summary queries and, when Spring Data cannot infer the total, one count query. This gives five or six statements regardless of how many refunds are returned.
+
+Run the following command from `backend` with Docker available to check the projection, pagination, JSON response and query counts against MySQL, including the order list regression tests.
+
+```bash
+./gradlew test --tests '*AdminRefundHistoryItemDTOTest' --tests '*AdminRefundControllerIntegrationTest' --tests '*PaymentRefundIntegrationTest' --tests '*PersistenceReadIntegrationTest'
+```
+
 **Refund email notifications:**
 
 When a refund transitions to `SUCCEEDED`, the backend sends

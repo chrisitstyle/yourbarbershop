@@ -7,6 +7,7 @@ import pl.barbershopproject.barbershop.order.AdminCancellationResult.Reservation
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefund;
+import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository.RefundHistoryRow;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 
 import java.math.BigDecimal;
@@ -68,13 +69,7 @@ public record AdminRefundHistoryItemDTO(
         Order registeredOrder = payment.getOrder();
         GuestOrder guestOrder = payment.getGuestOrder();
 
-        if ((registeredOrder == null) == (guestOrder == null)) {
-            throw new IllegalStateException("Refund payment must belong to exactly one reservation");
-        }
-
-        ReservationType reservationType = registeredOrder != null
-                ? ReservationType.REGISTERED
-                : ReservationType.GUEST;
+        ReservationType reservationType = reservationType(registeredOrder != null, guestOrder != null);
 
         Long reservationId = registeredOrder != null
                 ? registeredOrder.getIdOrder()
@@ -90,5 +85,23 @@ public record AdminRefundHistoryItemDTO(
                 refund.getRefundStatus(),
                 refund.getRequestedAt(),
                 refund.getCompletedAt(), refund.getLateCaptureId());
+    }
+
+    /** Maps the history projection without dereferencing a payment or reservation entity. */
+    public static AdminRefundHistoryItemDTO fromHistoryRow(RefundHistoryRow row) {
+        Long orderId = row.getOrderId();
+        Long guestOrderId = row.getGuestOrderId();
+        ReservationType type = reservationType(orderId != null, guestOrderId != null);
+        return new AdminRefundHistoryItemDTO(
+                row.getRefundId(), row.getPaymentId(), orderId != null ? orderId : guestOrderId, type,
+                row.getAmount(), row.getCurrency(), row.getStatus(), row.getRequestedAt(),
+                row.getCompletedAt(), row.getLateCaptureIncidentId());
+    }
+
+    private static ReservationType reservationType(boolean registered, boolean guest) {
+        if (registered == guest) {
+            throw new IllegalStateException("Refund payment must belong to exactly one reservation");
+        }
+        return registered ? ReservationType.REGISTERED : ReservationType.GUEST;
     }
 }
