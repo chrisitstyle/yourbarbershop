@@ -372,6 +372,18 @@ How it works:
 
 The OTP flow also includes request cooldowns and verification attempt limits to reduce abuse. The request endpoint returns a generic success message so it does not reveal whether an email address exists in the database.
 
+### Order list queries and regression tests
+
+The administrator endpoints `GET /orders` and `GET /guestorders` return unpaged arrays. Both the full lists and the optional `orderStatus` filters fetch their to-one associations in one query. A left fetch join includes orders without a payment and prevents Hibernate from looking up each inverse one-to-one association separately. The response still uses the name and price captured in `BookedOffer`. Open Session in View remains disabled.
+
+Run the regression tests from `backend` with JDK 25 and Docker available.
+
+```bash
+./gradlew test --tests '*PersistenceReadIntegrationTest' --tests '*OrderRepositoryTest'
+```
+
+The tests use MySQL and Valkey through Testcontainers. They commit fixtures and clear the persistence context before sending synchronous MockMvc requests with an administrator JWT. A thread-local Hibernate statement inspector measures the request through JSON serialization. Each uncached list requires one authentication query and one order query for 0, 1, 5, 20 or 100 returned orders. A hit in the registered order cache leaves only the authentication query. The tests also check partial filters, missing payments and historical offer data.
+
 ### Stripe payment flow
 
 YourBarbershop supports online card and BLIK payments for registered user orders and guest orders through Stripe Checkout.
@@ -594,6 +606,18 @@ The dashboard displays:
 
 Administrators can also open refund details directly from
 cancelled online reservations.
+
+**Refund history queries and regression tests**
+
+The administrator history uses a scalar projection with one row per refund. A payment belongs to either a registered order or a guest order. The query left joins both reservation types and reads their IDs without loading the entities or triggering inverse payment lookups. The same numeric reservation ID can match both types. The page and its optional count share the same status and reservation filters. Results are ordered by request time and then refund ID, both descending.
+
+The three dashboard totals always cover all refunds. With an administrator JWT, a history request issues one authentication query, one page query, three summary queries and, when Spring Data cannot infer the total, one count query. This gives five or six statements regardless of how many refunds are returned.
+
+Run the following command from `backend` with Docker available to check the projection, pagination, JSON response and query counts against MySQL, including the order list regression tests.
+
+```bash
+./gradlew test --tests '*AdminRefundHistoryItemDTOTest' --tests '*AdminRefundControllerIntegrationTest' --tests '*PaymentRefundIntegrationTest' --tests '*PersistenceReadIntegrationTest'
+```
 
 **Refund email notifications:**
 

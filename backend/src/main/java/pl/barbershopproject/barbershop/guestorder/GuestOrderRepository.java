@@ -14,12 +14,25 @@ import java.util.Optional;
 @Repository
 public interface GuestOrderRepository extends JpaRepository<GuestOrder, Long> {
 
-    @Query("SELECT DISTINCT g FROM GuestOrder g LEFT JOIN FETCH g.offer WHERE g.orderStatus = :orderStatus")
+    /**
+     * Fetches matching guest orders with their offer and optional payment.
+     * Joining the inverse association avoids a payment lookup per guest order.
+     */
+    @Query("""
+            select g from GuestOrder g
+            left join fetch g.offer
+            left join fetch g.payment
+            where g.orderStatus = :orderStatus
+            """)
     List<GuestOrder> findGuestOrdersByStatus(@Param("orderStatus") OrderStatus orderStatus);
 
-
+    /** Loads the unpaged list with the same optional payment data as the status filter. */
     @Override
-    @Query("SELECT DISTINCT g FROM GuestOrder g LEFT JOIN FETCH g.offer")
+    @Query("""
+            select g from GuestOrder g
+            left join fetch g.offer
+            left join fetch g.payment
+            """)
     List<GuestOrder> findAll();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

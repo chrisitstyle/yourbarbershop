@@ -173,6 +173,10 @@ class GuestOrderRepositoryTest extends AbstractRepositoryTest {
 
         List<GuestOrder> guestOrders =
                 guestOrderRepository.findAll();
+        entityManager.clear();
+
+        assertThat(guestOrders).extracting(GuestOrder::getIdGuestOrder).doesNotHaveDuplicates();
+        assertThat(guestOrders).extracting(GuestOrder::getPayment).containsOnlyNulls();
 
         assertThat(guestOrders)
                 .hasSize(2)
@@ -256,10 +260,12 @@ class GuestOrderRepositoryTest extends AbstractRepositoryTest {
                 guestOrderRepository.findGuestOrdersByStatus(
                         OrderStatus.NOWE
                 );
+        entityManager.clear();
 
         assertThat(newGuestOrders)
                 .hasSize(1)
                 .allSatisfy(guestOrder -> {
+                    assertThat(guestOrder.getPayment()).isNull();
                     assertThat(guestOrder.getOrderStatus()).isEqualTo(OrderStatus.NOWE);
 
                     assertThat(guestOrder.getOffer()).isNotNull();
