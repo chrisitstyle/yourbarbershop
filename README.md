@@ -174,25 +174,7 @@ To enable online card and BLIK payments, create or use a Stripe account in test 
 
 Enable BLIK under **Settings → Payments → Payment methods** for the relevant sandbox account and configuration. Configure the event destination for `POST /stripe/webhook` to send `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `refund.created`, `refund.updated` and `refund.failed`. Configure API v1 snapshot events and use the signing secret for that destination. For a matched local payment the handler requires `data.object.payment_method_types` to contain its single configured method. BLIK confirms immediately, so the delayed-method Checkout events are unnecessary. [BLIK in Checkout](https://docs.stripe.com/payments/blik/accept-a-payment?payment-ui=checkout) · [Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
 
-For local webhook testing, install and log in to the Stripe CLI. Then run the listener with the same Stripe secret key that your backend uses.
-
-You can run the listener directly:
-
-```powershell
-stripe listen --api-key sk_test_your_secret_key --forward-to http://localhost:8080/stripe/webhook
-```
-
-Or use the Makefile command from the project root:
-
-```bash
-make stripe-listen
-```
-
-The Makefile loads variables from the root `.env` file if it exists, so `make stripe-listen` uses `STRIPE_SECRET_KEY` and forwards events to `STRIPE_FORWARD_URL` (`http://localhost:8080/stripe/webhook` by default).
-
-The command prints a webhook signing secret beginning with `whsec_`. Use that value as `STRIPE_WEBHOOK_SECRET` in your backend environment and restart the backend after changing it.
-
-> **Important**: The Stripe listener must use the same `sk_test_...` key as the backend. Otherwise, Checkout Sessions may be created successfully, but local webhook events will not reach your application.
+For a local sandbox, follow [Local Stripe CLI](#local-stripe-cli) to configure the listener signing secret before starting the backend. The Make listener masks secrets.
 
 **7. Configure environment variables**
 
@@ -641,23 +623,7 @@ retried.
 Cancellation and refund management endpoints require the
 `ADMIN` authority.
 
-Local webhook listener:
-
-```powershell
-stripe listen --api-key sk_test_your_secret_key --forward-to http://localhost:8080/stripe/webhook
-```
-
-Or with Makefile:
-
-```bash
-make stripe-listen
-```
-
-You can also trigger a sample `checkout.session.completed` event from the Stripe CLI with:
-
-```bash
-make stripe-trigger
-```
+See [Local Stripe CLI](#local-stripe-cli) to start the listener and trigger a sample `checkout.session.completed` event.
 
 This is useful for checking whether the webhook endpoint accepts Stripe events. A triggered sample event may not update a specific local `payment` row unless its metadata contains a matching `paymentId`.
 
@@ -726,7 +692,7 @@ The application should now be running:
 
 Run Compose from the repository root. For a first installation, copy `.env_example` to `.env` only if the file is absent (`cp -n .env_example .env` in Git Bash). Fill in the required settings listed under [Spring Boot configuration](#spring-boot-configuration) and the five public frontend settings. Use test credentials for local payments. Existing installations can keep their root file and credentials.
 
-Compose reads the root `.env` for interpolation and for the named keys under each service's `environment`. Exported shell variables take precedence when running Compose directly. An unresolved bare key stays unset, preserving Spring defaults. An explicit empty string can override a default or fail validation. Leave unused optional entries commented out. For literal values containing spaces, `#`, `$` or `=`, use Compose's single-quoted dotenv syntax. GNU Make still parses the root file separately for ordinary targets and exports its variables to host processes. Use direct Compose commands when relying on Compose quoting.
+Compose reads the root `.env` for interpolation and for the named keys under each service's `environment`. Exported shell variables take precedence when running Compose directly. An unresolved bare key stays unset, preserving Spring defaults. An explicit empty string can override a default or fail validation. Leave unused optional entries commented out. For literal values containing spaces, `#`, `$` or `=`, use Compose's single-quoted dotenv syntax. GNU Make still parses the root file separately for ordinary targets outside Stripe and SonarQube and exports its variables to host processes. Use direct Compose commands when relying on Compose quoting.
 
 | Recipient | Project settings |
 | --- | --- |
@@ -803,20 +769,50 @@ make stripe-trigger
 
 The `make up` command rebuilds and starts the stack with its named volumes preserved. Use `make up-nc` when you want to force Docker to ignore cached layers and build everything from scratch.
 
-The Stripe Makefile commands use variables loaded from the root `.env` file:
+## Local Stripe CLI
 
-```env
-STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key
-STRIPE_FORWARD_URL=http://localhost:8080/stripe/webhook
-```
+Use Node.js 24, GNU Make and a trusted Stripe CLI on `PATH` (tested against the CLI flags in 1.55.8). On Windows use the native executable, including the Scoop shim. Run the Make targets from the repository root in PowerShell or Git Bash.
 
-Run the Stripe listener in a separate terminal while the backend is running:
+### First-time webhook signing secret
+
+1. Set `STRIPE_SECRET_KEY` in the ignored root `.env` with a private editor. Use the same sandbox account as the running backend. Use only a test secret or restricted test key with the permissions needed by the CLI.
+2. In a private, unrecorded terminal, use the Stripe CLI's [native authentication](https://docs.stripe.com/cli/api_keys) for that same sandbox. Check that the selected profile and any existing `STRIPE_API_KEY` belong to the intended test account. Avoid shell tracing, screen sharing and terminal transcripts. Never put a key in command arguments.
+3. Only for this manual setup, run the following [Stripe CLI command](https://docs.stripe.com/cli/listen). It intentionally displays the listener's signing secret and exits. Do not pipe, redirect, log or share its output.
+
+   ```bash
+   stripe listen --print-secret
+   ```
+
+4. Store the result as `STRIPE_WEBHOOK_SECRET` in the private file used by the backend (root `.env` for Compose or `backend/.env` for local runs). Keep the signing secret for a hosted webhook destination separate. Close the private terminal and clear any sensitive clipboard history.
+5. Start the backend. If it is already running, restart the local JVM or recreate the Compose backend with `docker compose up -d --no-deps --force-recreate backend` while MySQL and Valkey are healthy. If the current signing secret already matches the listener, keep it.
+
+### Listen and trigger
+
+Start the listener in one terminal and leave it running.
 
 ```bash
 make stripe-listen
 ```
 
-When Stripe CLI prints a new `whsec_...` webhook signing secret, copy it to `STRIPE_WEBHOOK_SECRET` and restart the backend. Use `make stripe-trigger` only as a quick webhook smoke test; real Checkout payments are still the best way to verify payment metadata and database updates.
+The listener forwards snapshot events to `http://localhost:8080/stripe/webhook`. To change the local endpoint, set `STRIPE_FORWARD_URL` to an HTTP(S) URL on `localhost`, `127.0.0.1` or `[::1]` with a plain path. Credentials, query parameters and fragments are rejected. Use Ctrl+C to stop the listener.
+
+In a second terminal, optionally trigger a sample `checkout.session.completed` event. This contacts the Stripe sandbox and creates test data.
+
+```bash
+make stripe-trigger
+```
+
+These two Make targets skip the global dotenv import. The launcher reads the requested names from the process environment first, then the root `.env` using Node's dotenv parser. Use literal single-line values without variable substitution. An empty override is an error. The launcher requires a test key even if the CLI has a saved login. It passes the selected key as `STRIPE_API_KEY` only to the CLI and masks API keys and webhook signing secrets in both output streams. Keep API keys out of Make arguments. Run Stripe separately from application, build and analysis targets.
+
+If authentication fails, check the test account, restricted-key permissions and environment overrides without printing values. Check the local endpoint and the matching CLI signing secret for signature failures. The launcher preserves CLI exit codes. GNU Make reports a failed recipe with its own nonzero status.
+
+### Offline Stripe launcher checks
+
+```bash
+node scripts/verify-environment-isolation.mjs --stripe
+```
+
+This runs the Make targets against a local stub using synthetic credentials in a temporary directory. No Stripe account, Docker or network connection is required. The full `--all` check includes these tests and the Docker isolation checks.
 
 ## Local SonarQube
 

@@ -1,5 +1,14 @@
-# Dedicated SonarQube commands do not need application credentials.
-ifeq (,$(filter sonar-%,$(MAKECMDGOALS)))
+# Never parse .env as Make syntax when invoking the Stripe launcher.
+ifneq (,$(filter stripe-listen stripe-trigger,$(MAKECMDGOALS)))
+ifneq (,$(filter-out stripe-listen stripe-trigger help,$(MAKECMDGOALS)))
+$(error Run Stripe targets separately from other tasks)
+endif
+ifneq (,$(findstring command line,$(origin STRIPE_SECRET_KEY) $(origin STRIPE_API_KEY) $(origin STRIPE_WEBHOOK_SECRET) $(origin STRIPE_FORWARD_URL)))
+$(error Use the root .env or environment for Stripe settings, never Make arguments)
+endif
+unexport NODE_DEBUG NODE_DEBUG_NATIVE NODE_OPTIONS STRIPE_API_KEY STRIPE_WEBHOOK_SECRET
+unexport SONAR_BACKEND_TOKEN SONAR_FRONTEND_TOKEN SONAR_TOKEN
+else ifeq (,$(filter sonar-%,$(MAKECMDGOALS)))
 ifneq (,$(wildcard .env))
 include .env
 export
@@ -7,7 +16,6 @@ endif
 unexport SONAR_BACKEND_TOKEN SONAR_FRONTEND_TOKEN SONAR_TOKEN
 endif
 
-STRIPE_FORWARD_URL ?= http://localhost:8080/stripe/webhook
 SONAR_COMPOSE ?= docker compose --env-file .env.sonar -f docker-compose.sonar.yml
 
 .PHONY: help up up-nc up-v up-v-nc down stop restart ps db-up backend-up frontend-up logs logs-live logs-backend logs-frontend logs-db logs-valkey \
@@ -67,8 +75,8 @@ help:
 	@echo "  make act-security      - Run security audit workflow locally"
 	@echo ""
 	@echo "Stripe:"
-	@echo "  make stripe-listen     - Listen for Stripe webhooks and forward them to backend"
-	@echo "  make stripe-trigger    - Trigger checkout.session.completed Stripe event"
+	@echo "  make stripe-listen     - Forward test webhooks to the local backend (secrets masked)"
+	@echo "  make stripe-trigger    - Trigger a test checkout.session.completed event"
 	@echo ""
 	@echo "Shells:"
 	@echo "  make db-shell          - Open MySQL shell inside database container"
@@ -195,14 +203,12 @@ act-db:
 
 act-security:
 	act push -W .github/workflows/security-audit.yaml -j audit-frontend
-# Listen for Stripe webhooks and forward them to the backend.
-# The --all-snapshot flag is required in newer Stripe CLI versions (v1.55+) to explicitly allow forwarding of all test events.
-stripe-listen:
-	stripe listen --api-key "$(STRIPE_SECRET_KEY)" --forward-to "$(STRIPE_FORWARD_URL)" --all-snapshot
 
+stripe-listen:
+	@node scripts/stripe-cli.mjs listen
 
 stripe-trigger:
-	stripe trigger checkout.session.completed --api-key "$(STRIPE_SECRET_KEY)"
+	@node scripts/stripe-cli.mjs trigger
 
 db-shell:
 	docker exec -it barbershop-db mysql -u root -p

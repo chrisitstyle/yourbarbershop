@@ -4,10 +4,11 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { verifyStripeCli } from "./verify-stripe-cli.mjs";
 
 const mode = process.argv[2] ?? "--all";
-if (!["--static", "--runtime", "--all"].includes(mode)) {
-  console.error("Usage: node scripts/verify-environment-isolation.mjs [--static|--runtime|--all]");
+if (!["--static", "--runtime", "--stripe", "--all"].includes(mode)) {
+  console.error("Usage: node scripts/verify-environment-isolation.mjs [--static|--runtime|--stripe|--all]");
   process.exit(2);
 }
 
@@ -378,10 +379,16 @@ async function runtime() {
 }
 
 try {
-  mkdirSync(work);
-  copyFileSync(join(root, "docker-compose.yml"), join(work, "docker-compose.yml"));
-  checkConfiguration();
-  if (mode !== "--static") await runtime();
+  if (mode === "--stripe" || mode === "--all") {
+    step = "Stripe CLI";
+    verifyStripeCli({ root, work: join(temp, "stripe"), env, fixture, marker, check });
+  }
+  if (mode !== "--stripe") {
+    mkdirSync(work);
+    copyFileSync(join(root, "docker-compose.yml"), join(work, "docker-compose.yml"));
+    checkConfiguration();
+    if (mode !== "--static") await runtime();
+  }
 } catch (error) {
   // Never emit command output, expanded config, environment values or stack traces.
   console.error("FAIL " + step + " (" + project + ")", error instanceof IsolationError ? error.message : "command failed");
