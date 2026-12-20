@@ -13,6 +13,7 @@ const { names, expected } = JSON.parse(readFileSync(join(root, "expected.json"))
 const args = [basename(process.argv[1]), ...process.argv.slice(2)];
 const wanted = expected[args.join(" ")] ?? expected.default;
 const matches = names.filter(name => process.env[name] !== wanted[name]);
+if (tool === "docker" && !process.env.ProgramW6432) matches.push("ProgramW6432");
 console.log("PROBE " + JSON.stringify({ args, matches }));
 `;
 
@@ -35,7 +36,7 @@ export function verifyMake({ root, work, env, fixture, marker, check }) {
   check(makePath, "GNU Make not found");
   const paths = search.filter(dir =>
     !tools.some(tool => existsSync(join(dir, tool + suffix))));
-  const sandbox = { ...env, [pathKey]: [bin, ...paths].join(delimiter), DOCKER_CONTEXT: "yb-test-no-daemon" };
+  const sandbox = { ...env, ProgramW6432: bin, [pathKey]: [bin, ...paths].join(delimiter), DOCKER_CONTEXT: "yb-test-no-daemon" };
   const write = (file, text) => writeFileSync(join(work, file), text);
   for (const file of ["compose", "exec", "system", "push", "frontend/install", "frontend/run", "backend/probe.cjs"]) {
     write(file, probe);

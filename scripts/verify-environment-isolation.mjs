@@ -76,7 +76,7 @@ const expected = { frontend, backend, database, valkey: {} };
 
 // Never inherit project variables or Compose overrides from the invoking shell.
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  /^(PATH|HOME|USERPROFILE|SYSTEMROOT|COMSPEC|PATHEXT|TEMP|TMP|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|WINDIR|XDG_RUNTIME_DIR)$/i.test(key)));
+  /^(PATH|HOME|USERPROFILE|SYSTEMROOT|COMSPEC|PATHEXT|TEMP|TMP|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|PROGRAMW6432|WINDIR|XDG_RUNTIME_DIR)$/i.test(key)));
 let step = "initialization";
 class IsolationError extends Error {}
 
