@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -8,14 +8,16 @@ import { verifyMake } from "./verify-make.mjs";
 import { verifyStripeCli } from "./verify-stripe-cli.mjs";
 
 const mode = process.argv[2] ?? "--all";
-if (!["--static", "--runtime", "--make", "--stripe", "--all"].includes(mode)) {
-  console.error("Usage: node scripts/verify-environment-isolation.mjs [--static|--runtime|--make|--stripe|--all]");
+if (!["--artifacts", "--static", "--runtime", "--make", "--stripe", "--all"].includes(mode)) {
+  console.error("Usage: node scripts/verify-environment-isolation.mjs [--artifacts|--static|--runtime|--make|--stripe|--all]");
   process.exit(2);
 }
 
 // Git Bash's GNU tar interprets Windows drive letters as remote archive hosts.
 const tarExecutable = process.platform === "win32" ? join(process.env.SystemRoot, "System32", "tar.exe") : "tar";
 const root = resolve(import.meta.dirname, "..");
+const dumpName = "yourbarbershop_dump.sql";
+const dumpPath = join("backend", "dev", "database", dumpName);
 const project = "ybcheck-" + randomUUID();
 const temp = mkdtempSync(join(tmpdir(), "ybcheck-"));
 const work = join(temp, "project");
@@ -139,13 +141,41 @@ function checkConfiguration() {
   console.log("PASS Compose allowlists, missing, empty, optional, special characters and overrides");
 }
 
-// Only tracked build inputs enter the fixture. The archived database is never needed here.
+// Run after a clean jar and bootJar build. Inspect entry names without extracting any data.
+function checkArtifacts() {
+  step = "Gradle resources and JARs";
+  const build = join(root, "backend/build");
+  const resources = readdirSync(join(build, "resources/main"), { recursive: true });
+  check(resources.includes("application.properties"), "missing processed resources");
+  check(!resources.some(file => file.endsWith(dumpName)), "archive in processed resources");
+  let executable = false;
+  const jars = readdirSync(join(build, "libs")).filter(name => name.endsWith(".jar"));
+  for (const name of jars) {
+    const file = join(build, "libs", name);
+    const entries = process.platform === "win32"
+      ? run(tarExecutable, ["-tf", file])
+      : run("jar", ["tf", file]);
+    check(!entries.includes(dumpName), "archive in JAR");
+    if (entries.includes("BOOT-INF/classes/application.properties")) executable = true;
+  }
+  check(executable, "no executable bootJar found");
+  console.log("PASS processed resources and " + jars.length + " JARs including bootJar");
+}
+
+function checkArchiveLocation() {
+  check(lstatSync(join(root, dumpPath)).isFile(), "missing development archive");
+  const files = readdirSync(join(root, "backend/src/main/resources"), { recursive: true });
+  check(!files.some(file => file.endsWith(dumpName)), "archive in runtime resources");
+}
+
 function copyInputs() {
   const sources = run("git", ["ls-files", "-z", "--", "backend/src", "backend/gradle",
     "backend/gradlew", "backend/gradlew.bat", "backend/build.gradle", "backend/settings.gradle",
     "frontend", "DockerFileBackend", "DockerFileFrontend", ".dockerignore", "dockerize"], { cwd: root });
   for (const file of sources.split("\0").filter(Boolean)) {
-    if (file.endsWith("/yourbarbershop_dump.sql")) continue;
+    // The index can still contain files removed from the working tree.
+    if (!existsSync(join(root, file))) continue;
+    check(!file.endsWith(dumpName), "archive in build inputs");
     check(lstatSync(join(root, file)).isFile(), "unexpected build input type");
     mkdirSync(dirname(join(work, file)), { recursive: true });
     copyFileSync(join(root, file), join(work, file));
@@ -196,7 +226,9 @@ const probes = [".env", ".env.local", ".env.sonar", ".env.sonar.tokens", ".env.a
 
 function checkContext() {
   step = "Docker build context";
-  const paths = [];
+  const paths = [dumpPath];
+  mkdirSync(dirname(join(work, dumpPath)), { recursive: true });
+  writeFileSync(join(work, dumpPath), "-- " + marker + "synthetic_dump\n");
   for (const directory of ["", "frontend", "backend", "backend/src/main/resources"]) {
     for (const probe of probes) {
       const file = join(directory, probe);
@@ -220,6 +252,7 @@ function checkContent(data) {
 
 // Stream decompressed file contents, including files deleted by a subsequent layer.
 async function checkLayer(file) {
+  check(!run(tarExecutable, ["-tf", file]).includes(dumpName), "archive path in image layer");
   const tar = spawn(tarExecutable, ["-xOf", file], { env, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
   const result = new Promise((resolve, reject) => {
     tar.once("error", reject);
@@ -229,6 +262,8 @@ async function checkLayer(file) {
   for await (const chunk of tar.stdout) {
     const data = Buffer.concat([tail, chunk]);
     checkContent(data);
+    // ZIP entry names remain visible inside a packaged JAR.
+    check(!data.includes(dumpName), "archive in image layer contents");
     tail = data.subarray(-jwt.length);
   }
   check(await result === 0, "cannot inspect layer");
@@ -293,6 +328,20 @@ function checkContainers() {
   }
 }
 
+function checkDevMigrations() {
+  const migrations = ["migration", "dev-migration"].flatMap(dir =>
+    readdirSync(join(work, "backend/src/main/resources/db", dir)).filter(name => name.endsWith(".sql")));
+  const query = "SELECT script FROM flyway_schema_history WHERE success = 1; " +
+    "SELECT EXISTS(SELECT 1 FROM offer) AND EXISTS(SELECT 1 FROM user_order) " +
+    "AND EXISTS(SELECT 1 FROM guest_order) AND EXISTS(SELECT 1 FROM payment);";
+  const rows = inside("database", "bash", "-ec",
+    'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -NB "$MYSQL_DATABASE" -e "$1"', "check", query)
+    .trim().split(/\r?\n/);
+  check(rows.pop() === "1", "missing DEV sample data");
+  check(migrations.length > 0 && migrations.every(name => rows.includes(name)), "missing Flyway migration");
+  console.log("PASS " + migrations.length + " Flyway migrations and DEV sample data");
+}
+
 async function checkConnections() {
   step = "frontend, trusted origin, backend, database and cache";
   const request = `
@@ -313,6 +362,7 @@ async function checkConnections() {
       await sleep(2000);
     }
   }
+  checkDevMigrations();
   check(inside("valkey", "valkey-cli", "--scan", "--pattern", "offers*").trim(), "missing cached offers");
   checkContent(compose("logs", "--no-color"));
   console.log("PASS " + step + ", startup logs");
@@ -392,6 +442,10 @@ try {
   }
   if (mode !== "--stripe" && mode !== "--make") {
     mkdirSync(work);
+    checkArchiveLocation();
+    if (mode === "--artifacts") checkArtifacts();
+  }
+  if (["--all", "--runtime", "--static"].includes(mode)) {
     copyFileSync(join(root, "docker-compose.yml"), join(work, "docker-compose.yml"));
     checkConfiguration();
     if (mode !== "--static") await runtime();

@@ -47,6 +47,7 @@ frontend/build
 **/pnpm-debug.log*
 
 # --- Java / backend (Gradle) ---
+backend/dev/database/
 backend/.gradle
 **/.gradle
 backend/build

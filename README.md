@@ -753,9 +753,9 @@ node scripts/verify-environment-isolation.mjs --static
 node scripts/verify-environment-isolation.mjs --all
 ```
 
-The static check resolves synthetic configurations without starting containers. The full check uses tracked build inputs (excluding the archived SQL dump), synthetic credentials, a unique Compose project, isolated volumes and dynamic loopback ports. It checks the build context, image layers, service environments and health. It starts MySQL and Valkey without application credentials and verifies that the backend rejects an empty required credential.
+The static check resolves synthetic configurations without starting containers. The full check uses tracked build inputs, synthetic credentials, a unique Compose project, isolated volumes and dynamic loopback ports. It creates a synthetic SQL file at the archive path in the disposable project and checks that Docker excludes it from the build context and image layers. It checks the build context, image layers, service environments and health. It starts MySQL and Valkey without application credentials and verifies that the backend rejects an empty required credential.
 
-The check then starts DEV, examines startup logs, calls the public offers endpoint from the frontend container and verifies the cache and Vite output including source maps. The API request uses the existing trusted development origin. The check removes its own resources on completion. Run it directly from the shell without loading private files.
+The check then starts DEV, verifies the Flyway history and sample data in the isolated database, examines startup logs, calls the public offers endpoint from the frontend container and verifies the cache and Vite output including source maps. The API request uses the existing trusted development origin. The check removes its own resources on completion. Run it directly from the shell without loading private files.
 
 #### Make command environments
 
@@ -967,6 +967,21 @@ To run the frontend tests, navigate to the `frontend` directory and execute:
 ## 🗄️ Database Management (Flyway)
 
 The database schema is managed through versioned migration files.
+
+### Development SQL archive
+
+`backend/dev/database/yourbarbershop_dump.sql` is a historical development and testing archive. Treat its contents as potentially sensitive. The file stays in Git, outside the Spring runtime resources and Flyway locations. Docker excludes its directory from the build context. The commented database mount in Compose is inactive. Standard startup uses Flyway alone, including the repeatable sample data migrations in DEV. No import or volume reset is required.
+
+To verify fresh Gradle artifacts from the repository root with JDK 25, Node.js 24 and Git Bash or a POSIX shell, run:
+
+```bash
+(cd backend && sh ./gradlew clean jar bootJar --no-build-cache)
+node scripts/verify-environment-isolation.mjs --artifacts
+```
+
+This checks the processed resources and every JAR in `backend/build/libs`, including the executable bootJar. The clean build removes previous Gradle reports as well. Run it before generating test coverage. Use the [full isolation check](#verify-container-isolation) for the Docker and DEV startup checks.
+
+### Migration types
 
 - **Versioned Migrations (V\_\_):** Used for permanent schema changes (tables, columns).
 

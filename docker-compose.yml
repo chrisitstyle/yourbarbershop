@@ -99,7 +99,7 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-yourbarbershop}
     volumes:
       - yourbarbershop_db_data:/var/lib/mysql
-    #      - ./backend/src/main/resources/data/yourbarbershop_dump.sql:/docker-entrypoint-initdb.d/init.sql
+    #      - ./backend/dev/database/yourbarbershop_dump.sql:/docker-entrypoint-initdb.d/init.sql
     networks:
       - app-network
     healthcheck:
