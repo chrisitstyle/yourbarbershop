@@ -722,7 +722,27 @@ The application should now be running:
 
 ### Docker Deployment
 
-Copy [the root template](.env_example) to `.env` and fill in the required frontend and backend values. Compose explicitly selects `dev`, uses MySQL on `database` and Valkey on `valkey`. The MySQL image initializes `MYSQL_DATABASE` on an empty volume. An explicit `SPRING_DATASOURCE_URL` overrides the generated JDBC URL.
+#### Configuration boundaries
+
+Run Compose from the repository root. For a first installation, copy `.env_example` to `.env` only if the file is absent (`cp -n .env_example .env` in Git Bash). Fill in the required settings listed under [Spring Boot configuration](#spring-boot-configuration) and the five public frontend settings. Use test credentials for local payments. Existing installations can keep their root file and credentials.
+
+Compose reads the root `.env` for interpolation and for the named keys under each service's `environment`. Exported shell variables take precedence when running Compose directly. An unresolved bare key stays unset, preserving Spring defaults. An explicit empty string can override a default or fail validation. Leave unused optional entries commented out. For literal values containing spaces, `#`, `$` or `=`, use Compose's single-quoted dotenv syntax. GNU Make still parses the root file separately for ordinary targets and exports its variables to host processes. Use direct Compose commands when relying on Compose quoting.
+
+| Recipient | Project settings |
+| --- | --- |
+| Frontend | Only `VITE_SUPABASE_PROJECTURL`, `VITE_SUPABASE_PUBLICAPIKEY`, `VITE_SUPABASE_CDNURL`, `VITE_API_URL` and `VITE_RECAPTCHA_SITE_KEY`. Treat all five as public. |
+| Backend | JDBC credentials and URL, Valkey client settings, JWT and refresh settings, OAuth2, SMTP, reCAPTCHA, Stripe API and webhook credentials, payment links, redirects and reconciliation settings. Compose fixes the profile to `dev` and Hibernate DDL mode to `none`. |
+| MySQL | `MYSQL_DATABASE` and `MYSQL_ROOT_PASSWORD` for initialization and the existing healthcheck. Compose also uses the database name to construct the backend JDBC URL. Changing variable visibility does not change JDBC account privileges. |
+| Valkey | No application environment variables. |
+| Local tools | `STRIPE_FORWARD_URL` belongs to the host listener. Keep SonarQube credentials in the separate [SonarQube files](#local-sonarqube). |
+
+Local IDE/Gradle and Vite runs use `backend/.env` and `frontend/.env` respectively. The Compose services have no project directory bind mounts. Both image builds use the repository root and its `.dockerignore`. Keep credentials out of build arguments, Dockerfile instructions, public assets and source trees.
+
+When introducing a setting, identify its consumer, document it in the appropriate template, add it only to that service's allowlist and extend the isolation check. Adding a name to `.env` alone does not grant containers access. Keep production-only settings in the deployment environment.
+
+#### Start and verify the stack
+
+Compose explicitly selects `dev`, uses MySQL on `database` and Valkey on `valkey`. The MySQL image initializes `MYSQL_DATABASE` on an empty volume. An explicit `SPRING_DATASOURCE_URL` overrides the generated JDBC URL.
 
 Compose waits for MySQL to authenticate as `root` over TCP on `127.0.0.1:3306` and run `SELECT 1` in `MYSQL_DATABASE`. The temporary socket-only server used during initialization cannot pass this check. Flyway creates the tables after the backend starts. The probe passes client options through an anonymous pipe, so it leaves no password file behind even if Docker kills it.
 
@@ -737,6 +757,30 @@ Then run:
 ```bash
 docker compose up -d --build
 ```
+
+For a running installation with healthy MySQL and Valkey, keep the same project directory, project name and named volumes. Rebuild and recreate just the application containers to replace their old environments. A restart alone retains the old environment.
+
+```bash
+docker compose config --quiet
+docker compose ps
+docker compose up -d --no-deps --build --force-recreate backend frontend
+docker compose ps
+```
+
+If the infrastructure is stopped, start it first with `docker compose up -d --wait database valkey`. Avoid volume removal and cleanup targets. Use `config --quiet`, `ps` and health status for diagnostics. Expanded Compose output, environment dumps, raw inspections and verbose logs can disclose credentials.
+
+#### Verify container isolation
+
+From the repository root, use Node.js 24 and Docker Compose with support for `!reset` and `!override`. The full check also needs Git, tar, a local Docker Engine with BuildKit and access to build dependencies or a warm cache.
+
+```bash
+node scripts/verify-environment-isolation.mjs --static
+node scripts/verify-environment-isolation.mjs --all
+```
+
+The static check resolves synthetic configurations without starting containers. The full check uses tracked build inputs (excluding the archived SQL dump), synthetic credentials, a unique Compose project, isolated volumes and dynamic loopback ports. It checks the build context, image layers, service environments and health. It starts MySQL and Valkey without application credentials and verifies that the backend rejects an empty required credential.
+
+The check then starts DEV, examines startup logs, calls the public offers endpoint from the frontend container and verifies the cache and Vite output including source maps. The API request uses the existing trusted development origin. The check removes its own resources on completion. Run it directly from the shell without loading private files.
 
 **Using Makefile** - For convenience, you can use the provided Makefile commands:
 
@@ -808,7 +852,7 @@ Use one unquoted `NAME=value` per line. A nonempty environment variable of the s
 
 Tokens only need to be generated during initial setup or when they expire, are revoked or require rotation. Restarting SonarQube does not require generating new tokens.
 
-Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. Its services receive that file. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
+Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. The root file is also read by local development tools. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
 
 ### Run and review analyses
 

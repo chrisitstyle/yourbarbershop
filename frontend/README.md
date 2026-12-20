@@ -11,7 +11,11 @@ cp -n .env_example .env
 pnpm install --frozen-lockfile
 ```
 
-Configure the public API, Supabase and reCAPTCHA settings in `.env` as described in the [project README](../README.md). Vite exposes `VITE_*` values to browser code. Keep secrets out of these variables.
+Configure the public API, Supabase and reCAPTCHA settings in `.env` as described in the [project README](../README.md). Vite exposes `VITE_*` values to browser code. Keep secrets out of these variables. Only use a public Supabase client key. Never put a service role key, a signing secret or a server credential in a Vite setting.
+
+Local Vite reads `frontend/.env`. Docker Compose resolves the same five names from the root `.env` or exported shell variables and passes them to the running Vite server. The image build excludes local environment files. The browser uses `VITE_API_URL` for the backend and `VITE_RECAPTCHA_SITE_KEY` for reCAPTCHA. Gallery access uses `VITE_SUPABASE_PROJECTURL`, `VITE_SUPABASE_PUBLICAPIKEY` and `VITE_SUPABASE_CDNURL`. Keep the server-side settings for `api/keepalive.js` in the function's deployment environment.
+
+Vite embeds public settings during a production build. Rebuild after changing them. For the Docker development server, recreate the frontend container after changing its environment. When adding a public setting, update both templates, the Compose frontend allowlist and the [isolation check](../README.md#verify-container-isolation). Run `node scripts/verify-environment-isolation.mjs --all` from the repository root to verify the bundle and source maps using synthetic inputs.
 
 Both `pnpm start` and `pnpm run dev` listen on [localhost:3000](http://localhost:3000) by default. To allow access from other devices on a trusted network, run `pnpm run dev --host 0.0.0.0` explicitly. The Docker image supplies this flag inside the container so the published port and HMR work from the host. Vite reads the development port from `vite.config.mjs` in both environments.
 

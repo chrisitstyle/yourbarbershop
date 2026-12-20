@@ -6,8 +6,12 @@ services:
     container_name: barbershop-frontend
     ports:
       - "3000:3000"
-    env_file:
-      - .env
+    environment:
+      VITE_SUPABASE_PROJECTURL:
+      VITE_SUPABASE_PUBLICAPIKEY:
+      VITE_SUPABASE_CDNURL:
+      VITE_API_URL:
+      VITE_RECAPTCHA_SITE_KEY:
     depends_on:
       - backend
     networks:
@@ -20,8 +24,6 @@ services:
     container_name: barbershop-backend
     ports:
       - "8080:8080"
-    env_file:
-      - .env
     depends_on:
       database:
         # wait for the database to be healthy before starting the backend
@@ -30,10 +32,45 @@ services:
         condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:mysql://database:3306/${MYSQL_DATABASE:-yourbarbershop}}
+      SPRING_DATASOURCE_USERNAME:
+      SPRING_DATASOURCE_PASSWORD:
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       VALKEY_HOST: ${VALKEY_HOST:-valkey}
       VALKEY_PORT: ${VALKEY_PORT:-6379}
       SPRING_PROFILES_ACTIVE: dev
+
+      # Unresolved keys stay unset so Spring can apply profile defaults.
+      JWT_SECRET_KEY:
+      JWT_EXPIRATION_HOURS:
+      JWT_ACCESS_EXPIRATION_MINUTES:
+      REFRESH_TOKEN_DAYS:
+      REFRESH_COOKIE_SECURE:
+      REFRESH_COOKIE_SAME_SITE:
+      MAIL_USERNAME:
+      MAIL_PASSWORD:
+      GITHUB_CLIENT_ID:
+      GITHUB_CLIENT_SECRET:
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      GOOGLE_RECAPTCHA_SECRET:
+
+      STRIPE_SECRET_KEY:
+      STRIPE_WEBHOOK_SECRET:
+      FRONTEND_URL:
+      STRIPE_SUCCESS_URL:
+      STRIPE_CANCEL_URL:
+      PAYMENT_LINK_SECRET:
+      PAYMENT_LINK_URL:
+      PAYMENT_LINK_VALIDITY_HOURS:
+
+      CHECKOUT_RECONCILIATION_ENABLED:
+      CHECKOUT_RECONCILIATION_INTERVAL:
+      CHECKOUT_HOLD:
+      CHECKOUT_BATCH_SIZE:
+      CHECKOUT_MAX_ATTEMPTS:
+      CHECKOUT_RETRY_DELAY:
+      CHECKOUT_INTERVENTION_TIME:
+      REFUND_RECONCILIATION_ENABLED:
     networks:
       - app-network
 
