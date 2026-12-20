@@ -83,10 +83,21 @@ dependencies {
     testImplementation 'org.wiremock:wiremock-standalone:3.13.2'
 }
 
+// Do not inject runtime credentials into Gradle test workers, including direct wrapper runs.
+tasks.withType(Test).configureEach {
+    def runtimePrefixes = [
+        'SPRING', 'APPLICATION', 'MYSQL', 'FLYWAY', 'POSTGRES', 'VALKEY', 'SONAR',
+        'STRIPE', 'PAYMENT', 'CHECKOUT', 'REFUND', 'JWT', 'REFRESH', 'MAIL',
+        'GOOGLE', 'GITHUB', 'VITE', 'SUPABASE', 'FRONTEND', 'PUBLIC_BACKEND'
+    ]
+    environment.keySet().removeIf { key ->
+        def name = key.toUpperCase(Locale.ROOT).replace('.', '_')
+        runtimePrefixes.any { name.startsWith(it + '_') } || name ==~ /.*_(SECRET|PASSWORD|TOKEN|API_KEY)/
+    }
+}
+
 tasks.named('test') {
     useJUnitPlatform()
-    // The scanner may run in the same Gradle invocation as the tests.
-    ['SONAR_TOKEN', 'SONAR_BACKEND_TOKEN', 'SONAR_FRONTEND_TOKEN'].each { environment.remove(it) }
     finalizedBy jacocoTestReport // generating report after testing
 }
 

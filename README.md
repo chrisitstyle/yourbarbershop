@@ -174,25 +174,7 @@ To enable online card and BLIK payments, create or use a Stripe account in test 
 
 Enable BLIK under **Settings → Payments → Payment methods** for the relevant sandbox account and configuration. Configure the event destination for `POST /stripe/webhook` to send `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `refund.created`, `refund.updated` and `refund.failed`. Configure API v1 snapshot events and use the signing secret for that destination. For a matched local payment the handler requires `data.object.payment_method_types` to contain its single configured method. BLIK confirms immediately, so the delayed-method Checkout events are unnecessary. [BLIK in Checkout](https://docs.stripe.com/payments/blik/accept-a-payment?payment-ui=checkout) · [Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
 
-For local webhook testing, install and log in to the Stripe CLI. Then run the listener with the same Stripe secret key that your backend uses.
-
-You can run the listener directly:
-
-```powershell
-stripe listen --api-key sk_test_your_secret_key --forward-to http://localhost:8080/stripe/webhook
-```
-
-Or use the Makefile command from the project root:
-
-```bash
-make stripe-listen
-```
-
-The Makefile loads variables from the root `.env` file if it exists, so `make stripe-listen` uses `STRIPE_SECRET_KEY` and forwards events to `STRIPE_FORWARD_URL` (`http://localhost:8080/stripe/webhook` by default).
-
-The command prints a webhook signing secret beginning with `whsec_`. Use that value as `STRIPE_WEBHOOK_SECRET` in your backend environment and restart the backend after changing it.
-
-> **Important**: The Stripe listener must use the same `sk_test_...` key as the backend. Otherwise, Checkout Sessions may be created successfully, but local webhook events will not reach your application.
+For a local sandbox, follow [Local Stripe CLI](#local-stripe-cli) to configure the listener signing secret before starting the backend. The Make listener masks secrets.
 
 **7. Configure environment variables**
 
@@ -641,23 +623,7 @@ retried.
 Cancellation and refund management endpoints require the
 `ADMIN` authority.
 
-Local webhook listener:
-
-```powershell
-stripe listen --api-key sk_test_your_secret_key --forward-to http://localhost:8080/stripe/webhook
-```
-
-Or with Makefile:
-
-```bash
-make stripe-listen
-```
-
-You can also trigger a sample `checkout.session.completed` event from the Stripe CLI with:
-
-```bash
-make stripe-trigger
-```
+See [Local Stripe CLI](#local-stripe-cli) to start the listener and trigger a sample `checkout.session.completed` event.
 
 This is useful for checking whether the webhook endpoint accepts Stripe events. A triggered sample event may not update a specific local `payment` row unless its metadata contains a matching `paymentId`.
 
@@ -691,7 +657,16 @@ cd backend
 
 **IntelliJ IDEA** - Open the run configuration for `BarbershopApplication`, set **Active profiles** to `dev` and load `backend/.env` as an environment file.
 
-**Make** - `make backend-run` selects `dev` and imports `backend/.env`. Make also exports the root `.env` when present. Its values can override the imported file, including the database and Valkey settings.
+**Make** — Run `make backend-run` from the repository root with Node.js 24, JDK 25 and `sh` on PATH (Git for Windows on Windows). The launcher selects `dev` and keeps Spring's `optional:file:.env[.properties]` import. For the documented backend settings the order is as follows.
+
+1. Explicit backend environment variables allowed by Make.
+2. Entries in `backend/.env`. An explicitly empty value stays empty and the existing startup checks apply.
+3. For missing credentials only, the launcher reads `JWT_SECRET_KEY`, `MAIL_PASSWORD`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `GOOGLE_RECAPTCHA_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `PAYMENT_LINK_SECRET` from the root `.env` as needed. They are passed in memory to this Gradle invocation.
+4. Existing Spring Boot defaults for optional settings.
+
+Keep local JDBC, MySQL and Valkey settings in `backend/.env` or the explicit environment. Compose addresses, root credentials, account names, OAuth client IDs and payment URLs are never filled from the root file by this launcher. For direct Gradle and IntelliJ runs provide every required setting locally. No automatic migration or credential rotation is needed.
+
+Use one literal `NAME=value` per line. Spring reads the local file as Java properties, where quotes are literal and backslashes escape characters. For the root file use single quotes around literal values containing spaces, `$`, `#`, `=` or double quotes. The Node launchers use the dotenv parser without shell execution or variable expansion. Avoid constructing shared secrets from references to other variables.
 
 **Production JAR** - From `backend`, build the executable JAR and supply the production variables through the deployment environment. Use the actual versioned filename in `build/libs`. Select `prod` with the argument below or set `SPRING_PROFILES_ACTIVE=prod`.
 
@@ -722,7 +697,27 @@ The application should now be running:
 
 ### Docker Deployment
 
-Copy [the root template](.env_example) to `.env` and fill in the required frontend and backend values. Compose explicitly selects `dev`, uses MySQL on `database` and Valkey on `valkey`. The MySQL image initializes `MYSQL_DATABASE` on an empty volume. An explicit `SPRING_DATASOURCE_URL` overrides the generated JDBC URL.
+#### Configuration boundaries
+
+Run Compose from the repository root. For a first installation, copy `.env_example` to `.env` only if the file is absent (`cp -n .env_example .env` in Git Bash). Fill in the required settings listed under [Spring Boot configuration](#spring-boot-configuration) and the five public frontend settings. Use test credentials for local payments. Existing installations can keep their root file and credentials.
+
+Compose reads the root `.env` for interpolation and for the named keys under each service's `environment`. Exported shell variables take precedence when running Compose directly. An unresolved bare key stays unset, preserving Spring defaults. An explicit empty string can override a default or fail validation. Leave unused optional entries commented out. For literal values containing spaces, `#`, `$` or `=`, use Compose's single-quoted dotenv syntax. Make leaves interpolation to Compose. The Compose client can read the root file even when a particular service only receives a subset.
+
+| Recipient | Project settings |
+| --- | --- |
+| Frontend | Only `VITE_SUPABASE_PROJECTURL`, `VITE_SUPABASE_PUBLICAPIKEY`, `VITE_SUPABASE_CDNURL`, `VITE_API_URL` and `VITE_RECAPTCHA_SITE_KEY`. Treat all five as public. |
+| Backend | JDBC credentials and URL, Valkey client settings, JWT and refresh settings, OAuth2, SMTP, reCAPTCHA, Stripe API and webhook credentials, payment links, redirects and reconciliation settings. Compose fixes the profile to `dev` and Hibernate DDL mode to `none`. |
+| MySQL | `MYSQL_DATABASE` and `MYSQL_ROOT_PASSWORD` for initialization and the existing healthcheck. Compose also uses the database name to construct the backend JDBC URL. Changing variable visibility does not change JDBC account privileges. |
+| Valkey | No application environment variables. |
+| Local tools | `STRIPE_FORWARD_URL` belongs to the host listener. Keep SonarQube credentials in the separate [SonarQube files](#local-sonarqube). |
+
+Local IDE/Gradle and Vite runs use `backend/.env` and `frontend/.env` respectively. The Compose services have no project directory bind mounts. Both image builds use the repository root and its `.dockerignore`. Keep credentials out of build arguments, Dockerfile instructions, public assets and source trees.
+
+When introducing a setting, identify its consumer, document it in the appropriate template, add it only to that service's allowlist and extend the isolation check. Adding a name to `.env` alone does not grant containers access. Keep production-only settings in the deployment environment.
+
+#### Start and verify the stack
+
+Compose explicitly selects `dev`, uses MySQL on `database` and Valkey on `valkey`. The MySQL image initializes `MYSQL_DATABASE` on an empty volume. An explicit `SPRING_DATASOURCE_URL` overrides the generated JDBC URL.
 
 Compose waits for MySQL to authenticate as `root` over TCP on `127.0.0.1:3306` and run `SELECT 1` in `MYSQL_DATABASE`. The temporary socket-only server used during initialization cannot pass this check. Flyway creates the tables after the backend starts. The probe passes client options through an anonymous pipe, so it leaves no password file behind even if Docker kills it.
 
@@ -738,7 +733,48 @@ Then run:
 docker compose up -d --build
 ```
 
-**Using Makefile** - For convenience, you can use the provided Makefile commands:
+For a running installation with healthy MySQL and Valkey, keep the same project directory, project name and named volumes. Rebuild and recreate just the application containers to replace their old environments. A restart alone retains the old environment.
+
+```bash
+docker compose config --quiet
+docker compose ps
+docker compose up -d --no-deps --build --force-recreate backend frontend
+docker compose ps
+```
+
+If the infrastructure is stopped, start it first with `docker compose up -d --wait database valkey`. Avoid volume removal and cleanup targets. Use `config --quiet`, `ps` and health status for diagnostics. Expanded Compose output, environment dumps, raw inspections and verbose logs can disclose credentials.
+
+#### Verify container isolation
+
+From the repository root, use Node.js 24 and Docker Compose with support for `!reset` and `!override`. The full check also needs Git, tar, a local Docker Engine with BuildKit and access to build dependencies or a warm cache.
+
+```bash
+node scripts/verify-environment-isolation.mjs --static
+node scripts/verify-environment-isolation.mjs --all
+```
+
+The static check resolves synthetic configurations without starting containers. The full check uses tracked build inputs, synthetic credentials, a unique Compose project, isolated volumes and dynamic loopback ports. It creates a synthetic SQL file at the archive path in the disposable project and checks that Docker excludes it from the build context and image layers. It checks the build context, image layers, service environments and health. It starts MySQL and Valkey without application credentials and verifies that the backend rejects an empty required credential.
+
+The check then starts DEV, verifies the Flyway history and sample data in the isolated database, examines startup logs, calls the public offers endpoint from the frontend container and verifies the cache and Vite output including source maps. The API request uses the existing trusted development origin. The check removes its own resources on completion. Run it directly from the shell without loading private files.
+
+#### Make command environments
+
+Run `make help` without any credentials. Make filters inherited names per goal and never includes the root dotenv file as makefile syntax. Use a private file or a process environment for project configuration. Make command-line assignments can enter subprocess arguments and recursive flags and are rejected for project settings. Multiple goals run in separate recursive Make invocations. Run Stripe separately from application, build and analysis targets.
+
+| Targets | Settings available to the tool |
+| --- | --- |
+| Compose startup | Explicit overrides for the requested services. Compose reads the root file itself. Management, build-only and shell commands receive no application overrides. |
+| `backend-run` | Local backend settings and the limited fallback described above. |
+| `backend-test`, `backend-build` | Java, Gradle, Docker and Testcontainers settings. Test workers also filter runtime credentials on direct wrapper runs. |
+| `frontend-install`, `frontend-dev`, `frontend-build` | pnpm tooling. Dev and build also accept the five public Vite overrides and use `frontend/.env`. |
+| `sonar-*` | Server commands use the separate database settings. Scans select the matching project token. Vitest runs before the scanner receives its token. |
+| `act-*`, `stripe-*` | Dedicated inputs described below. |
+
+Host settings such as PATH, home directories, locale, proxies and tool options remain available where needed. Keep secrets out of JVM flags, Node options, shell tracing and command arguments. Filtering the environment does not limit filesystem access by local processes. When adding an override, update the consuming goal's allowlist and tests.
+
+Run `node scripts/verify-environment-isolation.mjs --make` for offline Make tests. These use a disposable directory and local stand-ins for Docker, Gradle, pnpm and act, including cleanup targets. The full `--all` check also exercises Stripe with a stub and the isolated Compose stack. Never use cleanup targets to test the live installation.
+
+**Using Makefile** — Common commands follow.
 
 ```bash
 # Build and start all containers
@@ -759,20 +795,50 @@ make stripe-trigger
 
 The `make up` command rebuilds and starts the stack with its named volumes preserved. Use `make up-nc` when you want to force Docker to ignore cached layers and build everything from scratch.
 
-The Stripe Makefile commands use variables loaded from the root `.env` file:
+## Local Stripe CLI
 
-```env
-STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key
-STRIPE_FORWARD_URL=http://localhost:8080/stripe/webhook
-```
+Use Node.js 24, GNU Make and a trusted Stripe CLI on `PATH` (tested against the CLI flags in 1.55.8). On Windows use the native executable, including the Scoop shim. Run the Make targets from the repository root in PowerShell or Git Bash.
 
-Run the Stripe listener in a separate terminal while the backend is running:
+### First-time webhook signing secret
+
+1. Set `STRIPE_SECRET_KEY` in the ignored root `.env` with a private editor. Use the same sandbox account as the running backend. Use only a test secret or restricted test key with the permissions needed by the CLI.
+2. In a private, unrecorded terminal, use the Stripe CLI's [native authentication](https://docs.stripe.com/cli/api_keys) for that same sandbox. Check that the selected profile and any existing `STRIPE_API_KEY` belong to the intended test account. Avoid shell tracing, screen sharing and terminal transcripts. Never put a key in command arguments.
+3. Only for this manual setup, run the following [Stripe CLI command](https://docs.stripe.com/cli/listen). It intentionally displays the listener's signing secret and exits. Do not pipe, redirect, log or share its output.
+
+   ```bash
+   stripe listen --print-secret
+   ```
+
+4. Store the result as `STRIPE_WEBHOOK_SECRET` in the private file used by the backend (root `.env` for Compose or `backend/.env` for local runs). Keep the signing secret for a hosted webhook destination separate. Close the private terminal and clear any sensitive clipboard history.
+5. Start the backend. If it is already running, restart the local JVM or recreate the Compose backend with `docker compose up -d --no-deps --force-recreate backend` while MySQL and Valkey are healthy. If the current signing secret already matches the listener, keep it.
+
+### Listen and trigger
+
+Start the listener in one terminal and leave it running.
 
 ```bash
 make stripe-listen
 ```
 
-When Stripe CLI prints a new `whsec_...` webhook signing secret, copy it to `STRIPE_WEBHOOK_SECRET` and restart the backend. Use `make stripe-trigger` only as a quick webhook smoke test; real Checkout payments are still the best way to verify payment metadata and database updates.
+The listener forwards snapshot events to `http://localhost:8080/stripe/webhook`. To change the local endpoint, set `STRIPE_FORWARD_URL` to an HTTP(S) URL on `localhost`, `127.0.0.1` or `[::1]` with a plain path. Credentials, query parameters and fragments are rejected. Use Ctrl+C to stop the listener.
+
+In a second terminal, optionally trigger a sample `checkout.session.completed` event. This contacts the Stripe sandbox and creates test data.
+
+```bash
+make stripe-trigger
+```
+
+The launcher reads the requested names from the process environment first, then the root `.env` using Node's dotenv parser. Use literal single-line values without variable substitution. An empty override is an error. The launcher requires a test key even if the CLI has a saved login. It passes the selected key as `STRIPE_API_KEY` only to the CLI and masks API keys and webhook signing secrets in both output streams. Keep API keys out of Make arguments. Run Stripe separately from application, build and analysis targets.
+
+If authentication fails, check the test account, restricted-key permissions and environment overrides without printing values. Check the local endpoint and the matching CLI signing secret for signature failures. The launcher preserves CLI exit codes. GNU Make reports a failed recipe with its own nonzero status.
+
+### Offline Stripe launcher checks
+
+```bash
+node scripts/verify-environment-isolation.mjs --stripe
+```
+
+This runs the Make targets against a local stub using synthetic credentials in a temporary directory. No Stripe account, Docker or network connection is required. The full `--all` check includes these tests and the Docker isolation checks.
 
 ## Local SonarQube
 
@@ -808,7 +874,7 @@ Use one unquoted `NAME=value` per line. A nonempty environment variable of the s
 
 Tokens only need to be generated during initial setup or when they expire, are revoked or require rotation. Restarting SonarQube does not require generating new tokens.
 
-Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. Its services receive that file. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
+Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. Only the dedicated scanner targets should receive project tokens. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
 
 ### Run and review analyses
 
@@ -839,14 +905,16 @@ Community Build uses one main branch per project. Scans from different working b
 
 GitHub Actions workflows can be tested locally with [`act`](https://github.com/nektos/act). This is useful for checking workflow syntax and common CI steps before pushing changes to GitHub.
 
-Example PowerShell commands:
+Use the Make targets from the repository root. Direct `act` commands can read the application `.env` by default.
 
 ```powershell
-act push -W .github/workflows/frontend-build.yml -j build-frontend
-act push -W .github/workflows/backend-build.yaml -j build --env-file .env.act
-act push -W .github/workflows/db-migration-check.yaml -j validate-current-migrations
-act push -W .github/workflows/security-audit.yaml -j audit-frontend
+make act-frontend
+make act-backend
+make act-db
+make act-security
 ```
+
+The recipes explicitly select `scripts/empty.env` for unused environment, variable, input and secret files. Keep this tracked file empty. They respect Git ignore rules and disable workspace bind mounting. Run only trusted workflows and review any personal act configuration.
 
 Backend integration tests use **Testcontainers**. When running the backend workflow locally with `act`, create a local `.env.act` file in the project root:
 
@@ -855,11 +923,7 @@ TESTCONTAINERS_RYUK_DISABLED=true
 TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
 ```
 
-The `.env.act` file is local-only and should not be committed. Add it to `.gitignore`:
-
-```gitignore
-.env.act
-```
+Only `make act-backend` uses this ignored file. Its Node.js preflight accepts the two Testcontainers settings shown above, blank lines and standalone comments. Use unquoted values. Missing, empty or unexpected configuration stops the command before act starts.
 
 > **Note**: The `.env.act` file is only needed for local `act` runs. The real GitHub Actions environment should run the workflow without this local workaround.
 
@@ -903,6 +967,21 @@ To run the frontend tests, navigate to the `frontend` directory and execute:
 ## 🗄️ Database Management (Flyway)
 
 The database schema is managed through versioned migration files.
+
+### Development SQL archive
+
+`backend/dev/database/yourbarbershop_dump.sql` is a historical development and testing archive. Treat its contents as potentially sensitive. The file stays in Git, outside the Spring runtime resources and Flyway locations. Docker excludes its directory from the build context. The commented database mount in Compose is inactive. Standard startup uses Flyway alone, including the repeatable sample data migrations in DEV. No import or volume reset is required.
+
+To verify fresh Gradle artifacts from the repository root with JDK 25, Node.js 24 and Git Bash or a POSIX shell, run:
+
+```bash
+(cd backend && sh ./gradlew clean jar bootJar --no-build-cache)
+node scripts/verify-environment-isolation.mjs --artifacts
+```
+
+This checks the processed resources and every JAR in `backend/build/libs`, including the executable bootJar. The clean build removes previous Gradle reports as well. Run it before generating test coverage. Use the [full isolation check](#verify-container-isolation) for the Docker and DEV startup checks.
+
+### Migration types
 
 - **Versioned Migrations (V\_\_):** Used for permanent schema changes (tables, columns).
 

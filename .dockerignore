@@ -7,8 +7,23 @@
 **/.sonar
 **/.scannerwork
 frontend/coverage
-!.env_example
 **/.env_example
+**/.npmrc
+**/.netrc
+**/_netrc
+**/.secrets
+**/.vars
+**/.input
+**/gradle-local.properties
+**/sonar-project.properties
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*.pem
+**/id_rsa
+**/id_ed25519
 
 # --- Git / VCS ---
 .git
@@ -32,6 +47,7 @@ frontend/build
 **/pnpm-debug.log*
 
 # --- Java / backend (Gradle) ---
+backend/dev/database/
 backend/.gradle
 **/.gradle
 backend/build

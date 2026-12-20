@@ -10,6 +10,10 @@
 # Local credentials and private keys
 .netrc
 _netrc
+.npmrc
+.secrets
+.vars
+.input
 *.key
 *.p12
 *.pfx
