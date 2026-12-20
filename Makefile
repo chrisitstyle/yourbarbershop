@@ -1,28 +1,92 @@
-# Never parse .env as Make syntax when invoking the Stripe launcher.
+# Values stay in the inherited environment. Make only selects names for each goal.
+public_settings := VITE_API_URL VITE_RECAPTCHA_SITE_KEY VITE_SUPABASE_PROJECTURL \
+    VITE_SUPABASE_PUBLICAPIKEY VITE_SUPABASE_CDNURL
+database_settings := MYSQL_DATABASE MYSQL_ROOT_PASSWORD
+backend_settings := SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD \
+    VALKEY_HOST VALKEY_PORT JWT_SECRET_KEY JWT_EXPIRATION_HOURS JWT_ACCESS_EXPIRATION_MINUTES \
+    REFRESH_TOKEN_DAYS REFRESH_COOKIE_SECURE REFRESH_COOKIE_SAME_SITE MAIL_USERNAME MAIL_PASSWORD \
+    GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET GOOGLE_RECAPTCHA_SECRET \
+    STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET FRONTEND_URL STRIPE_SUCCESS_URL STRIPE_CANCEL_URL \
+    PAYMENT_LINK_SECRET PAYMENT_LINK_URL PAYMENT_LINK_VALIDITY_HOURS CHECKOUT_RECONCILIATION_ENABLED \
+    CHECKOUT_RECONCILIATION_INTERVAL CHECKOUT_HOLD CHECKOUT_BATCH_SIZE CHECKOUT_MAX_ATTEMPTS \
+    CHECKOUT_RETRY_DELAY CHECKOUT_INTERVENTION_TIME REFUND_RECONCILIATION_ENABLED
+
+# Preserve host tooling on Windows, Git Bash and POSIX without exporting the application .env.
+host_settings := PATH Path PATHEXT HOME USERPROFILE HOMEDRIVE HOMEPATH SystemRoot SYSTEMROOT \
+    WINDIR windir SystemDrive SYSTEMDRIVE ComSpec COMSPEC TEMP TMP TMPDIR USER USERNAME \
+    APPDATA LOCALAPPDATA ProgramData PROGRAMDATA ProgramFiles ProgramFiles(x86) OS \
+    SHELL TERM LANG LC_% TZ CI XDG_CONFIG_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR \
+    MSYSTEM MSYS% CHERE_INVOKING SSH_AUTH_SOCK HTTP_PROXY HTTPS_PROXY NO_PROXY \
+    http_proxy https_proxy no_proxy SSL_CERT_FILE SSL_CERT_DIR
+java_settings := JAVA_HOME JAVA_OPTS JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS GRADLE_HOME GRADLE_USER_HOME GRADLE_OPTS
+node_settings := PNPM_HOME COREPACK_HOME NODE_EXTRA_CA_CERTS NODE_OPTIONS
+docker_settings := DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY \
+    DOCKER_DEFAULT_PLATFORM DOCKER_BUILDKIT BUILDX_BUILDER BUILDKIT_PROGRESS
+compose_settings := $(docker_settings) COMPOSE_PROJECT_NAME COMPOSE_PARALLEL_LIMIT COMPOSE_PROGRESS
+
+allow.up := $(compose_settings) $(public_settings) $(backend_settings) $(database_settings)
+allow.up-nc := $(allow.up)
+allow.up-v := $(allow.up)
+allow.up-v-nc := $(allow.up)
+allow.restart := $(allow.up)
+allow.db-up := $(compose_settings) $(database_settings)
+allow.backend-up := $(compose_settings) $(backend_settings) $(database_settings)
+allow.frontend-up := $(compose_settings) $(public_settings)
+allow.backend-run := $(java_settings) $(backend_settings) MYSQL_DATABASE MYSQL_USERNAME MYSQL_PASSWORD
+allow.backend-test := $(java_settings) $(docker_settings) TESTCONTAINERS_%
+allow.backend-build := $(allow.backend-test)
+allow.frontend-install := $(node_settings)
+allow.frontend-dev := $(node_settings) $(public_settings)
+allow.frontend-build := $(allow.frontend-dev)
+allow.stripe-listen := STRIPE_SECRET_KEY STRIPE_FORWARD_URL
+allow.stripe-trigger := STRIPE_SECRET_KEY
+allow.sonar-backend := $(allow.backend-test) SONAR_BACKEND_TOKEN
+allow.sonar-frontend := $(node_settings) JAVA_HOME SONAR_FRONTEND_TOKEN
+allow.sonar-all := $(allow.sonar-backend) $(allow.sonar-frontend)
+
 ifneq (,$(filter stripe-listen stripe-trigger,$(MAKECMDGOALS)))
 ifneq (,$(filter-out stripe-listen stripe-trigger help,$(MAKECMDGOALS)))
 $(error Run Stripe targets separately from other tasks)
 endif
-ifneq (,$(findstring command line,$(origin STRIPE_SECRET_KEY) $(origin STRIPE_API_KEY) $(origin STRIPE_WEBHOOK_SECRET) $(origin STRIPE_FORWARD_URL)))
-$(error Use the root .env or environment for Stripe settings, never Make arguments)
-endif
-unexport NODE_DEBUG NODE_DEBUG_NATIVE NODE_OPTIONS STRIPE_API_KEY STRIPE_WEBHOOK_SECRET
-unexport SONAR_BACKEND_TOKEN SONAR_FRONTEND_TOKEN SONAR_TOKEN
-else ifeq (,$(filter sonar-%,$(MAKECMDGOALS)))
-ifneq (,$(wildcard .env))
-include .env
-export
-endif
-unexport SONAR_BACKEND_TOKEN SONAR_FRONTEND_TOKEN SONAR_TOKEN
 endif
 
-SONAR_COMPOSE ?= docker compose --env-file .env.sonar -f docker-compose.sonar.yml
+# Never let credentials enter recursive MAKEFLAGS through command-line assignments.
+assignments := $(foreach name,$(.VARIABLES),$(if $(findstring command line,$(origin $(name))),$(name)))
+ifneq (,$(filter-out $(host_settings) $(java_settings) $(node_settings) $(compose_settings),$(assignments)))
+$(error Use environment variables or private configuration files, never Make arguments)
+endif
+allowed := $(host_settings) $(foreach goal,$(MAKECMDGOALS),$(allow.$(goal)))
+ifneq (,$(filter down stop ps logs logs-% clean clean-all,$(MAKECMDGOALS)))
+allowed += $(compose_settings)
+endif
+ifneq (,$(filter db-shell valkey-shell act-%,$(MAKECMDGOALS)))
+allowed += $(docker_settings)
+endif
+ifneq (,$(filter sonar-up sonar-down sonar-status sonar-logs,$(MAKECMDGOALS)))
+allowed += $(docker_settings) SONAR_DB_PASSWORD
+endif
+inherited := $(foreach name,$(.VARIABLES),$(if $(findstring environment,$(origin $(name))),$(name)))
+override MAKEOVERRIDES :=
+unexport $(filter-out $(allowed),$(inherited) $(assignments))
 
-.PHONY: help up up-nc up-v up-v-nc down stop restart ps db-up backend-up frontend-up logs logs-live logs-backend logs-frontend logs-db logs-valkey \
+# A restart can include several commands. Limit overrides to the actual service startup.
+compose_without_settings = unset $(backend_settings) $(database_settings) $(public_settings) && docker compose
+SONAR_COMPOSE := docker compose --env-file .env.sonar -f docker-compose.sonar.yml
+ACT_FILES := --secret-file scripts/empty.env --var-file scripts/empty.env --input-file scripts/empty.env --use-gitignore=true --bind=false
+
+.DEFAULT_GOAL := help
+targets := help up up-nc up-v up-v-nc down stop restart ps db-up backend-up frontend-up logs logs-live logs-backend logs-frontend logs-db logs-valkey \
         backend-run backend-test backend-build frontend-install frontend-dev frontend-build \
         act-frontend act-backend act-db act-security db-shell valkey-shell \
         stripe-listen stripe-trigger clean clean-all \
         sonar-up sonar-down sonar-status sonar-logs sonar-backend sonar-frontend sonar-all
+.PHONY: $(targets)
+
+# Each recursive Make selects its own settings, including during a dry run.
+ifneq (,$(word 2,$(MAKECMDGOALS)))
+$(targets):
+	@$(MAKE) --no-print-directory $@
+else
 help:
 	@echo "Available commands:"
 	@echo ""
@@ -82,21 +146,21 @@ help:
 	@echo "  make db-shell          - Open MySQL shell inside database container"
 	@echo "  make valkey-shell      - Open Valkey CLI inside Valkey container"
 up:
-	docker compose down
+	@$(compose_without_settings) down
 	docker compose up --build
 
 up-nc:
-	docker compose down
-	docker compose build --no-cache
+	@$(compose_without_settings) down
+	@$(compose_without_settings) build --no-cache
 	docker compose up
 
 up-v:
-	docker compose down -v
+	@$(compose_without_settings) down -v
 	docker compose up --build
 
 up-v-nc:
-	docker compose down -v
-	docker compose build --no-cache
+	@$(compose_without_settings) down -v
+	@$(compose_without_settings) build --no-cache
 	docker compose up
 
 down:
@@ -106,7 +170,7 @@ stop:
 	docker compose down
 
 restart:
-	docker compose down
+	@$(compose_without_settings) down
 	docker compose up --build
 
 ps:
@@ -139,13 +203,13 @@ logs-valkey:
 	docker compose logs -f valkey
 
 backend-run:
-	cd backend && ./gradlew bootRun --args='--spring.profiles.active=dev --spring.config.import=optional:file:.env[.properties]'
+	@node scripts/backend-run.mjs
 
 backend-test:
-	cd backend && ./gradlew test
+	cd backend && sh ./gradlew test
 
 backend-build:
-	cd backend && ./gradlew clean build
+	cd backend && sh ./gradlew clean build
 frontend-install:
 	cd frontend && pnpm install
 
@@ -193,16 +257,17 @@ sonar-all:
 	$(MAKE) sonar-frontend
 
 act-frontend:
-	act push -W .github/workflows/frontend-build.yml -j build-frontend
+	act push $(ACT_FILES) --env-file scripts/empty.env -W .github/workflows/frontend-build.yml -j build-frontend
 
 act-backend:
-	act push -W .github/workflows/backend-build.yaml -j build --env-file .env.act
+	@node scripts/check-act-env.mjs
+	act push $(ACT_FILES) --env-file .env.act -W .github/workflows/backend-build.yaml -j build
 
 act-db:
-	act push -W .github/workflows/db-migration-check.yaml -j validate-current-migrations
+	act push $(ACT_FILES) --env-file scripts/empty.env -W .github/workflows/db-migration-check.yaml -j validate-current-migrations
 
 act-security:
-	act push -W .github/workflows/security-audit.yaml -j audit-frontend
+	act push $(ACT_FILES) --env-file scripts/empty.env -W .github/workflows/security-audit.yaml -j audit-frontend
 
 stripe-listen:
 	@node scripts/stripe-cli.mjs listen
@@ -222,3 +287,4 @@ clean:
 clean-all:
 	docker compose down -v --remove-orphans --rmi all
 	docker system prune -af
+endif

@@ -657,7 +657,16 @@ cd backend
 
 **IntelliJ IDEA** - Open the run configuration for `BarbershopApplication`, set **Active profiles** to `dev` and load `backend/.env` as an environment file.
 
-**Make** - `make backend-run` selects `dev` and imports `backend/.env`. Make also exports the root `.env` when present. Its values can override the imported file, including the database and Valkey settings.
+**Make** — Run `make backend-run` from the repository root with Node.js 24, JDK 25 and `sh` on PATH (Git for Windows on Windows). The launcher selects `dev` and keeps Spring's `optional:file:.env[.properties]` import. For the documented backend settings the order is as follows.
+
+1. Explicit backend environment variables allowed by Make.
+2. Entries in `backend/.env`. An explicitly empty value stays empty and the existing startup checks apply.
+3. For missing credentials only, the launcher reads `JWT_SECRET_KEY`, `MAIL_PASSWORD`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `GOOGLE_RECAPTCHA_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `PAYMENT_LINK_SECRET` from the root `.env` as needed. They are passed in memory to this Gradle invocation.
+4. Existing Spring Boot defaults for optional settings.
+
+Keep local JDBC, MySQL and Valkey settings in `backend/.env` or the explicit environment. Compose addresses, root credentials, account names, OAuth client IDs and payment URLs are never filled from the root file by this launcher. For direct Gradle and IntelliJ runs provide every required setting locally. No automatic migration or credential rotation is needed.
+
+Use one literal `NAME=value` per line. Spring reads the local file as Java properties, where quotes are literal and backslashes escape characters. For the root file use single quotes around literal values containing spaces, `$`, `#`, `=` or double quotes. The Node launchers use the dotenv parser without shell execution or variable expansion. Avoid constructing shared secrets from references to other variables.
 
 **Production JAR** - From `backend`, build the executable JAR and supply the production variables through the deployment environment. Use the actual versioned filename in `build/libs`. Select `prod` with the argument below or set `SPRING_PROFILES_ACTIVE=prod`.
 
@@ -692,7 +701,7 @@ The application should now be running:
 
 Run Compose from the repository root. For a first installation, copy `.env_example` to `.env` only if the file is absent (`cp -n .env_example .env` in Git Bash). Fill in the required settings listed under [Spring Boot configuration](#spring-boot-configuration) and the five public frontend settings. Use test credentials for local payments. Existing installations can keep their root file and credentials.
 
-Compose reads the root `.env` for interpolation and for the named keys under each service's `environment`. Exported shell variables take precedence when running Compose directly. An unresolved bare key stays unset, preserving Spring defaults. An explicit empty string can override a default or fail validation. Leave unused optional entries commented out. For literal values containing spaces, `#`, `$` or `=`, use Compose's single-quoted dotenv syntax. GNU Make still parses the root file separately for ordinary targets outside Stripe and SonarQube and exports its variables to host processes. Use direct Compose commands when relying on Compose quoting.
+Compose reads the root `.env` for interpolation and for the named keys under each service's `environment`. Exported shell variables take precedence when running Compose directly. An unresolved bare key stays unset, preserving Spring defaults. An explicit empty string can override a default or fail validation. Leave unused optional entries commented out. For literal values containing spaces, `#`, `$` or `=`, use Compose's single-quoted dotenv syntax. Make leaves interpolation to Compose. The Compose client can read the root file even when a particular service only receives a subset.
 
 | Recipient | Project settings |
 | --- | --- |
@@ -748,7 +757,24 @@ The static check resolves synthetic configurations without starting containers. 
 
 The check then starts DEV, examines startup logs, calls the public offers endpoint from the frontend container and verifies the cache and Vite output including source maps. The API request uses the existing trusted development origin. The check removes its own resources on completion. Run it directly from the shell without loading private files.
 
-**Using Makefile** - For convenience, you can use the provided Makefile commands:
+#### Make command environments
+
+Run `make help` without any credentials. Make filters inherited names per goal and never includes the root dotenv file as makefile syntax. Use a private file or a process environment for project configuration. Make command-line assignments can enter subprocess arguments and recursive flags and are rejected for project settings. Multiple goals run in separate recursive Make invocations. Run Stripe separately from application, build and analysis targets.
+
+| Targets | Settings available to the tool |
+| --- | --- |
+| Compose startup | Explicit overrides for the requested services. Compose reads the root file itself. Management, build-only and shell commands receive no application overrides. |
+| `backend-run` | Local backend settings and the limited fallback described above. |
+| `backend-test`, `backend-build` | Java, Gradle, Docker and Testcontainers settings. Test workers also filter runtime credentials on direct wrapper runs. |
+| `frontend-install`, `frontend-dev`, `frontend-build` | pnpm tooling. Dev and build also accept the five public Vite overrides and use `frontend/.env`. |
+| `sonar-*` | Server commands use the separate database settings. Scans select the matching project token. Vitest runs before the scanner receives its token. |
+| `act-*`, `stripe-*` | Dedicated inputs described below. |
+
+Host settings such as PATH, home directories, locale, proxies and tool options remain available where needed. Keep secrets out of JVM flags, Node options, shell tracing and command arguments. Filtering the environment does not limit filesystem access by local processes. When adding an override, update the consuming goal's allowlist and tests.
+
+Run `node scripts/verify-environment-isolation.mjs --make` for offline Make tests. These use a disposable directory and local stand-ins for Docker, Gradle, pnpm and act, including cleanup targets. The full `--all` check also exercises Stripe with a stub and the isolated Compose stack. Never use cleanup targets to test the live installation.
+
+**Using Makefile** — Common commands follow.
 
 ```bash
 # Build and start all containers
@@ -802,7 +828,7 @@ In a second terminal, optionally trigger a sample `checkout.session.completed` e
 make stripe-trigger
 ```
 
-These two Make targets skip the global dotenv import. The launcher reads the requested names from the process environment first, then the root `.env` using Node's dotenv parser. Use literal single-line values without variable substitution. An empty override is an error. The launcher requires a test key even if the CLI has a saved login. It passes the selected key as `STRIPE_API_KEY` only to the CLI and masks API keys and webhook signing secrets in both output streams. Keep API keys out of Make arguments. Run Stripe separately from application, build and analysis targets.
+The launcher reads the requested names from the process environment first, then the root `.env` using Node's dotenv parser. Use literal single-line values without variable substitution. An empty override is an error. The launcher requires a test key even if the CLI has a saved login. It passes the selected key as `STRIPE_API_KEY` only to the CLI and masks API keys and webhook signing secrets in both output streams. Keep API keys out of Make arguments. Run Stripe separately from application, build and analysis targets.
 
 If authentication fails, check the test account, restricted-key permissions and environment overrides without printing values. Check the local endpoint and the matching CLI signing secret for signature failures. The launcher preserves CLI exit codes. GNU Make reports a failed recipe with its own nonzero status.
 
@@ -848,7 +874,7 @@ Use one unquoted `NAME=value` per line. A nonempty environment variable of the s
 
 Tokens only need to be generated during initial setup or when they expire, are revoked or require rotation. Restarting SonarQube does not require generating new tokens.
 
-Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. The root file is also read by local development tools. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
+Keep the database password and tokens in their separate Git-ignored files. If migrating an existing setup, move both token entries out of the root `.env` before starting the application. Only the dedicated scanner targets should receive project tokens. Never use `VITE_*` for secrets, pass tokens on the command line or paste them into logs. Avoid shell tracing, Gradle debug output, environment dumps and expanded Compose output. Validate the server configuration with `docker compose --env-file .env.sonar -f docker-compose.sonar.yml config --quiet`.
 
 ### Run and review analyses
 
@@ -879,14 +905,16 @@ Community Build uses one main branch per project. Scans from different working b
 
 GitHub Actions workflows can be tested locally with [`act`](https://github.com/nektos/act). This is useful for checking workflow syntax and common CI steps before pushing changes to GitHub.
 
-Example PowerShell commands:
+Use the Make targets from the repository root. Direct `act` commands can read the application `.env` by default.
 
 ```powershell
-act push -W .github/workflows/frontend-build.yml -j build-frontend
-act push -W .github/workflows/backend-build.yaml -j build --env-file .env.act
-act push -W .github/workflows/db-migration-check.yaml -j validate-current-migrations
-act push -W .github/workflows/security-audit.yaml -j audit-frontend
+make act-frontend
+make act-backend
+make act-db
+make act-security
 ```
+
+The recipes explicitly select `scripts/empty.env` for unused environment, variable, input and secret files. Keep this tracked file empty. They respect Git ignore rules and disable workspace bind mounting. Run only trusted workflows and review any personal act configuration.
 
 Backend integration tests use **Testcontainers**. When running the backend workflow locally with `act`, create a local `.env.act` file in the project root:
 
@@ -895,11 +923,7 @@ TESTCONTAINERS_RYUK_DISABLED=true
 TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
 ```
 
-The `.env.act` file is local-only and should not be committed. Add it to `.gitignore`:
-
-```gitignore
-.env.act
-```
+Only `make act-backend` uses this ignored file. Its Node.js preflight accepts the two Testcontainers settings shown above, blank lines and standalone comments. Use unquoted values. Missing, empty or unexpected configuration stops the command before act starts.
 
 > **Note**: The `.env.act` file is only needed for local `act` runs. The real GitHub Actions environment should run the workflow without this local workaround.
 

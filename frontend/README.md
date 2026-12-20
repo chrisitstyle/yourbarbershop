@@ -13,7 +13,7 @@ pnpm install --frozen-lockfile
 
 Configure the public API, Supabase and reCAPTCHA settings in `.env` as described in the [project README](../README.md). Vite exposes `VITE_*` values to browser code. Keep secrets out of these variables. Only use a public Supabase client key. Never put a service role key, a signing secret or a server credential in a Vite setting.
 
-Local Vite reads `frontend/.env`. Docker Compose resolves the same five names from the root `.env` or exported shell variables and passes them to the running Vite server. The image build excludes local environment files. The browser uses `VITE_API_URL` for the backend and `VITE_RECAPTCHA_SITE_KEY` for reCAPTCHA. Gallery access uses `VITE_SUPABASE_PROJECTURL`, `VITE_SUPABASE_PUBLICAPIKEY` and `VITE_SUPABASE_CDNURL`. Keep the server-side settings for `api/keepalive.js` in the function's deployment environment.
+Local Vite reads `frontend/.env`. The root Make targets `frontend-dev` and `frontend-build` pass only the five public project overrides from the shell. They do not load the root `.env`. If you previously relied on that file, configure the public values in `frontend/.env`. `make frontend-install` passes no application settings. Docker Compose resolves the same five names from the root `.env` or exported shell variables and passes them to the running Vite server. The image build excludes local environment files. The browser uses `VITE_API_URL` for the backend and `VITE_RECAPTCHA_SITE_KEY` for reCAPTCHA. Gallery access uses `VITE_SUPABASE_PROJECTURL`, `VITE_SUPABASE_PUBLICAPIKEY` and `VITE_SUPABASE_CDNURL`. Keep the server-side settings for `api/keepalive.js` in the function's deployment environment.
 
 Vite embeds public settings during a production build. Rebuild after changing them. For the Docker development server, recreate the frontend container after changing its environment. When adding a public setting, update both templates, the Compose frontend allowlist and the [isolation check](../README.md#verify-container-isolation). Run `node scripts/verify-environment-isolation.mjs --all` from the repository root to verify the bundle and source maps using synthetic inputs.
 
@@ -65,7 +65,7 @@ try {
 
 ## SonarQube
 
-Follow the [local SonarQube setup](../README.md#local-sonarqube) and run `make sonar-frontend` from the repository root. Make generates coverage and provides the frontend token to the local scanner. No global scanner installation is needed.
+Follow the [local SonarQube setup](../README.md#local-sonarqube) and run `make sonar-frontend` from the repository root. Make runs Vitest coverage without scanner credentials, then passes only the selected frontend token as `SONAR_TOKEN` to the local scanner. No global scanner installation is needed.
 
 For direct use from `frontend/`, provide `SONAR_FRONTEND_TOKEN` through a secure shell environment. The pnpm scripts do not load the repository's token file.
 

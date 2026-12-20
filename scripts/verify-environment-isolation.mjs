@@ -4,14 +4,17 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { verifyMake } from "./verify-make.mjs";
 import { verifyStripeCli } from "./verify-stripe-cli.mjs";
 
 const mode = process.argv[2] ?? "--all";
-if (!["--static", "--runtime", "--stripe", "--all"].includes(mode)) {
-  console.error("Usage: node scripts/verify-environment-isolation.mjs [--static|--runtime|--stripe|--all]");
+if (!["--static", "--runtime", "--make", "--stripe", "--all"].includes(mode)) {
+  console.error("Usage: node scripts/verify-environment-isolation.mjs [--static|--runtime|--make|--stripe|--all]");
   process.exit(2);
 }
 
+// Git Bash's GNU tar interprets Windows drive letters as remote archive hosts.
+const tarExecutable = process.platform === "win32" ? join(process.env.SystemRoot, "System32", "tar.exe") : "tar";
 const root = resolve(import.meta.dirname, "..");
 const project = "ybcheck-" + randomUUID();
 const temp = mkdtempSync(join(tmpdir(), "ybcheck-"));
@@ -217,7 +220,7 @@ function checkContent(data) {
 
 // Stream decompressed file contents, including files deleted by a subsequent layer.
 async function checkLayer(file) {
-  const tar = spawn("tar", ["-xOf", file], { env, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  const tar = spawn(tarExecutable, ["-xOf", file], { env, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
   const result = new Promise((resolve, reject) => {
     tar.once("error", reject);
     tar.once("close", resolve);
@@ -239,10 +242,10 @@ async function checkImages() {
     checkContent(docker("history", "--no-trunc", "--format", "{{.CreatedBy}}", image));
     const archive = join(temp, "image.tar");
     docker("image", "save", "-o", archive, image);
-    const [manifest] = JSON.parse(run("tar", ["-xOf", archive, "manifest.json"]));
+    const [manifest] = JSON.parse(run(tarExecutable, ["-xOf", archive, "manifest.json"]));
     check(manifest.Layers.length > 0, "no image layers");
     const layers = manifest.Layers.filter(file => !seen.has(file));
-    run("tar", ["-xf", archive, "-C", temp, ...layers]);
+    run(tarExecutable, ["-xf", archive, "-C", temp, ...layers]);
     for (const file of layers) {
       await checkLayer(join(temp, file));
       seen.add(file);
@@ -379,11 +382,15 @@ async function runtime() {
 }
 
 try {
+  if (mode === "--make" || mode === "--all") {
+    step = "Make environment";
+    verifyMake({ root, work: join(temp, "make"), env, fixture, marker, check });
+  }
   if (mode === "--stripe" || mode === "--all") {
     step = "Stripe CLI";
     verifyStripeCli({ root, work: join(temp, "stripe"), env, fixture, marker, check });
   }
-  if (mode !== "--stripe") {
+  if (mode !== "--stripe" && mode !== "--make") {
     mkdirSync(work);
     copyFileSync(join(root, "docker-compose.yml"), join(work, "docker-compose.yml"));
     checkConfiguration();
