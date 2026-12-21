@@ -65,6 +65,26 @@ class OfferServiceTest {
     }
 
     @Test
+    void updatesPreserveSnapshotsAndOmittedTimes() {
+        when(offerRepository.findById(1L)).thenReturn(Optional.of(offer));
+        when(offerRepository.save(any(Offer.class))).thenAnswer(call -> call.getArgument(0));
+        Offer created = offerService.addOffer(new OfferCreationDTO("Trim", BigDecimal.TEN, BigDecimal.valueOf(35), BigDecimal.valueOf(10)));
+        assertEquals(35, created.getDurationMinutes());
+        assertEquals(10, created.getBufferMinutes());
+
+        offerService.updateOffer(new UpdateOfferDTO("Trim", BigDecimal.TEN, BigDecimal.valueOf(45), BigDecimal.valueOf(5)), 1L);
+        BookedOffer snapshot = BookedOffer.from(offer);
+        offerService.updateOffer(new UpdateOfferDTO("Combo", BigDecimal.ONE), 1L);
+        assertEquals(45, offer.getDurationMinutes());
+        assertEquals(5, offer.getBufferMinutes());
+        offerService.updateOffer(new UpdateOfferDTO("Combo", BigDecimal.ONE, BigDecimal.valueOf(75), BigDecimal.valueOf(15)), 1L);
+        assertEquals(45, snapshot.getDurationMinutes());
+        assertEquals(5, snapshot.getBufferMinutes());
+        assertEquals("Trim", snapshot.getName());
+        assertEquals(BigDecimal.TEN, snapshot.getPrice());
+    }
+
+    @Test
     void getAllOffers_ShouldReturnAllOffers() {
         when(offerRepository.findAll()).thenReturn(List.of(offer));
 

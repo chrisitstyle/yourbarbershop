@@ -241,7 +241,9 @@ class SecurityAccessIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.idOffer").exists())
                 .andExpect(jsonPath("$.kind").value("Security Test Service"))
-                .andExpect(jsonPath("$.cost").value(99.99));
+                .andExpect(jsonPath("$.cost").value(99.99))
+                .andExpect(jsonPath("$.durationMinutes").value(30))
+                .andExpect(jsonPath("$.bufferMinutes").value(0));
     }
 
     @DisplayName("Should allow authenticated user to access single user endpoint")
@@ -276,6 +278,27 @@ class SecurityAccessIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.orderId").exists())
                 .andExpect(jsonPath("$.paymentMethod").value("GOTOWKA"))
                 .andExpect(jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
+    }
+
+    @Test
+    void offerTimingIsPublicButUpdatesRequireAdministratorAccess() throws Exception {
+        Long id = firstOfferId();
+        String customer = bearer(tokenFor(USER_EMAIL));
+        String body = objectMapper.writeValueAsString(createOfferRequest()
+                .put("durationMinutes", 35).put("bufferMinutes", 10));
+
+        mockMvc.perform(put("/offers/{id}", id).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/offers/{id}", id).header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/offers/{id}", id).header("Authorization", bearer(tokenFor(ADMIN_EMAIL)))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/offers/{id}", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.durationMinutes").value(35))
+                .andExpect(jsonPath("$.bufferMinutes").value(10));
     }
 
     @Test

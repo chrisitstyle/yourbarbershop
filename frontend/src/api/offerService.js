@@ -18,7 +18,10 @@ export const getOffers = async () => {
   try {
     const response = await apiRequest(`${API_BASE_URL}/offers`);
 
-    return response.data;
+    return response.data.map((offer) => ({
+      ...offer,
+      totalMinutes: offer.durationMinutes == null ? null : offer.durationMinutes + offer.bufferMinutes,
+    }));
   } catch (error) {
     console.error("Error loading offers:", error);
     throw error;

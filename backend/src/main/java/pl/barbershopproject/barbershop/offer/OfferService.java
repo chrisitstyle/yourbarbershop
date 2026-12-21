@@ -32,6 +32,8 @@ class OfferService implements OfferQuery {
         Offer offer = Offer.builder()
                 .kind(offerCreationDTO.kind())
                 .cost(offerCreationDTO.cost())
+                .durationMinutes(offerCreationDTO.durationMinutes() == null ? 30 : offerCreationDTO.durationMinutes().intValueExact())
+                .bufferMinutes(offerCreationDTO.bufferMinutes() == null ? 0 : offerCreationDTO.bufferMinutes().intValueExact())
                 .build();
 
         Offer savedOffer = offerRepository.save(offer);
@@ -73,6 +75,12 @@ class OfferService implements OfferQuery {
 
         existingOffer.setKind(updatedOffer.kind());
         existingOffer.setCost(updatedOffer.cost());
+        if (updatedOffer.durationMinutes() != null) {
+            existingOffer.setDurationMinutes(updatedOffer.durationMinutes().intValueExact());
+        }
+        if (updatedOffer.bufferMinutes() != null) {
+            existingOffer.setBufferMinutes(updatedOffer.bufferMinutes().intValueExact());
+        }
 
         Offer savedOffer = offerRepository.save(existingOffer);
 

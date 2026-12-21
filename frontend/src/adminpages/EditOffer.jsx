@@ -7,6 +7,7 @@ import { updateOffer } from "../api/offerService";
 import ButtonSpinner from "../components/common/ButtonSpinner";
 import LoadingSpinner from "../components/common/LoadingSpinner";
 import { useTranslation } from "react-i18next";
+import OfferTimeFields from "./OfferTimeFields";
 import "./styles/AdminForms.css";
 
 const EditOffer = () => {
@@ -19,12 +20,16 @@ const EditOffer = () => {
 
   const [kind, setKind] = useState("");
   const [cost, setCost] = useState("");
+  const [duration, setDuration] = useState("");
+  const [buffer, setBuffer] = useState(0);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
 
   useEffect(() => {
     if (offerData) {
       setKind(offerData.kind);
       setCost(offerData.cost);
+      setDuration(offerData.durationMinutes ?? "");
+      setBuffer(offerData.bufferMinutes ?? 0);
     }
 
     setIsInitialLoading(false);
@@ -60,6 +65,8 @@ const EditOffer = () => {
     updateOfferMutation.mutate({
       kind,
       cost,
+      durationMinutes: Number(duration),
+      bufferMinutes: Number(buffer),
     });
   };
 
@@ -146,6 +153,14 @@ const EditOffer = () => {
 
                   <div className="form-text">{t("admin.offers.costHint")}</div>
                 </div>
+
+                <OfferTimeFields
+                  duration={duration}
+                  buffer={buffer}
+                  setDuration={setDuration}
+                  setBuffer={setBuffer}
+                  disabled={updateOfferMutation.isPending}
+                />
 
                 <ButtonSpinner
                   type="submit"

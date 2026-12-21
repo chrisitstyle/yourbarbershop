@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.user.mapper;
 
+import pl.barbershopproject.barbershop.offer.dto.BookedOfferDTO;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
@@ -24,7 +25,7 @@ public class UserOrdersDTOMapper {
 
         return new UserOrdersDTO(
                 order.getIdOrder(),
-                order.getOffer(),
+                BookedOfferDTO.from(order.getOffer(), order.getBookedOffer()),
                 order.getOrderDate(),
                 order.getVisitDate(),
                 order.getOrderStatus(),

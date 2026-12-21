@@ -1,6 +1,7 @@
 package pl.barbershopproject.barbershop.utils.testentities;
 
 import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.offer.dto.BookedOfferDTO;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
@@ -14,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.Month;
 import java.util.List;
 
+import static pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities.createBookedOffer;
 import static pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities.createOffer;
 
 /**
@@ -163,7 +165,7 @@ public final class UserTestEntities {
         Offer offer = createOffer();
         return new UserOrdersDTO(
                 10L,
-                offer,
+                BookedOfferDTO.from(offer, createBookedOffer(offer)),
                 LocalDateTime.of(2026, Month.JANUARY, 16, 15, 0),
                 LocalDateTime.of(2026, Month.OCTOBER, 17, 17, 0),
                 OrderStatus.NOWE,

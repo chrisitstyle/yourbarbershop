@@ -134,6 +134,7 @@ export default function BookingForm({
             {offers.map((offer) => (
               <option key={offer.idOffer} value={offer.idOffer}>
                 {offer.kind} — {offer.cost} {t("common.currency")}
+                {offer.durationMinutes && ` · ${offer.durationMinutes} min`}
               </option>
             ))}
           </select>

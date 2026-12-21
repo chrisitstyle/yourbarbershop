@@ -90,7 +90,7 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
     void shouldEvictCachedOrderDetailsAndListOnDeletion(@Autowired StringRedisTemplate redis) {
         Order order = createRegisteredOrder(PaymentMethod.GOTOWKA);
         Long id = order.getIdOrder();
-        var keys = List.of("orders::" + id, "orders::all");
+        var keys = List.of("v2:orders::" + id, "v2:orders::all");
         redis.delete(keys);
         try {
             var details = orderService.getSingleOrder(id);

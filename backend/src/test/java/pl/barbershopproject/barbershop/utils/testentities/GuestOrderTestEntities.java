@@ -174,11 +174,7 @@ public final class GuestOrderTestEntities {
     public static GuestOrderDTO createGuestOrderDTO() {
         Offer offer = createOffer();
 
-        BookedOfferDTO bookedOfferDTO = new BookedOfferDTO(
-                offer.getIdOffer(),
-                offer.getKind(),
-                offer.getCost()
-        );
+        BookedOfferDTO bookedOfferDTO = BookedOfferDTO.from(offer, createBookedOffer(offer));
 
         return new GuestOrderDTO(
                 1L,

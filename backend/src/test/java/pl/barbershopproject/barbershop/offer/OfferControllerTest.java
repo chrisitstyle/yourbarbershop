@@ -90,6 +90,8 @@ class OfferControllerTest {
         mockMvc.perform(MockMvcRequestBuilders.get("/offers"))
                 .andExpect(MockMvcResultMatchers.status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].idOffer").value(1L))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].durationMinutes").value(30))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].bufferMinutes").value(0))
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].kind").value("test_kind"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].cost").value(120));
 
@@ -99,12 +101,16 @@ class OfferControllerTest {
     @Test
     void getOfferById_ReturnsOffer() throws Exception {
         Offer offer = OfferTestEntities.createOffer();
+        offer.setDurationMinutes(35);
+        offer.setBufferMinutes(10);
 
         when(offerService.getSingleOffer(1L)).thenReturn(offer);
 
         // when then
         mockMvc.perform(MockMvcRequestBuilders.get("/offers/1"))
                 .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.durationMinutes").value(35))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.bufferMinutes").value(10))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.idOffer").value(1L))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.kind").value("test_kind"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.cost").value(120));

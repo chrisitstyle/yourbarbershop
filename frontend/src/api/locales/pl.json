@@ -651,6 +651,9 @@
   "common": {
     "close": "Zamknij",
     "currency": "zł",
+    "durationMinutes": "Czas usługi (min)",
+    "bufferMinutes": "Przerwa techniczna (min)",
+    "totalMinutes": "Łączny czas zajętości (min)",
     "or": "lub"
   },
   "payment": {

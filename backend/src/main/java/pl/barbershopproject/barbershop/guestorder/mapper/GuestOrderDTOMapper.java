@@ -2,7 +2,6 @@ package pl.barbershopproject.barbershop.guestorder.mapper;
 
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
-import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.dto.BookedOfferDTO;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
@@ -25,7 +24,7 @@ public class GuestOrderDTOMapper {
                 ? payment.getPaymentStatus()
                 : null;
 
-        BookedOfferDTO bookedOfferDTO = toBookedOfferDTO(guestOrder);
+        BookedOfferDTO bookedOfferDTO = BookedOfferDTO.from(guestOrder.getOffer(), guestOrder.getBookedOffer());
 
         return new GuestOrderDTO(
                 guestOrder.getIdGuestOrder(),
@@ -39,18 +38,6 @@ public class GuestOrderDTOMapper {
                 guestOrder.getOrderStatus(),
                 paymentMethod,
                 paymentStatus
-        );
-    }
-
-    private static BookedOfferDTO toBookedOfferDTO(
-            GuestOrder guestOrder
-    ) {
-        BookedOffer bookedOffer = guestOrder.getBookedOffer();
-
-        return new BookedOfferDTO(
-                guestOrder.getOffer().getIdOffer(),
-                bookedOffer.getName(),
-                bookedOffer.getPrice()
         );
     }
 }

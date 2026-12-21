@@ -40,7 +40,7 @@ public class Order implements OrderUpdateTarget, Serializable {
     private Offer offer;
 
     /**
-     * Stores the historical name and price of the offer selected
+     * Stores the historical name, price, service duration and technical buffer of the offer selected
      * for this order.
      */
     @Embedded

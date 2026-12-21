@@ -651,6 +651,9 @@
   "common": {
     "close": "Close",
     "currency": "PLN",
+    "durationMinutes": "Service time (min)",
+    "bufferMinutes": "Technical buffer (min)",
+    "totalMinutes": "Total time (min)",
     "or": "or"
   },
   "payment": {

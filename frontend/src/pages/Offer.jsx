@@ -15,9 +15,10 @@ const offerHeaders = [
   "offers.tableId",
   "offers.tableKind",
   "offers.tablePrice",
+  "common.durationMinutes",
 ];
 
-const fields = ["idOffer", "kind", "cost"];
+const fields = ["idOffer", "kind", "cost", "durationMinutes"];
 
 const Offer = () => {
   const { offers, isLoading, error } = useOffers();

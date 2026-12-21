@@ -8,7 +8,7 @@ The application provides comprehensive management tools:
 
 - **User Management** - Handle customer profiles and administrator accounts
 - **Appointment System** - Schedule and manage customer visits efficiently
-- **Service Catalog** - Create and manage service offerings with pricing
+- **Service Catalog** - Manage prices, service durations and technical buffers
 - **Order Processing** - Track service orders and customer history
 - **Secure Authentication** - Short-lived JWT access tokens with refresh tokens stored in secure HttpOnly cookies and password hashing
 - **Passwordless Email OTP Login** - Users can sign in with a short-lived one-time code delivered by email
@@ -1033,3 +1033,33 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 ---
 
 ⭐ If you find this project useful, please consider giving it a star!
+
+## Service duration and technical buffer
+
+Public `GET /offers` and `GET /offers/{idOffer}` return both `durationMinutes` and `bufferMinutes`.
+Creating, editing and deleting offers still require administrator access.
+POST and PUT under `/offers` accept both fields. Duration is 5–180 minutes and buffer is 0–30 minutes,
+both in five-minute increments. Legacy creates default to 30/0 and updates retain omitted values.
+The admin form requires explicit duration. Total occupancy is duration plus buffer.
+
+Both types of order capture name, price and times when booked or when switching services.
+The profile and order APIs share `BookedOfferDTO`, including both historical times and `totalMinutes`.
+Customer views show only service time. Administrator views also show buffer and total occupancy. Offer and order cache keys use the `v2:` prefix with unchanged TTLs.
+V15 contains only schema changes. It adds timing columns with 30/0 defaults and MySQL constraints
+for both ranges and steps. A fresh database using only versioned migrations starts with an empty catalogue.
+Appointment locks still cover only the original start.
+
+### DEV fixtures
+
+Only DEV loads the repeatable scripts from `db/dev-migration`. On an empty DEV database,
+`R__sample_data.sql` creates 16 services and 42 orders with explicit times. When upgrading an earlier
+DEV seed, it fills default timing values from the sample catalogue by service name, using the booked
+name for historical orders even if the original offer was deleted. Unknown names retain 30/0.
+The sample scripts require MySQL
+temporary table and routine privileges. The data script identifies a legacy seed via Flyway history,
+matches original orders and moves only unchanged examples to corrected dates. A first seed on a
+populated database without that history stops. Ambiguous matches and conflicting appointments fail
+the transaction. Inspect the reported conflict before retrying. Never reset a shared database.
+The DEV-only `dev_sample_order` table links the independent payment seed to those orders.
+Foreign keys remove links when orders are deleted. Re-running the scripts preserves edits and existing
+payments. Only missing sample cash payments are created from booked prices. No Stripe requests are made.

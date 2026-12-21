@@ -24,7 +24,7 @@ export function getNestedValue(obj, field, _lng = "pl") {
     const split = field.split(".");
     let value = obj;
     for (const key of split) {
-      if (value && value[key]) {
+      if (value?.[key] != null) {
         value = value[key];
       } else {
         return "brak";

@@ -20,9 +20,12 @@ const offerFieldsHeaders = [
   "admin.offers.id",
   "admin.offers.service",
   "admin.offers.cost",
+  "common.durationMinutes",
+  "common.bufferMinutes",
+  "common.totalMinutes",
 ];
 
-const offerFields = ["idOffer", "kind", "cost"];
+const offerFields = ["idOffer", "kind", "cost", "durationMinutes", "bufferMinutes", "totalMinutes"];
 
 // map field -> header key so mobile cards can render a label per cell
 const fieldLabels = offerFields.reduce((acc, field, idx) => {

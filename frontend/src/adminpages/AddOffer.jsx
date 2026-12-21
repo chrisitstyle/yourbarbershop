@@ -4,11 +4,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import ButtonSpinner from "../components/common/ButtonSpinner";
 import { useTranslation } from "react-i18next";
+import OfferTimeFields from "./OfferTimeFields";
 import "./styles/AdminForms.css";
 
 const AddOffer = ({ onAddOffer }) => {
   const [kind, setKind] = useState("");
   const [cost, setCost] = useState("");
+  const [duration, setDuration] = useState("");
+  const [buffer, setBuffer] = useState(0);
   const navigate = useNavigate();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -21,6 +24,8 @@ const AddOffer = ({ onAddOffer }) => {
       toast.success(t("admin.messages.addOfferSuccess"));
       setKind("");
       setCost("");
+      setDuration("");
+      setBuffer(0);
       navigate("/adminpanel");
     },
     onError: (error) => {
@@ -38,7 +43,12 @@ const AddOffer = ({ onAddOffer }) => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    addOfferMutation.mutate({ kind, cost });
+    addOfferMutation.mutate({
+      kind,
+      cost,
+      durationMinutes: Number(duration),
+      bufferMinutes: Number(buffer),
+    });
   };
 
   return (
@@ -99,6 +109,14 @@ const AddOffer = ({ onAddOffer }) => {
                     })}
                   </div>
                 </div>
+
+                <OfferTimeFields
+                  duration={duration}
+                  buffer={buffer}
+                  setDuration={setDuration}
+                  setBuffer={setBuffer}
+                  disabled={addOfferMutation.isPending}
+                />
 
                 <ButtonSpinner
                   type="submit"

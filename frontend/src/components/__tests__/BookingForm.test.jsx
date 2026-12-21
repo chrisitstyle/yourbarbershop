@@ -22,7 +22,7 @@ vi.mock("../../api/paymentService", () => ({ getCheckoutHold: async () => ({ sec
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const offers = [
-  { idOffer: 3, kind: "A", cost: 50 },
+  { idOffer: 3, kind: "A", cost: 50, durationMinutes: 35, bufferMinutes: 10 },
   { idOffer: 8, kind: "B", cost: 70 },
 ];
 const guest = {
@@ -116,6 +116,9 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     loading.resolve(offers);
     const service = await screen.findByLabelText(orders.selectService);
     expect(service).toBeInvalid();
+    expect(service).toHaveTextContent("35 min");
+    expect(service).not.toHaveTextContent("10 min");
+    expect(service).not.toHaveTextContent("45 min");
     const date = screen.getByLabelText(orders.selectDate);
     expect(date).toBeInvalid();
     expect(date.min).toBe("2026-12-20");

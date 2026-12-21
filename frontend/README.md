@@ -73,3 +73,12 @@ For direct use from `frontend/`, provide `SONAR_FRONTEND_TOKEN` through a secure
 - `pnpm run sonar:full` runs coverage and then scans. It requires `SONAR_TOKEN` in the process environment for the entire script. Prefer the Make target to keep the scanner credential out of Vitest.
 
 Both scans wait for the Quality Gate. Builds, lint and tests work independently of the server.
+
+## Offer timing
+
+The catalogue, booking form and profile display service minutes. The profile uses the booked snapshot.
+Customers and administrators share `GET /offers` and the `["offers"]` query key.
+The API returns both times. Only administrator views display the buffer and total occupancy.
+Both offer forms require an explicit duration (5–180 minutes) and a technical buffer (0–30, initially zero)
+in five-minute increments. Total occupancy is the sum of both inputs. Administrative order tables use the
+historical values. These fields do not change the appointment picker or salon opening hours.

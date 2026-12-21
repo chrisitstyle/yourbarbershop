@@ -1,7 +1,7 @@
 package pl.barbershopproject.barbershop.user.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.offer.dto.BookedOfferDTO;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -14,7 +14,7 @@ public record UserOrdersDTO(
         Long idOrder,
 
         @Schema(description = "Reserved service offer")
-        Offer offer,
+        BookedOfferDTO offer,
 
         @Schema(description = "Timestamp when the order was placed", example = "2026-07-20T12:00:00")
         LocalDateTime orderDate,

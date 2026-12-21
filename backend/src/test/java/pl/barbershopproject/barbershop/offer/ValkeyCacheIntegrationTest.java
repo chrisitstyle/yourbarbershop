@@ -66,7 +66,7 @@ class ValkeyCacheIntegrationTest extends BaseIntegrationTest {
         assertThat(offerService.getSingleOffer(id).getKind()).isEqualTo(originalKind);
         assertThat(offerService.getAllOffers()).hasSize(1);
         await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
-            assertRemainingTtl(redis, "offers::" + id, Duration.ofHours(24));
+            assertRemainingTtl(redis, "v2:offers::" + id, Duration.ofHours(24));
             assertThat(offers.get(SimpleKey.EMPTY)).isNotNull();
         });
 
