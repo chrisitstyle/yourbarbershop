@@ -79,6 +79,14 @@ The frontend uses the same Warsaw calendar for the earliest booking day, elapsed
 
 To reproduce the JVM daylight saving gap regression, run `./gradlew test --tests '*TimeConfigTest' --tests '*LocalDateTimePersistenceIntegrationTest'` from `backend` with `JAVA_TOOL_OPTIONS=-Duser.timezone=America/New_York` scoped to that invocation. Repeat with `UTC`, `Europe/Warsaw` and `Asia/Tokyo`.
 
+### Salon opening hours
+
+The backend reads `salon.opening-hours.days.<day>` from `backend/src/main/resources/application.properties` in Warsaw local time. Monday through Friday run from 09:00 to 20:00, Saturday from 10:00 to 18:00 and Sunday is closed.
+
+Configure all seven days by English name. Set both `open` and `close` in `HH:mm` on five-minute boundaries, with opening before closing. For a closed day set only `closed=true`. The application rejects incomplete or inconsistent schedules at startup.
+
+`SalonOpeningHoursService.hoursFor(date)` returns the schedule for a local date. `isWithinOpeningHours(start, end)` checks a positive interval including any technical buffer. It may start at opening and end exactly at closing. This internal check is independent of slot occupancy and the current time. Booking endpoints and frontend opening hours remain unchanged.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
