@@ -10,6 +10,7 @@ import { API_BASE_URL } from "../../api/config";
 import { apiRequest } from "../../api/httpClient";
 import en from "../../api/locales/en.json";
 import pl from "../../api/locales/pl.json";
+import { getAppointmentAvailability } from "../../api/appointmentService";
 import { getOffers } from "../../api/offerService";
 import { AuthContext } from "../../auth/AuthContextValue";
 import { createTestQueryClient } from "../../hooks/__tests__/wrapper";
@@ -17,6 +18,7 @@ import RegisterOrderLoggedForm from "../RegisterOrderLoggedForm";
 import RegisterOrderWithoutAccForm from "../RegisterOrderWithoutAccForm";
 
 vi.mock("../../api/httpClient", () => ({ apiRequest: vi.fn() }));
+vi.mock("../../api/appointmentService", () => ({ getAppointmentAvailability: vi.fn() }));
 vi.mock("../../api/offerService", () => ({ getOffers: vi.fn() }));
 vi.mock("../../api/paymentService", () => ({ getCheckoutHold: async () => ({ seconds: 75 }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -68,6 +70,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     const i18n = createInstance();
     await i18n.init({ lng, resources: { [lng]: { translation } } });
     getOffers.mockReturnValue(offersPromise);
+    getAppointmentAvailability.mockImplementation(async (offerId, date) => ({offerId,date,closed:false,slots:[{time:"19:30",available:true},{time:"09:00",available:false}]}));
     render(
       <I18nextProvider i18n={i18n}>
         <MemoryRouter>
@@ -86,8 +89,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     const context = await setup();
     const service = await screen.findByLabelText(orders.selectService);
     const date = screen.getByLabelText(orders.selectDate);
-    const hour = screen.getByLabelText(user ? orders.selectTimeFull : orders.selectTime);
-    const minute = document.getElementById("selectminute");
+
     const payment = screen.getByLabelText(orders.paymentMethod);
     const submit = screen.getByRole("button", { name: orders.registerBtn });
     if (!user) {
@@ -97,13 +99,13 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     }
     fireEvent.change(service, { target: { value: "3" } });
     fireEvent.change(date, { target: { value: "2099-01-02" } });
-    fireEvent.change(hour, { target: { value: "19" } });
-    fireEvent.change(minute, { target: { value: "30" } });
-    return { ...context, service, date, hour, minute, payment, submit };
+    await context.actor.click(await screen.findByRole("button", {name: /19:30/}));
+    return { ...context, service, date, payment, submit };
   }
 
   function expectInvalidations(invalidate) {
-    expect(invalidate.mock.calls).toEqual(keys.map((queryKey) => [{ queryKey }]));
+    expect(invalidate.mock.calls.slice(1)).toEqual(keys.map((queryKey) => [{ queryKey }]));
+    expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentAvailability",8,"2099-01-02"]})).toBe(true);
   }
 
   it("loads offers and validates the required fields before creating a key", async () => {
@@ -125,8 +127,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     vi.setSystemTime(new Date("2026-12-20T23:00:00Z"));
     fireEvent(document, new Event("visibilitychange"));
     expect(date.min).toBe("2026-12-21");
-    expect(document.getElementById("selecthour")).toHaveValue("8");
-    expect(document.getElementById("selectminute")).toHaveValue("0");
+    expect(screen.queryByRole("button", {name:/19:30/})).toBeNull();
     if (user) {
       expect(screen.queryByLabelText(auth.email)).toBeNull();
     } else {
@@ -142,39 +143,6 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await actor.click(screen.getByRole("button", { name: orders.registerBtn }));
     expect(apiRequest).not.toHaveBeenCalled();
     expect(uuid).not.toHaveBeenCalled();
-  });
-
-  it("blocks elapsed Warsaw slots and retains a selection that expires while away", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-20T14:00:00Z"));
-    const { date, hour, minute, submit, uuid } = await fillForm();
-    fireEvent.change(date, { target: { value: "2026-12-20" } });
-    expect(hour.querySelector('[value="14"]')).toBeDisabled();
-    expect(hour.querySelector('[value="15"]')).toBeEnabled();
-    fireEvent.change(hour, { target: { value: "15" } });
-    expect(minute.querySelector('[value="0"]')).toBeDisabled();
-    expect(minute.querySelector('[value="30"]')).toBeEnabled();
-    expect(submit).toBeEnabled();
-
-    vi.setSystemTime(new Date("2026-12-20T14:30:00Z"));
-    fireEvent(document, new Event("visibilitychange"));
-    expect(hour).toHaveValue("15");
-    expect(minute).toHaveValue("30");
-    expect(submit).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent(orders.visitMustBeFuture);
-
-    vi.setSystemTime(new Date("2026-12-20T18:30:00Z"));
-    fireEvent(document, new Event("visibilitychange"));
-    expect([...hour.options].every((option) => option.disabled)).toBe(true);
-    fireEvent.change(date, { target: { value: "2026-12-21" } });
-    expect(submit).toBeEnabled();
-    expect(screen.queryByRole("alert")).toBeNull();
-
-    vi.setSystemTime(new Date("2026-12-21T14:30:00Z"));
-    fireEvent.submit(submit.form);
-    expect(submit).toBeDisabled();
-    expect(uuid).not.toHaveBeenCalled();
-    expect(apiRequest).not.toHaveBeenCalled();
   });
 
   it("locks all controls during a cash booking and clears the key on success", async () => {
@@ -225,48 +193,81 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("reuses the key after an uncertain result and a conflict until the payload changes", async () => {
-    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
-    apiRequest
-      .mockRejectedValueOnce(new Error("Timeout"))
-      .mockRejectedValueOnce({ response: { status: 409, data: "Slot taken" } })
-      .mockRejectedValueOnce({ response: { data: {} } })
-      .mockResolvedValueOnce({ data: {} });
-    const { actor, submit, invalidate, onSuccess, service, date, hour, minute, payment, uuid } =
-      await fillForm();
-    async function fail(message) {
-      await actor.click(submit);
-      await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(message));
-      await waitFor(() => expect(submit).toBeEnabled());
-      expect(invalidate).not.toHaveBeenCalled();
-      expect(onSuccess).not.toHaveBeenCalled();
-    }
-    await fail("Timeout");
-    await fail("Slot taken");
-    expect(apiRequest.mock.calls[1]).toEqual(apiRequest.mock.calls[0]);
-    expect(uuid).toHaveBeenCalledTimes(1);
-    await actor.selectOptions(service, "8");
-    fireEvent.change(date, { target: { value: "2099-01-03" } });
-    expect(hour).toHaveValue("19");
-    expect(minute).toHaveValue("30");
-    await actor.selectOptions(hour, "9");
-    await actor.selectOptions(minute, "0");
-    expect(uuid).toHaveBeenCalledTimes(1);
-    await fail(orders.errorMessage);
-    expect(apiRequest.mock.calls[2][1].data).toMatchObject({
-      idOffer: 8, visitDate: "2099-01-03T09:00:00",
-    });
-    expect(uuid).toHaveBeenCalledTimes(2);
-    if (user) await actor.selectOptions(payment, "KARTA_NA_MIEJSCU");
-    else fireEvent.change(screen.getByLabelText(auth.email), { target: { value: "new@example.com" } });
+  it.each([new Error("Timeout"), {response:{status:503,data:"Checkout temporarily unavailable"}}])(
+    "retains the idempotency key after an uncertain booking result: %j", async (failure) => {
+    vi.spyOn(console,"error").mockImplementation(()=>{});
+    const {actor,submit}=await fillForm();
+    apiRequest.mockRejectedValueOnce(failure).mockResolvedValueOnce({data:{}});
     await actor.click(submit);
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(logError).toHaveBeenCalledTimes(3);
-    expect(uuid).toHaveBeenCalledTimes(3);
-    const requests = apiRequest.mock.calls.map(([, options]) => options);
-    expect(requests[3].data).toMatchObject(user
-      ? { paymentMethod: "KARTA_NA_MIEJSCU" }
-      : { email: "new@example.com" });
-    expect(new Set(requests.map((r) => r.headers["Idempotency-Key"])).size).toBe(3);
+    await waitFor(()=>expect(toast.error).toHaveBeenCalled());
+    await actor.click(submit);
+    await waitFor(()=>expect(apiRequest).toHaveBeenCalledTimes(2));
+    expect(apiRequest.mock.calls[0][1].headers).toEqual(apiRequest.mock.calls[1][1].headers);
+  });
+
+  it("starts a new business attempt when the date changes",async()=>{
+    vi.spyOn(console,"error").mockImplementation(()=>{});
+    const {actor,submit,date}=await fillForm();
+    apiRequest.mockRejectedValueOnce(new Error("Timeout")).mockResolvedValueOnce({data:{}});
+    await actor.click(submit);
+    await waitFor(()=>expect(toast.error).toHaveBeenCalled());
+    fireEvent.change(date,{target:{value:"2099-01-03"}});
+    expect(submit).toBeDisabled();
+    await actor.click(await screen.findByRole("button",{name:/19:30/}));
+    await actor.click(submit);
+    await waitFor(()=>expect(apiRequest).toHaveBeenCalledTimes(2));
+    expect(apiRequest.mock.calls[0][1].headers).not.toEqual(apiRequest.mock.calls[1][1].headers);
+    expect(apiRequest.mock.calls[1][1].data.visitDate).toBe("2099-01-03T19:30:00");
+  });
+
+  it("clears only time on a slot conflict and preserves fields on other conflicts",async()=>{
+    vi.spyOn(console,"error").mockImplementation(()=>{});
+    const {actor,submit,date}=await fillForm();
+    apiRequest.mockRejectedValueOnce({response:{status:409,data:{code:"OTHER"}}});
+    await actor.click(submit);
+    await waitFor(()=>expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByRole("button",{name:/19:30/})).toHaveAttribute("aria-pressed","true");
+    apiRequest.mockRejectedValueOnce({response:{status:409,data:{code:"APPOINTMENT_SLOT_TAKEN"}}});
+    await actor.click(submit);
+    await waitFor(()=>expect(screen.getByRole("button",{name:/19:30/})).toHaveAttribute("aria-pressed","false"));
+    expect(date).toHaveValue("2099-01-02");
+    expect(submit).toBeDisabled();
+  });
+
+  it("blocks a selected time that elapses in Warsaw and rechecks before writing",async()=>{
+    vi.useFakeTimers({toFake:["Date"]});
+    vi.setSystemTime(new Date("2099-01-02T18:29:00Z"));
+    const {submit,actor}=await fillForm();
+    vi.setSystemTime(new Date("2099-01-02T18:30:00Z"));
+    fireEvent(document,new Event("visibilitychange"));
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole("button",{name:/19:30/})).toHaveAttribute("aria-pressed","false");
+    expect(apiRequest).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date("2099-01-02T17:00:00Z"));
+    fireEvent(document,new Event("visibilitychange"));
+    await actor.click(screen.getByRole("button",{name:/19:30/}));
+    getAppointmentAvailability.mockResolvedValue({closed:false,slots:[{time:"19:30",available:false}]});
+    await actor.click(submit);
+    await waitFor(()=>expect(submit).toBeDisabled());
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("discards old responses after changing date and blocks unavailable API",async()=>{
+    const {actor,date,submit}=await fillForm();
+    const old=Promise.withResolvers();
+    getAppointmentAvailability.mockReturnValueOnce(old.promise).mockResolvedValueOnce({closed:true,slots:[]});
+    fireEvent.change(date,{target:{value:"2099-01-03"}});
+    await waitFor(()=>expect(getAppointmentAvailability).toHaveBeenLastCalledWith(3,"2099-01-03",expect.any(AbortSignal)));
+    fireEvent.change(date,{target:{value:"2099-01-04"}});
+    await screen.findByText(translation.availability.closed);
+    old.resolve({closed:false,slots:[{time:"12:00",available:true}]});
+    expect(screen.queryByRole("button",{name:/12:00/})).toBeNull();
+    expect(submit).toBeDisabled();
+    getAppointmentAvailability.mockRejectedValue(new Error("offline"));
+    fireEvent.change(date,{target:{value:"2099-01-05"}});
+    await screen.findByText(translation.availability.unavailable);
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole("button",{name:translation.availability.retry})).toBeEnabled();
+    expect(actor).toBeDefined();
   });
 });

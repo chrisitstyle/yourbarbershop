@@ -82,3 +82,21 @@ The API returns both times. Only administrator views display the buffer and tota
 Both offer forms require an explicit duration (5–180 minutes) and a technical buffer (0–30, initially zero)
 in five-minute increments. Total occupancy is the sum of both inputs. Administrative order tables use the
 historical values. These fields do not change the appointment picker or salon opening hours.
+
+
+### Live appointment availability
+
+The shared guest/customer BookingForm uses service, Warsaw date, then time. The public
+`GET /appointments/availability?offerId=...&date=...` response supplies every start and its
+availability; the client does not calculate service/buffer occupancy or opening hours.
+`useAppointmentAvailability` keys requests by `["appointmentAvailability", offerId, date]`,
+passes AbortSignal, polls every 60 seconds in an active tab and refreshes on visibility/focus
+and reconnection. Parameter changes clear the selection. Elapsed and unavailable times are
+blocked, with live status messages and keyboard-operable Bootstrap buttons.
+
+Submitting rechecks availability. A lost booking response retains the idempotency key and
+allows retrying the identical payload even if its own reservation now occupies the time.
+Choosing another service/date/time resets the attempt. Only HTTP 409 with
+`APPOINTMENT_SLOT_TAKEN` clears the time and refreshes availability. Successful bookings
+invalidate availability for that day across all services before checkout redirection.
+An unavailable backend blocks booking; static demonstration content remains available.

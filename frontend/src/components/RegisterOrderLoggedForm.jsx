@@ -10,7 +10,7 @@ const RegisterOrderLoggedForm = ({ onSuccess }) => {
   const queryKeys = [["orders"]];
   if (user?.id) queryKeys.push(["userDetails", user.id]);
 
-  const { createBooking, isPending } = useCreateBooking({
+  const { createBooking, isPending, canRetry, resetAttempt } = useCreateBooking({
     createOrder,
     queryKeys,
     onSuccess,
@@ -21,6 +21,8 @@ const RegisterOrderLoggedForm = ({ onSuccess }) => {
       variant="logged"
       timeLabel={t("orders.selectTimeFull")}
       isPending={isPending}
+      onSelectionChange={resetAttempt}
+      canRetry={canRetry}
       onSubmit={createBooking}
     />
   );
