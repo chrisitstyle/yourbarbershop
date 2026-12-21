@@ -167,141 +167,185 @@ DELIMITER //
 CREATE PROCEDURE seed_dev_appointments()
 seed: BEGIN
     DECLARE legacy_seed BOOLEAN;
+    DECLARE range_schema BOOLEAN;
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
         RESIGNAL;
     END;
 
-    IF EXISTS (SELECT 1 FROM dev_sample_order) THEN
-        LEAVE seed;
-    END IF;
-    SET legacy_seed = EXISTS (
-        SELECT 1 FROM flyway_schema_history WHERE script = 'R__sample_data.sql' AND success = 1
-    );
+    SET range_schema = EXISTS (SELECT 1 FROM information_schema.columns
+        WHERE table_schema=DATABASE() AND table_name='appointment_slot' AND column_name='id_order');
+    IF NOT EXISTS (SELECT 1 FROM dev_sample_order) THEN
+        SET legacy_seed = EXISTS (
+            SELECT 1 FROM flyway_schema_history WHERE script = 'R__sample_data.sql' AND success = 1
+        );
 
-    START TRANSACTION;
-    IF NOT legacy_seed THEN
-        -- Never overlay a first-time demo on an unrelated populated database.
-        IF EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM user)
-            OR EXISTS (SELECT 1 FROM user_order) OR EXISTS (SELECT 1 FROM guest_order)
-            OR EXISTS (SELECT 1 FROM appointment_slot) THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DEV seed requires an empty database or previous sample data';
+        START TRANSACTION;
+        IF NOT legacy_seed THEN
+            -- Never overlay a first-time demo on an unrelated populated database.
+            IF EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM user)
+                OR EXISTS (SELECT 1 FROM user_order) OR EXISTS (SELECT 1 FROM guest_order)
+                OR EXISTS (SELECT 1 FROM appointment_slot) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DEV seed requires an empty database or previous sample data';
+            END IF;
+            INSERT INTO offer (kind, cost, duration_minutes, buffer_minutes)
+            SELECT kind, cost, duration_minutes, buffer_minutes FROM sample_offer ORDER BY id_offer;
+
+            INSERT INTO user (firstname, lastname, email, password, role)
+            SELECT firstname, lastname, email, password, role FROM sample_user ORDER BY id_user;
+
+            INSERT INTO user_order (id_user, id_offer, booked_offer_name, booked_offer_price,
+                booked_offer_duration_minutes, booked_offer_buffer_minutes, order_date, visit_date, order_status)
+            SELECT u.id_user, o.id_offer, s.booked_offer_name, s.booked_offer_price,
+                s.booked_offer_duration_minutes, s.booked_offer_buffer_minutes, s.order_date, s.visit_date, s.order_status
+            FROM sample_registered s
+            JOIN sample_user a ON a.id_user = s.id_user
+            JOIN user u ON u.email = a.email
+            JOIN offer o ON o.kind = s.booked_offer_name
+            ORDER BY s.id_order;
+
+            INSERT INTO guest_order (firstname, lastname, phonenumber, email, id_offer, booked_offer_name,
+                booked_offer_price, booked_offer_duration_minutes, booked_offer_buffer_minutes,
+                order_date, visit_date, order_status)
+            SELECT s.firstname, s.lastname, s.phonenumber, s.email, o.id_offer, s.booked_offer_name,
+                s.booked_offer_price, s.booked_offer_duration_minutes, s.booked_offer_buffer_minutes,
+                s.order_date, s.visit_date, s.order_status
+            FROM sample_guest s JOIN offer o ON o.kind = s.booked_offer_name
+            ORDER BY s.id_guest_order;
+        ELSE
+            -- Upgrade pre-V15 DEV data from the same catalogue used for fresh seeds.
+            -- Match snapshots by booked name even when the offer was renamed or deleted.
+            UPDATE offer o JOIN sample_offer s ON s.kind = o.kind
+            SET o.duration_minutes = s.duration_minutes, o.buffer_minutes = s.buffer_minutes
+            WHERE o.duration_minutes = 30 AND o.buffer_minutes = 0;
+
+            UPDATE user_order r JOIN sample_offer s ON s.kind = r.booked_offer_name
+            SET r.booked_offer_duration_minutes = s.duration_minutes,
+                r.booked_offer_buffer_minutes = s.buffer_minutes
+            WHERE r.booked_offer_duration_minutes = 30 AND r.booked_offer_buffer_minutes = 0;
+
+            UPDATE guest_order g JOIN sample_offer s ON s.kind = g.booked_offer_name
+            SET g.booked_offer_duration_minutes = s.duration_minutes,
+                g.booked_offer_buffer_minutes = s.buffer_minutes
+            WHERE g.booked_offer_duration_minutes = 30 AND g.booked_offer_buffer_minutes = 0;
         END IF;
-        INSERT INTO offer (kind, cost, duration_minutes, buffer_minutes)
-        SELECT kind, cost, duration_minutes, buffer_minutes FROM sample_offer ORDER BY id_offer;
 
-        INSERT INTO user (firstname, lastname, email, password, role)
-        SELECT firstname, lastname, email, password, role FROM sample_user ORDER BY id_user;
-
-        INSERT INTO user_order (id_user, id_offer, booked_offer_name, booked_offer_price,
-            booked_offer_duration_minutes, booked_offer_buffer_minutes, order_date, visit_date, order_status)
-        SELECT u.id_user, o.id_offer, s.booked_offer_name, s.booked_offer_price,
-            s.booked_offer_duration_minutes, s.booked_offer_buffer_minutes, s.order_date, s.visit_date, s.order_status
-        FROM sample_registered s
+        -- A duplicate match fails on the primary key. Edited or deleted examples stay untouched.
+        INSERT INTO dev_sample_order (original_start, id_order)
+        SELECT s.visit_date, r.id_order FROM sample_registered s
         JOIN sample_user a ON a.id_user = s.id_user
         JOIN user u ON u.email = a.email
-        JOIN offer o ON o.kind = s.booked_offer_name
-        ORDER BY s.id_order;
+        JOIN user_order r ON r.id_user = u.id_user
+        JOIN offer o ON o.id_offer = r.id_offer AND o.kind = s.booked_offer_name
+        LEFT JOIN payment p ON p.id_order = r.id_order
+        WHERE r.order_date = s.order_date AND r.visit_date = s.visit_date AND r.order_status = s.order_status
+            AND r.booked_offer_name = s.booked_offer_name AND r.booked_offer_price = s.booked_offer_price
+            AND r.booked_offer_duration_minutes = s.booked_offer_duration_minutes
+            AND r.booked_offer_buffer_minutes = s.booked_offer_buffer_minutes
+            AND (p.id_payment IS NULL OR (p.payment_method = 'GOTOWKA' AND p.payment_status = 'NIE_WYMAGANA'
+                AND p.amount = s.booked_offer_price AND p.currency = 'PLN'));
 
-        INSERT INTO guest_order (firstname, lastname, phonenumber, email, id_offer, booked_offer_name,
-            booked_offer_price, booked_offer_duration_minutes, booked_offer_buffer_minutes,
-            order_date, visit_date, order_status)
-        SELECT s.firstname, s.lastname, s.phonenumber, s.email, o.id_offer, s.booked_offer_name,
-            s.booked_offer_price, s.booked_offer_duration_minutes, s.booked_offer_buffer_minutes,
-            s.order_date, s.visit_date, s.order_status
-        FROM sample_guest s JOIN offer o ON o.kind = s.booked_offer_name
-        ORDER BY s.id_guest_order;
+        INSERT INTO dev_sample_order (original_start, id_guest_order)
+        SELECT s.visit_date, r.id_guest_order FROM sample_guest s
+        JOIN guest_order r ON r.email = s.email AND r.firstname = s.firstname
+            AND r.lastname = s.lastname AND r.phonenumber = s.phonenumber
+        JOIN offer o ON o.id_offer = r.id_offer AND o.kind = s.booked_offer_name
+        LEFT JOIN payment p ON p.id_guest_order = r.id_guest_order
+        WHERE r.order_date = s.order_date AND r.visit_date = s.visit_date AND r.order_status = s.order_status
+            AND r.booked_offer_name = s.booked_offer_name AND r.booked_offer_price = s.booked_offer_price
+            AND r.booked_offer_duration_minutes = s.booked_offer_duration_minutes
+            AND r.booked_offer_buffer_minutes = s.booked_offer_buffer_minutes
+            AND (p.id_payment IS NULL OR (p.payment_method = 'GOTOWKA' AND p.payment_status = 'NIE_WYMAGANA'
+                AND p.amount = s.booked_offer_price AND p.currency = 'PLN'));
+
+
+        CREATE TEMPORARY TABLE sample_active (
+            old_start DATETIME PRIMARY KEY, new_start DATETIME UNIQUE, minutes_busy INT NOT NULL
+        );
+        INSERT INTO sample_active
+        SELECT d.original_start, COALESCE(m.new_start, d.original_start),
+            COALESCE(r.booked_offer_duration_minutes + r.booked_offer_buffer_minutes,
+                     g.booked_offer_duration_minutes + g.booked_offer_buffer_minutes)
+        FROM dev_sample_order d
+        LEFT JOIN sample_moves m ON m.old_start = d.original_start
+        LEFT JOIN user_order r ON r.id_order = d.id_order
+        LEFT JOIN guest_order g ON g.id_guest_order = d.id_guest_order
+        WHERE COALESCE(r.order_status, g.order_status) <> 'ANULOWANE';
+
+        -- Validate every target against existing non-demo visits before moving any slots.
+        IF EXISTS (
+            SELECT 1 FROM sample_active a JOIN (
+                SELECT r.visit_date, r.booked_offer_duration_minutes + r.booked_offer_buffer_minutes AS busy
+                FROM user_order r LEFT JOIN dev_sample_order d ON d.id_order = r.id_order
+                WHERE d.id_order IS NULL AND r.order_status <> 'ANULOWANE'
+                UNION ALL
+                SELECT g.visit_date, g.booked_offer_duration_minutes + g.booked_offer_buffer_minutes
+                FROM guest_order g LEFT JOIN dev_sample_order d ON d.id_guest_order = g.id_guest_order
+                WHERE d.id_guest_order IS NULL AND g.order_status <> 'ANULOWANE'
+            ) other ON other.visit_date = a.old_start OR
+                (other.visit_date < TIMESTAMPADD(MINUTE, a.minutes_busy, a.new_start)
+                AND a.new_start < TIMESTAMPADD(MINUTE, other.busy, other.visit_date))
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ambiguous or conflicting DEV appointment';
+        END IF;
+
+        IF range_schema THEN
+            IF EXISTS (SELECT 1 FROM appointment_slot s JOIN dev_sample_order d
+                    ON s.id_order = d.id_order OR s.id_guest_order = d.id_guest_order
+                    JOIN sample_moves m ON m.old_start = d.original_start) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DEV move requires pre-V16 correction';
+            END IF;
+        ELSE
+            DELETE s FROM appointment_slot s JOIN sample_active a ON s.visit_date=a.old_start
+                WHERE a.old_start <> a.new_start;
+        END IF;
+
+        UPDATE user_order r JOIN dev_sample_order d ON r.id_order = d.id_order
+        JOIN sample_moves m ON d.original_start = m.old_start SET r.visit_date = m.new_start;
+        UPDATE guest_order g JOIN dev_sample_order d ON g.id_guest_order = d.id_guest_order
+        JOIN sample_moves m ON d.original_start = m.old_start SET g.visit_date = m.new_start;
+
+        DROP TEMPORARY TABLE sample_active;
     ELSE
-        -- Upgrade pre-V15 DEV data from the same catalogue used for fresh seeds.
-        -- Match snapshots by booked name even when the offer was renamed or deleted.
-        UPDATE offer o JOIN sample_offer s ON s.kind = o.kind
-        SET o.duration_minutes = s.duration_minutes, o.buffer_minutes = s.buffer_minutes
-        WHERE o.duration_minutes = 30 AND o.buffer_minutes = 0;
-
-        UPDATE user_order r JOIN sample_offer s ON s.kind = r.booked_offer_name
-        SET r.booked_offer_duration_minutes = s.duration_minutes,
-            r.booked_offer_buffer_minutes = s.buffer_minutes
-        WHERE r.booked_offer_duration_minutes = 30 AND r.booked_offer_buffer_minutes = 0;
-
-        UPDATE guest_order g JOIN sample_offer s ON s.kind = g.booked_offer_name
-        SET g.booked_offer_duration_minutes = s.duration_minutes,
-            g.booked_offer_buffer_minutes = s.buffer_minutes
-        WHERE g.booked_offer_duration_minutes = 30 AND g.booked_offer_buffer_minutes = 0;
+        START TRANSACTION;
     END IF;
 
-    -- A duplicate match fails on the primary key. Edited or deleted examples stay untouched.
-    INSERT INTO dev_sample_order (original_start, id_order)
-    SELECT s.visit_date, r.id_order FROM sample_registered s
-    JOIN sample_user a ON a.id_user = s.id_user
-    JOIN user u ON u.email = a.email
-    JOIN user_order r ON r.id_user = u.id_user
-    JOIN offer o ON o.id_offer = r.id_offer AND o.kind = s.booked_offer_name
-    LEFT JOIN payment p ON p.id_order = r.id_order
-    WHERE r.order_date = s.order_date AND r.visit_date = s.visit_date AND r.order_status = s.order_status
-        AND r.booked_offer_name = s.booked_offer_name AND r.booked_offer_price = s.booked_offer_price
-        AND r.booked_offer_duration_minutes = s.booked_offer_duration_minutes
-        AND r.booked_offer_buffer_minutes = s.booked_offer_buffer_minutes
-        AND (p.id_payment IS NULL OR (p.payment_method = 'GOTOWKA' AND p.payment_status = 'NIE_WYMAGANA'
-            AND p.amount = s.booked_offer_price AND p.currency = 'PLN'));
+    IF NOT range_schema THEN
+        INSERT INTO appointment_slot(visit_date)
+        SELECT COALESCE(r.visit_date,g.visit_date) FROM dev_sample_order d
+        LEFT JOIN user_order r ON r.id_order=d.id_order
+        LEFT JOIN guest_order g ON g.id_guest_order=d.id_guest_order
+        LEFT JOIN appointment_slot s ON s.visit_date=COALESCE(r.visit_date,g.visit_date)
+        WHERE COALESCE(r.order_status,g.order_status) <> 'ANULOWANE' AND s.visit_date IS NULL;
+        COMMIT;
+        LEAVE seed;
+    END IF;
 
-    INSERT INTO dev_sample_order (original_start, id_guest_order)
-    SELECT s.visit_date, r.id_guest_order FROM sample_guest s
-    JOIN guest_order r ON r.email = s.email AND r.firstname = s.firstname
-        AND r.lastname = s.lastname AND r.phonenumber = s.phonenumber
-    JOIN offer o ON o.id_offer = r.id_offer AND o.kind = s.booked_offer_name
-    LEFT JOIN payment p ON p.id_guest_order = r.id_guest_order
-    WHERE r.order_date = s.order_date AND r.visit_date = s.visit_date AND r.order_status = s.order_status
-        AND r.booked_offer_name = s.booked_offer_name AND r.booked_offer_price = s.booked_offer_price
-        AND r.booked_offer_duration_minutes = s.booked_offer_duration_minutes
-        AND r.booked_offer_buffer_minutes = s.booked_offer_buffer_minutes
-        AND (p.id_payment IS NULL OR (p.payment_method = 'GOTOWKA' AND p.payment_status = 'NIE_WYMAGANA'
-            AND p.amount = s.booked_offer_price AND p.currency = 'PLN'));
-
-
-    CREATE TEMPORARY TABLE sample_active (
-        old_start DATETIME PRIMARY KEY, new_start DATETIME UNIQUE, minutes_busy INT NOT NULL
+    -- Both fresh data and registered V15 examples use the actual stored snapshots.
+    -- Duplicate times fail on the primary key even when both examples are new.
+    CREATE TEMPORARY TABLE sample_units (
+        visit_date DATETIME PRIMARY KEY, id_order BIGINT, id_guest_order BIGINT
     );
-    INSERT INTO sample_active
-    SELECT d.original_start, COALESCE(m.new_start, d.original_start),
-        COALESCE(r.booked_offer_duration_minutes + r.booked_offer_buffer_minutes,
-                 g.booked_offer_duration_minutes + g.booked_offer_buffer_minutes)
+    INSERT INTO sample_units
+    WITH RECURSIVE offsets(n) AS (SELECT 0 UNION ALL SELECT n + 5 FROM offsets WHERE n < 205)
+    SELECT TIMESTAMPADD(MINUTE, n, COALESCE(r.visit_date, g.visit_date)), d.id_order, d.id_guest_order
     FROM dev_sample_order d
-    LEFT JOIN sample_moves m ON m.old_start = d.original_start
     LEFT JOIN user_order r ON r.id_order = d.id_order
     LEFT JOIN guest_order g ON g.id_guest_order = d.id_guest_order
-    WHERE COALESCE(r.order_status, g.order_status) <> 'ANULOWANE';
+    JOIN offsets ON n < COALESCE(r.booked_offer_duration_minutes + r.booked_offer_buffer_minutes,
+                                  g.booked_offer_duration_minutes + g.booked_offer_buffer_minutes)
+    WHERE COALESCE(r.order_status,g.order_status) <> 'ANULOWANE';
 
-    -- Validate every target against existing non-demo visits before moving any slots.
-    IF EXISTS (
-        SELECT 1 FROM sample_active a JOIN (
-            SELECT r.visit_date, r.booked_offer_duration_minutes + r.booked_offer_buffer_minutes AS busy
-            FROM user_order r LEFT JOIN dev_sample_order d ON d.id_order = r.id_order
-            WHERE d.id_order IS NULL AND r.order_status <> 'ANULOWANE'
-            UNION ALL
-            SELECT g.visit_date, g.booked_offer_duration_minutes + g.booked_offer_buffer_minutes
-            FROM guest_order g LEFT JOIN dev_sample_order d ON d.id_guest_order = g.id_guest_order
-            WHERE d.id_guest_order IS NULL AND g.order_status <> 'ANULOWANE'
-        ) other ON other.visit_date = a.old_start OR
-            (other.visit_date < TIMESTAMPADD(MINUTE, a.minutes_busy, a.new_start)
-            AND a.new_start < TIMESTAMPADD(MINUTE, other.busy, other.visit_date))
-    ) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ambiguous or conflicting DEV appointment';
+    IF EXISTS (SELECT 1 FROM sample_units u JOIN appointment_slot s USING (visit_date)
+               WHERE NOT (s.id_order <=> u.id_order AND s.id_guest_order <=> u.id_guest_order)) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DEV unit occupied by a different order';
     END IF;
-
-    UPDATE appointment_slot slot JOIN sample_active a ON a.old_start = slot.visit_date
-    SET slot.visit_date = a.new_start;
-
-    UPDATE user_order r JOIN dev_sample_order d ON r.id_order = d.id_order
-    JOIN sample_moves m ON d.original_start = m.old_start SET r.visit_date = m.new_start;
-    UPDATE guest_order g JOIN dev_sample_order d ON g.id_guest_order = d.id_guest_order
-    JOIN sample_moves m ON d.original_start = m.old_start SET g.visit_date = m.new_start;
-
-    INSERT INTO appointment_slot (visit_date)
-    SELECT a.new_start FROM sample_active a
-    LEFT JOIN appointment_slot slot ON slot.visit_date = a.new_start
-    WHERE slot.visit_date IS NULL;
-    DROP TEMPORARY TABLE sample_active;
+    INSERT INTO appointment_slot (visit_date, id_order, id_guest_order)
+    SELECT u.visit_date, u.id_order, u.id_guest_order FROM sample_units u
+    LEFT JOIN appointment_slot s USING (visit_date)
+    WHERE s.visit_date IS NULL ORDER BY u.visit_date;
+    DROP TEMPORARY TABLE sample_units;
     COMMIT;
 END//
 DELIMITER ;

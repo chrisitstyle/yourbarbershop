@@ -13,14 +13,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AppointmentSlotRepositoryTest {
 
     @Test
-    void shouldDeclareDeleteByVisitDateMethod() throws NoSuchMethodException {
+    void shouldDeclareOccupiedBetweenMethod() throws NoSuchMethodException {
         Method method = AppointmentSlotRepository.class.getMethod(
-                "deleteByVisitDate",
+                "occupiedBetween", LocalDateTime.class,
                 LocalDateTime.class
         );
 
-        assertThat(method.getReturnType()).isEqualTo(void.class);
-        assertThat(method.getParameterTypes()).containsExactly(LocalDateTime.class);
+        assertThat(method.getReturnType()).isEqualTo(java.util.List.class);
+        assertThat(method.getParameterTypes()).containsExactly(LocalDateTime.class, LocalDateTime.class);
     }
 
     @Test

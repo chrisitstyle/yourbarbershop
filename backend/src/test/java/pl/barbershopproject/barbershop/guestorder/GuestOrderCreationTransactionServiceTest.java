@@ -197,7 +197,7 @@ class GuestOrderCreationTransactionServiceTest {
                 .getRequiredOffer(guestOrderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(guestOrderCreationDTO.visitDate());
+                .reserveSlot(any(GuestOrder.class));
 
         verify(paymentCreator).createForGuestOrder(
                 savedGuestOrder,
@@ -402,7 +402,7 @@ class GuestOrderCreationTransactionServiceTest {
     }
 
     @Test
-    void create_ShouldNotPersistGuestOrder_WhenAppointmentSlotIsTaken() {
+    void create_ShouldRollBackGuestOrder_WhenAppointmentSlotIsTaken() {
         // given
         GuestOrderCreationDTO guestOrderCreationDTO = createGuestOrderCreationDTO();
 
@@ -414,11 +414,12 @@ class GuestOrderCreationTransactionServiceTest {
                 guestOrderCreationDTO.idOffer()
         )).thenReturn(offer);
 
+        givenRepositorySavesGuestOrderWithId();
         doThrow(new AppointmentSlotTakenException(
                 guestOrderCreationDTO.visitDate()
         ))
                 .when(appointmentReservation)
-                .reserveSlot(guestOrderCreationDTO.visitDate());
+                .reserveSlot(any(GuestOrder.class));
 
         // when then
         assertThatThrownBy(() -> guestOrderCreationTransactionService.create(
@@ -432,10 +433,10 @@ class GuestOrderCreationTransactionServiceTest {
                 .getRequiredOffer(guestOrderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(guestOrderCreationDTO.visitDate());
+                .reserveSlot(any(GuestOrder.class));
 
+        verify(guestOrderRepository).save(any(GuestOrder.class));
         verifyNoInteractions(
-                guestOrderRepository,
                 paymentCreator,
                 guestOrderEvents);
 
@@ -475,7 +476,7 @@ class GuestOrderCreationTransactionServiceTest {
                 .hasMessage("Nie udało się utworzyć płatności");
 
         verify(appointmentReservation)
-                .reserveSlot(guestOrderCreationDTO.visitDate());
+                .reserveSlot(any(GuestOrder.class));
 
         verify(guestOrderRepository)
                 .save(any(GuestOrder.class));

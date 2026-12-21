@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.order;
 
+import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -117,6 +118,7 @@ class OrderService {
                 .toList();
     }
 
+    @RetryOnDeadlock
     @Transactional
     @CacheEvict(value = "orders", allEntries = true)
     public OrderDTO updateOrder(
@@ -155,6 +157,7 @@ class OrderService {
      * @throws MissingPaymentException if the order has no payment
      * @throws OrderDeletionNotAllowedException if the payment method or status prevents deletion
      */
+    @RetryOnDeadlock
     @Transactional
     @CacheEvict(value = "orders", allEntries = true)
     public void deleteOrderById(Long idOrder) {
@@ -180,6 +183,7 @@ class OrderService {
      * @throws OrderStatusChangeNotAllowedException if the order or payment state prevents cancellation
      * @see OrderCancellationCoordinator#prepareAdminCancellation
      */
+    @RetryOnDeadlock
     @Transactional
     @CacheEvict(value = "orders", allEntries = true)
     public Long prepareAdminCancellation(Long orderId) {

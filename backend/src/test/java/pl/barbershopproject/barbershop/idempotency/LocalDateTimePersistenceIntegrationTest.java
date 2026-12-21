@@ -92,13 +92,21 @@ class LocalDateTimePersistenceIntegrationTest extends AbstractRepositoryTest {
                         .visitDate()).isEqualTo(VISIT));
     }
 
+    private void insertSlotOwner() {
+        jdbc.update("""
+                INSERT INTO user_order(id_order,order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
+                VALUES (123,?,?,'Cut',20,'NOWE')
+                """, CREATED, VISIT);
+    }
+
     @Test
     void storedSlotsAreReadSortedAndReleasedByTheirExactLocalTime() {
         var later = VISIT.plusMinutes(45);
-        jdbc.update("insert into appointment_slot (visit_date) values (?), (?)", later, VISIT);
+        insertSlotOwner();
+        jdbc.update("insert into appointment_slot (visit_date,id_order) values (?,123), (?,123)", later, VISIT);
         assertThat(slots.findAll(Sort.by("visitDate"))).extracting(AppointmentSlot::getVisitDate)
                 .containsExactly(VISIT, later);
-        slots.deleteByVisitDate(VISIT);
+        jdbc.update("DELETE FROM appointment_slot WHERE visit_date=? AND id_order=123", VISIT);
         entityManager.flush();
         entityManager.clear();
         assertThat(slots.findAll()).extracting(AppointmentSlot::getVisitDate).containsExactly(later);
@@ -106,7 +114,8 @@ class LocalDateTimePersistenceIntegrationTest extends AbstractRepositoryTest {
 
     @Test
     void slotWrittenByHibernateMatchesTheLocalSqlValue() {
-        var slot = slots.saveAndFlush(AppointmentSlot.builder().visitDate(VISIT).build());
+        insertSlotOwner();
+        var slot = slots.saveAndFlush(AppointmentSlot.builder().idOrder(123L).visitDate(VISIT).build());
         assertThat(jdbc.queryForObject("select visit_date from appointment_slot where id_appointment_slot = ?",
                 LocalDateTime.class, slot.getIdAppointmentSlot())).isEqualTo(VISIT);
     }

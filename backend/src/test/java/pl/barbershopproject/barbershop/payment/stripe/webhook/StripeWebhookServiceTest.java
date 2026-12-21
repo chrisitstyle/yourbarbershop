@@ -337,7 +337,7 @@ class StripeWebhookServiceTest {
 
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
         assertThat(payment.getGuestOrder().getOrderStatus()).isEqualTo(OrderStatus.ANULOWANE);
-        verify(appointmentAvailabilityService).releaseIfReserved(payment.getGuestOrder().getVisitDate(), OrderStatus.NOWE);
+        verify(appointmentAvailabilityService).releaseIfReserved(payment.getGuestOrder());
         verifyNoInteractions(eventPublisher);
     }
 

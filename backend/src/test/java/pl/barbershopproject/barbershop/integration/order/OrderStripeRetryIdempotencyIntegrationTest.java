@@ -12,6 +12,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.sql.SQLException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -37,6 +41,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -59,7 +64,7 @@ class OrderStripeRetryIdempotencyIntegrationTest extends BaseIntegrationTest {
     private static final String CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_retry_123";
 
     private static final LocalDateTime VISIT_DATE =
-            LocalDateTime.of(2033, Month.JANUARY, 16, 12, 0);
+            LocalDateTime.of(2033, Month.JANUARY, 18, 12, 0);
 
     private static final WireMockServer stripeMock =
             new WireMockServer(options().dynamicPort());
@@ -199,6 +204,44 @@ class OrderStripeRetryIdempotencyIntegrationTest extends BaseIntegrationTest {
 
         verify(orderEvents, times(1))
                 .created(any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"KARTA_ONLINE,card", "BLIK_ONLINE,blik"})
+    void databaseDeadlockRetryCreatesExactlyOneStripeCheckout(String method, String stripeType) throws Exception {
+        stripeMock.resetAll();
+        stripeMock.stubFor(WireMock.post(urlEqualTo(CHECKOUT_ENDPOINT))
+                .willReturn(okJson("{\"id\":\"" + SESSION_ID + "\",\"url\":\"" + CHECKOUT_URL + "\"}")));
+        var attempts = new AtomicInteger();
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            assertThat(countOrders()).isEqualTo(1);
+            assertThat(countPayments()).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(6);
+            stripeMock.verify(0, postRequestedFor(urlEqualTo(CHECKOUT_ENDPOINT)));
+            if (attempts.incrementAndGet()==1) {
+                throw new CannotAcquireLockException("database victim before Checkout",
+                        new SQLException("deadlock victim", "40001", 1213));
+            }
+            return invocation.callRealMethod();
+        }).when(orderEvents).created(any(), any());
+        var body=createOrderRequest(firstOfferId(), VISIT_DATE, method);
+        mockMvc.perform(post("/orders")
+                        .header("Authorization", bearer(tokenFor(USER_EMAIL)))
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.checkoutUrl").value(CHECKOUT_URL));
+        assertThat(attempts).hasValue(2);
+        verify(orderEvents, times(2)).created(any(), any());
+        assertThat(countOrders()).isEqualTo(1);
+        assertThat(countPayments()).isEqualTo(1);
+        assertThat(countIdempotencyRequests("COMPLETED")).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(6);
+        stripeMock.verify(1, postRequestedFor(urlEqualTo(CHECKOUT_ENDPOINT))
+                .withRequestBody(containing("payment_method_types%5B0%5D="+stripeType)));
+        assertThat(stripeMock.getAllServeEvents()).hasSize(1);
     }
 
     private void stubStripeConnectionFailureThenSuccess() {

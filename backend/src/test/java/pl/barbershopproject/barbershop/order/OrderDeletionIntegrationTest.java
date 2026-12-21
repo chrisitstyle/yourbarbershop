@@ -156,7 +156,7 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
 
         assertTrue(orderRepository.existsById(order.getIdOrder()));
         assertTrue(paymentRepository.existsById(order.getPayment().getIdPayment()));
-        assertEquals(1, reservedSlots(order.getVisitDate()));
+        assertEquals(6, reservedSlots(order.getVisitDate()));
         verifyNoInteractions(auditListener);
     }
 
@@ -170,7 +170,7 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
 
         assertTrue(guestOrderRepository.existsById(order.getIdGuestOrder()));
         assertTrue(paymentRepository.existsById(order.getPayment().getIdPayment()));
-        assertEquals(1, reservedSlots(order.getVisitDate()));
+        assertEquals(6, reservedSlots(order.getVisitDate()));
         verifyNoInteractions(auditListener);
     }
 
@@ -207,7 +207,7 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
 
         assertSame(failure, assertThrows(IllegalStateException.class, deleteOrder::run));
         assertTrue(paymentRepository.existsById(paymentId));
-        assertEquals(1, reservedSlots(visitDate));
+        assertEquals(6, reservedSlots(visitDate));
     }
 
     private Order createRegisteredOrder(PaymentMethod paymentMethod) {
@@ -221,7 +221,7 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
                 .orderDate(now)
-                .visitDate(now.plusDays(30))
+                .visitDate(now.plusDays(30).withSecond(0).withNano(0).withMinute(0))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -230,7 +230,8 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
         payment.setOrder(order);
         order.setPayment(payment);
 
-        reserveSlot(order.getVisitDate());
+        orderRepository.saveAndFlush(order);
+        reserveSlot(order.getVisitDate(), order.getIdOrder(), null);
         return orderRepository.saveAndFlush(order);
     }
 
@@ -246,7 +247,7 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
                 .orderDate(now)
-                .visitDate(now.plusDays(30))
+                .visitDate(now.plusDays(30).withSecond(0).withNano(0).withMinute(0))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -255,18 +256,22 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
         payment.setGuestOrder(guestOrder);
         guestOrder.setPayment(payment);
 
-        reserveSlot(guestOrder.getVisitDate());
+        guestOrderRepository.saveAndFlush(guestOrder);
+        reserveSlot(guestOrder.getVisitDate(), null, guestOrder.getIdGuestOrder());
         return guestOrderRepository.saveAndFlush(guestOrder);
     }
 
-    private void reserveSlot(LocalDateTime visitDate) {
-        jdbc.update("INSERT INTO appointment_slot (visit_date) VALUES (?)", visitDate);
-        assertEquals(1, reservedSlots(visitDate));
+    private void reserveSlot(LocalDateTime visitDate, Long orderId, Long guestId) {
+        for (int n = 0; n < 30; n += 5) {
+            jdbc.update("INSERT INTO appointment_slot (visit_date,id_order,id_guest_order) VALUES (?,?,?)",
+                    visitDate.plusMinutes(n), orderId, guestId);
+        }
+        assertEquals(6, reservedSlots(visitDate));
     }
 
     private int reservedSlots(LocalDateTime visitDate) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE visit_date = ?",
-                Integer.class, visitDate);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE visit_date >= ? AND visit_date < ?",
+                Integer.class, visitDate, visitDate.plusMinutes(30));
     }
 
     private Payment createPayment(PaymentMethod method) {

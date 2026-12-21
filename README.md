@@ -85,7 +85,7 @@ The backend reads `salon.opening-hours.days.<day>` from `backend/src/main/resour
 
 Configure all seven days by English name. Set both `open` and `close` in `HH:mm` on five-minute boundaries, with opening before closing. For a closed day set only `closed=true`. The application rejects incomplete or inconsistent schedules at startup.
 
-`SalonOpeningHoursService.hoursFor(date)` returns the schedule for a local date. `isWithinOpeningHours(start, end)` checks a positive interval including any technical buffer. It may start at opening and end exactly at closing. This internal check is independent of slot occupancy and the current time. Booking endpoints and frontend opening hours remain unchanged.
+`SalonOpeningHoursService.hoursFor(date)` returns the schedule for a local date. `isWithinOpeningHours(start, end)` checks a positive interval including any technical buffer. It may start at opening and end exactly at closing. This internal check is independent of slot occupancy and the current time. Reservation writes and availability use this service; frontend opening hours remain unchanged.
 
 ## 🚀 Getting Started
 
@@ -1055,7 +1055,46 @@ The profile and order APIs share `BookedOfferDTO`, including both historical tim
 Customer views show only service time. Administrator views also show buffer and total occupancy. Offer and order cache keys use the `v2:` prefix with unchanged TTLs.
 V15 contains only schema changes. It adds timing columns with 30/0 defaults and MySQL constraints
 for both ranges and steps. A fresh database using only versioned migrations starts with an empty catalogue.
-Appointment locks still cover only the original start.
+Appointment locks cover the half-open interval `[start, start + duration + buffer)` in five-minute units.
+A unique time index prevents overlapping bookings across registered and guest orders. Each unit has exactly
+one owner; foreign keys cascade deletion, including when a user is deleted. Order creation persists the
+owner before its units in the same transaction. Updates retain common units, claim additions in ascending
+order and release obsolete units. A conflict rolls back the complete transaction. Status-only changes do
+not revalidate historical dates. Payment/order/slot lock ordering is preserved. MySQL deadlock victims
+are retried once around database transactions only, after rollback; Stripe I/O is outside this retry.
+Pending payments keep the full interval until authoritative cancellation or expiry reconciliation.
+
+### Appointment availability API
+
+`GET /appointments/availability?offerId=3&date=2030-01-15` is public and uncached. It returns `offerId`,
+`date`, `timeZone` (`Europe/Warsaw`), `intervalMinutes` (15), `closed`, and `slots` containing `time`
+and `available`. All starts within opening hours are listed; elapsed, occupied and overrunning intervals
+are unavailable. Closed days return an empty list. Invalid parameters or past dates return 400, an
+unknown offer 404. One offer lookup and one covering indexed range scan suffice for an open day,
+regardless of occupancy. Reservation details and buffer length are absent from this response.
+
+New booking writes independently validate a future quarter-hour start and the complete occupied interval.
+`POST /orders` and `POST /guestorders` retain their existing request and idempotency contracts.
+Slot uniqueness conflicts return HTTP 409 with `code: APPOINTMENT_SLOT_TAKEN`; unrelated integrity
+failures are not relabeled as slot conflicts. The frontend selection flow remains a separate stage.
+
+### V16 migration and recovery
+
+Run migrations with application writers stopped. V16 validates old slot/order correspondence, future or
+ongoing intervals, five-minute alignment, default salon hours and overlaps before switching tables.
+Finished visits remain in `appointment_slot_archive_v15`; their records and original IDs are preserved.
+Valid future starts on a five-minute grid survive even when they are not quarter-hour starts.
+V16 constructs and verifies a private staging table, then atomically renames both tables. Original start
+IDs are retained for migrated visits. No real appointment is automatically moved or cancelled.
+
+MySQL DDL is not fully transactional: inspect any reported data conflict before correcting it and using
+Flyway repair. The source survives pre-switch failure. A retry rebuilds only the private staging table;
+an interrupted history write after the rename recognizes the completed switch. Keep the archive until
+its retention and removal are explicitly approved. V16 checks the default weekly schedule documented
+above; deployments with customized hours must review legacy intervals before upgrading.
+
+Tests on MySQL 8.0 verify the actual two-FK table, owner CHECK rejection, foreign key rejection and
+DELETE CASCADE through both order types and the user. Recheck these tests on a MySQL upgrade.
 
 ### DEV fixtures
 
@@ -1071,3 +1110,10 @@ the transaction. Inspect the reported conflict before retrying. Never reset a sh
 The DEV-only `dev_sample_order` table links the independent payment seed to those orders.
 Foreign keys remove links when orders are deleted. Re-running the scripts preserves edits and existing
 payments. Only missing sample cash payments are created from booked prices. No Stripe requests are made.
+
+Before V16 on DEV only, `DevAppointmentMigrationCallback` reuses `R__sample_data.sql` to correct
+recognized old fixtures before versioned migrations run. Empty databases are skipped. The script supports
+both the V15 single-start schema and the final owned-unit schema; no catalogue data is embedded in V16.
+The callback uses the MySQL parser from the pinned Flyway 12.3.0 dependency; migration regression tests
+must accompany Flyway upgrades. Original V14 scripts and stage-one scripts are preserved as test fixtures.
+Repeatable seeds insert missing units only for their registered owner and stop on a conflicting owner.

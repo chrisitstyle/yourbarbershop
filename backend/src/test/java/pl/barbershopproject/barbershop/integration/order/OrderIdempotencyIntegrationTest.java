@@ -51,7 +51,7 @@ class OrderIdempotencyIntegrationTest extends BaseIntegrationTest {
             LocalDateTime.of(2032, Month.JANUARY, 17, 13, 0);
 
     private static final LocalDateTime OWNER_CONFLICT_VISIT_DATE =
-            LocalDateTime.of(2032, Month.JANUARY, 18, 12, 0);
+            LocalDateTime.of(2032, Month.JANUARY, 19, 12, 0);
 
     private MockMvc mockMvc;
 

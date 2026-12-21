@@ -308,10 +308,13 @@ class OrderControllerTest {
                         .content(objectMapper.writeValueAsString(order)))
                 .andExpect(MockMvcResultMatchers.status().is(status.value()))
                 .andExpect(MockMvcResultMatchers.content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(MockMvcResultMatchers.jsonPath("$", org.hamcrest.Matchers.aMapWithSize(3)))
+                .andExpect(MockMvcResultMatchers.jsonPath("$", org.hamcrest.Matchers.aMapWithSize(error instanceof AppointmentSlotTakenException ? 4 : 3)))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.message").value(message))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.status").value(status.name()))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.timestamp").isString());
+                .andExpect(MockMvcResultMatchers.jsonPath("$.timestamp").isString())
+                .andExpect(error instanceof AppointmentSlotTakenException
+                        ? MockMvcResultMatchers.jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN")
+                        : MockMvcResultMatchers.jsonPath("$.code").doesNotExist());
     }
 
     private static Stream<Arguments> creationErrors() {

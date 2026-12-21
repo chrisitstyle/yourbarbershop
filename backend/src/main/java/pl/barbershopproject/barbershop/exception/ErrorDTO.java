@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
  *
  * @param message   the user-friendly error message describing what went wrong
  * @param status    the string representation of the HTTP status (e.g., "NOT_FOUND")
+ * @param code      optional machine-readable business conflict code
  * @param timestamp the exact date and time when the error occurred
  */
 @Schema(description = "Standardized API error response payload returned by GlobalExceptionHandler")
@@ -26,6 +27,11 @@ public record ErrorDTO(
         String status,
 
         @Schema(description = "Exact timestamp when the error occurred", example = "2026-07-24T20:15:00")
-        LocalDateTime timestamp
+        LocalDateTime timestamp,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String code
 ) {
+    public ErrorDTO(String message, String status, LocalDateTime timestamp) {
+        this(message, status, timestamp, null);
+    }
 }

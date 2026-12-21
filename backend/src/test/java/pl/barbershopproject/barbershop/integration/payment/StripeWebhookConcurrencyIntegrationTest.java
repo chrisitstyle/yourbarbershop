@@ -95,7 +95,12 @@ class StripeWebhookConcurrencyIntegrationTest extends BaseIntegrationTest {
         jdbc.update("UPDATE guest_order SET id_offer=? WHERE id_guest_order=900001", offerId);
         LocalDateTime original = LocalDateTime.of(2026, 8, 4, 12, 0);
         LocalDateTime target = original.plusHours(1);
-        jdbc.update("INSERT INTO appointment_slot (visit_date) VALUES (?)", original);
+        jdbc.update("""
+                INSERT INTO appointment_slot(visit_date,id_guest_order)
+                WITH RECURSIVE offsets(n) AS (SELECT 0 UNION ALL SELECT n+5 FROM offsets WHERE n < 25)
+                SELECT TIMESTAMPADD(MINUTE,n,visit_date),id_guest_order FROM guest_order CROSS JOIN offsets
+                WHERE id_guest_order=900001
+                """);
         var update = new GuestOrderUpdateRequestDTO("Transaction", "Test", "123456789",
                 "transaction-test@example.com", offerId, target, OrderStatus.NOWE);
         String expired = COMPLETED.replace("session.completed", "session.expired").replace("\"paid\"", "\"unpaid\"");
@@ -127,8 +132,8 @@ class StripeWebhookConcurrencyIntegrationTest extends BaseIntegrationTest {
         assertThat(payment.getPaidAt()).isNotNull();
         assertThat(jdbc.queryForObject("SELECT order_status FROM guest_order WHERE id_guest_order=900001",
                 String.class)).isEqualTo("ANULOWANE");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE visit_date IN (?,?)",
-                Integer.class, original, target)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE id_guest_order=900001",
+                Integer.class)).isZero();
         assertThat(jdbc.queryForList("""
                 SELECT JSON_UNQUOTE(JSON_EXTRACT(details,'$.paymentIntentId')) FROM audit_logs
                 WHERE action='PAYMENT_CAPTURE_REQUIRES_REVIEW' AND entity_type='GUEST_ORDER' AND entity_id='900001'

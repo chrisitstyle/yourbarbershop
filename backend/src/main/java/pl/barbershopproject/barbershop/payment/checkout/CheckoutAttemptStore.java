@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.payment.checkout;
 
+import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -65,6 +66,7 @@ public class CheckoutAttemptStore {
     public record Work(long paymentId, int attempt, Instant leaseUntil, Instant deadline, String sessionId, CheckoutPost post) {}
 
     /** Commit the claim before any I/O. Stale results cannot overwrite a newer claim. */
+    @RetryOnDeadlock
     public Work claim(long id) {
         Payment payment = lock(id);
         Instant now = clock.instant();
@@ -128,6 +130,7 @@ public class CheckoutAttemptStore {
         }
     }
 
+    @RetryOnDeadlock
     public void confirmNoSession(long id, String actor, String evidence) {
         Payment payment = lock(id);
         // Even a replay at the end of our 23h window could have created a 24h session.
@@ -140,6 +143,7 @@ public class CheckoutAttemptStore {
         lifecycle.expireUnpaidReservation(payment);
     }
 
+    @RetryOnDeadlock
     public StripeWebhookService.CheckoutOutcome applySession(long id, String sessionId, JsonNode session) {
         Payment payment = lock(id);
         if (payment.isForOrder()) {

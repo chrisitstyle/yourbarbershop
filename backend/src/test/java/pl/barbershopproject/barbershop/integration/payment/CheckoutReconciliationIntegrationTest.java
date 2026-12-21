@@ -82,7 +82,12 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
                 UPDATE payment SET checkout_hold_until='2026-01-17', checkout_next_check_at='2026-01-17',
                        stripe_checkout_idempotency_key='persistent-key' WHERE id_payment=?
                 """, ID);
-        jdbc.update("INSERT INTO appointment_slot(visit_date) SELECT visit_date FROM guest_order WHERE id_guest_order=?", ID);
+        jdbc.update("""
+                INSERT INTO appointment_slot(visit_date,id_guest_order)
+                WITH RECURSIVE offsets(n) AS (SELECT 0 UNION ALL SELECT n+5 FROM offsets WHERE n < 25)
+                SELECT TIMESTAMPADD(MINUTE,n,visit_date),id_guest_order FROM guest_order CROSS JOIN offsets
+                WHERE id_guest_order=900001
+                """);
     }
 
     @ParameterizedTest
@@ -96,6 +101,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
                     SELECT id_guest_order,(SELECT MIN(id_user) FROM user),order_date,visit_date,booked_offer_name,
                            booked_offer_price,order_status FROM guest_order WHERE id_guest_order=?
                     """, ID);
+            jdbc.update("UPDATE appointment_slot SET id_order=?, id_guest_order=NULL WHERE id_guest_order=?", ID, ID);
             jdbc.update("UPDATE payment SET id_order=?, id_guest_order=NULL WHERE id_payment=?", ID, ID);
         }
         api.stubFor(post(COLLECTION).inScenario("lost").whenScenarioStateIs("Started").willSetStateTo("created")
@@ -152,7 +158,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
             assertThat(post.getBodyAsString()).isEqualTo(requests.getFirst().getBodyAsString());
         });
         assertThat(payment().getStripeCheckoutSessionId()).isEqualTo(SESSION);
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
     }
 
     @Test
@@ -184,7 +190,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         jdbc.update("UPDATE payment SET checkout_next_check_at='2026-01-15' WHERE id_payment=?", ID);
         scheduler.reconcileDuePayments();
         assertThat(payment().getStripeCheckoutSessionId()).isEqualTo(SESSION);
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
         api.verify(2, postRequestedFor(urlEqualTo(COLLECTION)).withHeader("Idempotency-Key",
                 equalTo("checkout-session-payment-persistent-key")));
         api.verify(0, postRequestedFor(urlEqualTo(RESOURCE + "/expire")));
@@ -198,14 +204,14 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         due();
         scheduler.reconcileDuePayments();
         assertThat(payment().getCheckoutReviewDueAt()).isNull();
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
         due();
         scheduler.reconcileDuePayments();
         scheduler.reconcileDuePayments();
         assertThat(payment().getCheckoutReviewReason()).isEqualTo("STRIPE_VERIFICATION_FAILED");
         assertThat(payment().getCheckoutReviewDueAt()).isEqualTo(clock.instant().plusSeconds(3600));
         api.verify(3, postRequestedFor(urlEqualTo(COLLECTION)));
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
     }
 
     @Test
@@ -223,7 +229,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         assertThatThrownBy(() -> attempts.confirmNoSession(ID, "admin", "case_123"))
                 .isInstanceOf(CheckoutIncidentConflictException.class)
                 .hasMessage("Brak podstaw do ręcznego zamknięcia płatności");
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
         jdbc.update("UPDATE payment SET checkout_attempt_started_at='2026-01-13' WHERE id_payment=?", ID);
         attempts.confirmNoSession(ID, "admin", "case_123");
         assertThat(slots()).isZero();
@@ -239,7 +245,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         api.stubFor(get(RESOURCE).willReturn(okJson(object("card", "complete", "unpaid"))));
         scheduler.reconcileDuePayments();
         assertThat(payment().getCheckoutReviewDueAt()).isNotNull();
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
         assertThatThrownBy(() -> reconciliation.resolveIncident(ID, "cs_unrelated")).isInstanceOf(IllegalArgumentException.class);
         api.stubFor(get(RESOURCE).willReturn(okJson(object("blik", "open", "unpaid"))));
         assertThatThrownBy(() -> reconciliation.resolveIncident(ID, SESSION)).isInstanceOf(IllegalArgumentException.class);
@@ -277,7 +283,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         });
         api.verify(1, postRequestedFor(urlEqualTo(RESOURCE + "/expire")));
         assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
     }
 
     @Test
@@ -303,7 +309,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/900001/confirm-absence")
                         .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
                 .andExpect(MockMvcResultMatchers.status().isForbidden());
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
     }
 
     @Test
@@ -322,7 +328,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
                 .andExpect(MockMvcResultMatchers.status().reason("Brak incydentu po terminie płatności"))
                 .andExpect(MockMvcResultMatchers.content().string(""));
         api.verify(0, anyRequestedFor(anyUrl()));
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
     }
 
     @Test
@@ -345,7 +351,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutOriginalForm").doesNotExist());
         mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents").param("reservationId", "1"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
-        assertThat(slots()).isOne();
+        assertThat(slots()).isEqualTo(6);
         attempts.confirmNoSession(ID, "admin", "CASE-123456");
         mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents/{id}", ID))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.paymentStatus").value("WYGASLA"))

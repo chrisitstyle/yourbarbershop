@@ -1,166 +1,77 @@
 package pl.barbershopproject.barbershop.appointment;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
-import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import pl.barbershopproject.barbershop.offer.BookedOffer;
+import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.Month;
+import java.time.ZoneOffset;
+import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static java.time.DayOfWeek.MONDAY;
+import static java.time.LocalTime.of;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-@ExtendWith(MockitoExtension.class)
 class AppointmentAvailabilityServiceTest {
-
-    @Mock
-    private AppointmentSlotRepository appointmentSlotRepository;
-
-    @InjectMocks
-    private AppointmentAvailabilityService appointmentAvailabilityService;
-
-    @Test
-    void shouldReserveSlot() {
-        LocalDateTime visitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-
-        appointmentAvailabilityService.reserveSlot(visitDate);
-
-        ArgumentCaptor<AppointmentSlot> slotCaptor = ArgumentCaptor.forClass(AppointmentSlot.class);
-
-        verify(appointmentSlotRepository).saveAndFlush(slotCaptor.capture());
-
-        AppointmentSlot savedSlot = slotCaptor.getValue();
-
-        assertThat(savedSlot.getVisitDate()).isEqualTo(visitDate);
-    }
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final SalonOpeningHoursService hours = new SalonOpeningHoursService(new SalonOpeningHoursProperties(
+            Map.of(MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 0), of(20, 0)))));
+    private final AppointmentAvailabilityService service = new AppointmentAvailabilityService(null, jdbc, hours, null,
+            Clock.fixed(Instant.parse("2026-12-21T09:00:00Z"), ZoneOffset.UTC));
+    private final Order order = Order.builder().idOrder(1L).orderStatus(OrderStatus.NOWE)
+            .bookedOffer(BookedOffer.from(Offer.builder().kind("Cut").cost(BigDecimal.TEN)
+                    .durationMinutes(35).bufferMinutes(10).build())).build();
 
     @Test
-    void shouldThrowAppointmentSlotTakenExceptionWhenSlotIsAlreadyReserved() {
-        LocalDateTime visitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-
-        when(appointmentSlotRepository.saveAndFlush(any(AppointmentSlot.class)))
-                .thenThrow(DataIntegrityViolationException.class);
-
-        assertThatThrownBy(() -> appointmentAvailabilityService.reserveSlot(visitDate))
-                .isInstanceOf(AppointmentSlotTakenException.class);
-
-        verify(appointmentSlotRepository).saveAndFlush(any(AppointmentSlot.class));
-    }
-
-    @Test
-    void shouldThrowIllegalArgumentExceptionWhenVisitDateIsNull() {
-        assertThatThrownBy(() -> appointmentAvailabilityService.reserveSlot(null))
-                .isInstanceOf(IllegalArgumentException.class)
+    void requiresStart() {
+        assertThatThrownBy(() -> service.reserveSlot(order)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Termin wizyty jest wymagany");
+        verifyNoInteractions(jdbc);
+    }
 
-        verifyNoInteractions(appointmentSlotRepository);
+    @ParameterizedTest
+    @ValueSource(strings = {"10:00", "09:45", "10:05", "10:30:01", "10:30:00.000001", "19:30", "23:45"})
+    void rejectsElapsedOffGridOrOverrunningIntervals(String time) {
+        order.setVisitDate(LocalDateTime.parse("2026-12-21T" + time));
+        assertThatThrownBy(() -> service.reserveSlot(order)).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(jdbc);
     }
 
     @Test
-    void shouldDoNothingWhenCurrentAndTargetStatusesDoNotReserveSlot() {
-        LocalDateTime currentVisitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-        LocalDateTime targetVisitDate = LocalDateTime.of(2026, Month.APRIL, 21, 12, 0);
-
-        appointmentAvailabilityService.updateSlotReservation(
-                currentVisitDate,
-                OrderStatus.ANULOWANE,
-                targetVisitDate,
-                OrderStatus.ANULOWANE
-        );
-
-        verifyNoInteractions(appointmentSlotRepository);
+    void historicalStatusChangeAndCancelledEditsDoNotRevalidateOrTouchSlots() {
+        order.setVisitDate(LocalDateTime.parse("2026-12-21T09:00"));
+        service.updateSlotReservation(order, order.getVisitDate(), OrderStatus.ZREALIZOWANE, false);
+        order.setOrderStatus(OrderStatus.ANULOWANE);
+        service.updateSlotReservation(order, order.getVisitDate(), OrderStatus.ANULOWANE, true);
+        service.releaseIfReserved(order);
+        verifyNoInteractions(jdbc);
     }
 
     @Test
-    void shouldReserveSlotWhenAppointmentChangesFromCancelledToActive() {
-        LocalDateTime targetVisitDate = LocalDateTime.of(2026, Month.APRIL, 21, 12, 0);
-
-        appointmentAvailabilityService.updateSlotReservation(
-                LocalDateTime.of(2026, Month.APRIL, 20, 12, 0),
-                OrderStatus.ANULOWANE,
-                targetVisitDate,
-                OrderStatus.NOWE
-        );
-
-        ArgumentCaptor<AppointmentSlot> slotCaptor = ArgumentCaptor.forClass(AppointmentSlot.class);
-
-        verify(appointmentSlotRepository).saveAndFlush(slotCaptor.capture());
-        verify(appointmentSlotRepository, never()).deleteByVisitDate(any());
-
-        assertThat(slotCaptor.getValue().getVisitDate()).isEqualTo(targetVisitDate);
+    void unrelatedUniqueViolationIsNotASlotConflict() {
+        order.setVisitDate(LocalDateTime.parse("2026-12-21T19:15"));
+        var failure = new DuplicateKeyException("PK", new SQLException("PRIMARY", "23000", 1062));
+        doThrow(failure).when(jdbc).batchUpdate(anyString(), anyCollection(), eq(9), any());
+        assertThatThrownBy(() -> service.reserveSlot(order)).isSameAs(failure);
+    }
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-12-28T09:00", "2026-12-21T19:15"})
+    void acceptsOpeningAndEndingExactlyAtClosing(String start) {
+        order.setVisitDate(LocalDateTime.parse(start));
+        service.reserveSlot(order);
+        verify(jdbc).batchUpdate(anyString(), anyCollection(), eq(9), any());
     }
 
-    @Test
-    void shouldReleaseSlotWhenAppointmentChangesFromActiveToCancelled() {
-        LocalDateTime currentVisitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-
-        appointmentAvailabilityService.updateSlotReservation(
-                currentVisitDate,
-                OrderStatus.NOWE,
-                currentVisitDate,
-                OrderStatus.ANULOWANE
-        );
-
-        verify(appointmentSlotRepository).deleteByVisitDate(currentVisitDate);
-        verify(appointmentSlotRepository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    void shouldUpdateSlotWhenActiveAppointmentChangesVisitDate() {
-        LocalDateTime currentVisitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-        LocalDateTime targetVisitDate = LocalDateTime.of(2026, Month.APRIL, 21, 12, 0);
-
-        appointmentAvailabilityService.updateSlotReservation(
-                currentVisitDate,
-                OrderStatus.NOWE,
-                targetVisitDate,
-                OrderStatus.NOWE
-        );
-
-        ArgumentCaptor<AppointmentSlot> slotCaptor = ArgumentCaptor.forClass(AppointmentSlot.class);
-
-        verify(appointmentSlotRepository).saveAndFlush(slotCaptor.capture());
-        verify(appointmentSlotRepository).deleteByVisitDate(currentVisitDate);
-
-        assertThat(slotCaptor.getValue().getVisitDate()).isEqualTo(targetVisitDate);
-    }
-
-    @Test
-    void shouldNotUpdateSlotWhenActiveAppointmentKeepsSameVisitDate() {
-        LocalDateTime visitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-
-        appointmentAvailabilityService.updateSlotReservation(
-                visitDate,
-                OrderStatus.NOWE,
-                visitDate,
-                OrderStatus.NOWE
-        );
-
-        verifyNoInteractions(appointmentSlotRepository);
-    }
-
-    @Test
-    void shouldReleaseSlotIfStatusReservesSlot() {
-        LocalDateTime visitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-
-        appointmentAvailabilityService.releaseIfReserved(visitDate, OrderStatus.NOWE);
-
-        verify(appointmentSlotRepository).deleteByVisitDate(visitDate);
-    }
-
-    @Test
-    void shouldNotReleaseSlotIfStatusDoesNotReserveSlot() {
-        LocalDateTime visitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
-
-        appointmentAvailabilityService.releaseIfReserved(visitDate, OrderStatus.ANULOWANE);
-
-        verifyNoInteractions(appointmentSlotRepository);
-    }
 }

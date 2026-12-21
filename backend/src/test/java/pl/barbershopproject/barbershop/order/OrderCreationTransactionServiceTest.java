@@ -171,7 +171,7 @@ class OrderCreationTransactionServiceTest {
                 .getRequiredOffer(orderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(orderCreationDTO.visitDate());
+                .reserveSlot(any(Order.class));
 
         verify(paymentCreator).createForOrder(
                 savedOrder,
@@ -334,7 +334,7 @@ class OrderCreationTransactionServiceTest {
     }
 
     @Test
-    void create_ShouldNotPersistOrder_WhenAppointmentSlotIsTaken() {
+    void create_ShouldRollBackOrder_WhenAppointmentSlotIsTaken() {
         OrderCreationDTO orderCreationDTO = createOrderCreationDTO();
         Offer offer = createOffer();
         User user = createUser();
@@ -345,11 +345,12 @@ class OrderCreationTransactionServiceTest {
                 orderCreationDTO.idOffer()
         )).thenReturn(offer);
 
+        givenRepositorySavesOrderWithId();
         doThrow(new AppointmentSlotTakenException(
                 orderCreationDTO.visitDate()
         ))
                 .when(appointmentReservation)
-                .reserveSlot(orderCreationDTO.visitDate());
+                .reserveSlot(any(Order.class));
 
         assertThatThrownBy(() -> orderCreationTransactionService.create(
                         orderCreationDTO,
@@ -363,10 +364,10 @@ class OrderCreationTransactionServiceTest {
                 .getRequiredOffer(orderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(orderCreationDTO.visitDate());
+                .reserveSlot(any(Order.class));
 
+        verify(orderRepository).save(any(Order.class));
         verifyNoInteractions(
-                orderRepository,
                 paymentCreator,
                 orderEvents
         );
@@ -414,7 +415,7 @@ class OrderCreationTransactionServiceTest {
                 );
 
         verify(appointmentReservation)
-                .reserveSlot(orderCreationDTO.visitDate());
+                .reserveSlot(any(Order.class));
 
         verify(orderRepository)
                 .save(any(Order.class));

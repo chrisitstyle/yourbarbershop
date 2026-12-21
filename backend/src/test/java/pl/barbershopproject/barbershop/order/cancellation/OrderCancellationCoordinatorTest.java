@@ -16,7 +16,6 @@ import pl.barbershopproject.barbershop.payment.refund.RefundTransactionService.R
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
-import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -24,7 +23,6 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class OrderCancellationCoordinatorTest {
 
-    private static final LocalDateTime VISIT_DATE = LocalDateTime.of(2026, 6, 12, 10, 30);
 
     @Mock
     private OrderModificationPolicy orderModificationPolicy;
@@ -42,7 +40,6 @@ class OrderCancellationCoordinatorTest {
     @Test
     void shouldReserveFullRefundBeforeReadingPreviousStatusAndReleasingAppointment() {
         when(order.getOrderStatus()).thenReturn(OrderStatus.NOWE);
-        when(order.getVisitDate()).thenReturn(VISIT_DATE);
         when(payment.getIdPayment()).thenReturn(7L);
         when(orderModificationPolicy.requiresFullRefundForAdminCancellation(OrderStatus.NOWE, payment))
                 .thenReturn(true);
@@ -58,14 +55,12 @@ class OrderCancellationCoordinatorTest {
         sequence.verify(orderModificationPolicy).requiresFullRefundForAdminCancellation(OrderStatus.NOWE, payment);
         sequence.verify(refundTransactionService).reserveFullRefund(7L);
         sequence.verify(order).getOrderStatus();
-        sequence.verify(order).getVisitDate();
-        sequence.verify(appointmentReservation).releaseIfReserved(VISIT_DATE, OrderStatus.NOWE);
+        sequence.verify(appointmentReservation).releaseIfReserved(order);
     }
 
     @Test
     void shouldReleaseAppointmentAndReturnNullRefundIdWhenNoRefundIsRequired() {
         when(order.getOrderStatus()).thenReturn(OrderStatus.NOWE);
-        when(order.getVisitDate()).thenReturn(VISIT_DATE);
         when(orderModificationPolicy.requiresFullRefundForAdminCancellation(OrderStatus.NOWE, payment))
                 .thenReturn(false);
 
@@ -74,7 +69,7 @@ class OrderCancellationCoordinatorTest {
         assertNull(result.refundId());
         assertEquals(OrderStatus.NOWE, result.previousStatus());
         verifyNoInteractions(refundTransactionService);
-        verify(appointmentReservation).releaseIfReserved(VISIT_DATE, OrderStatus.NOWE);
+        verify(appointmentReservation).releaseIfReserved(order);
     }
 
     @Test
