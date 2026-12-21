@@ -30,6 +30,6 @@ public class OrderDeletionCoordinator {
      */
     public void prepareDeletion(OrderUpdateTarget order, Payment payment) {
         orderModificationPolicy.validateDeletion(payment);
-        appointmentReservation.releaseIfReserved(order.getVisitDate(), order.getOrderStatus());
+        appointmentReservation.releaseIfReserved(order);
     }
 }

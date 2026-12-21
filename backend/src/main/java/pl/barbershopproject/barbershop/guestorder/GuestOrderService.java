@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.guestorder;
 
+import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
@@ -98,6 +99,7 @@ public class GuestOrderService {
                 .toList();
     }
 
+    @RetryOnDeadlock
     @Transactional
     public GuestOrderDTO updateGuestOrder(
             GuestOrderUpdateRequestDTO request,
@@ -137,6 +139,7 @@ public class GuestOrderService {
      * @throws MissingPaymentException if the order has no payment
      * @throws OrderDeletionNotAllowedException if the payment method or status prevents deletion
      */
+    @RetryOnDeadlock
     @Transactional
     public void deleteGuestOrderById(Long idGuestOrder) {
         GuestOrder guestOrder = getRequiredGuestOrderForUpdate(idGuestOrder);
@@ -161,6 +164,7 @@ public class GuestOrderService {
      * @throws OrderStatusChangeNotAllowedException if the order or payment state prevents cancellation
      * @see OrderCancellationCoordinator#prepareAdminCancellation
      */
+    @RetryOnDeadlock
     @Transactional
     public Long prepareAdminCancellation(Long guestOrderId) {
         GuestOrder guestOrder = getRequiredGuestOrderForUpdate(guestOrderId);

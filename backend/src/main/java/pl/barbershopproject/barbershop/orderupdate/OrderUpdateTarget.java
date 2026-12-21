@@ -13,6 +13,9 @@ import java.time.LocalDateTime;
  */
 public interface OrderUpdateTarget {
 
+    /** Returns the historical service duration and technical buffer used to reserve time. */
+    BookedOffer getBookedOffer();
+
     /**
      * Returns the currently assigned offer.
      *

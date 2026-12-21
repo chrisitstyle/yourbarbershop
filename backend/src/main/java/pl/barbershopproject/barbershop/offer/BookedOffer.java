@@ -12,7 +12,7 @@ import java.util.Objects;
 /**
  * Represents a historical snapshot of an offer assigned to an order.
  *
- * <p>The snapshot preserves the offer name and price from the moment
+ * <p>The snapshot preserves the offer name, price, duration and technical buffer from the moment
  * the order was created or its offer was changed before payment.</p>
  */
 @Getter
@@ -40,11 +40,17 @@ public class BookedOffer implements Serializable {
     )
     private BigDecimal price;
 
+    @Column(name = "booked_offer_duration_minutes", nullable = false, columnDefinition = "SMALLINT")
+    private int durationMinutes;
+
+    @Column(name = "booked_offer_buffer_minutes", nullable = false, columnDefinition = "SMALLINT")
+    private int bufferMinutes;
+
     /**
      * Creates a historical snapshot from the provided offer.
      *
      * @param offer offer to snapshot
-     * @return snapshot containing the offer name and price
+     * @return snapshot containing the offer name, price, duration and technical buffer
      * @throws NullPointerException if the offer, its name or price is null
      */
     public static BookedOffer from(Offer offer) {
@@ -60,6 +66,6 @@ public class BookedOffer implements Serializable {
                 "Cena oferty nie może być null"
         );
 
-        return new BookedOffer(offerName, offerPrice);
+        return new BookedOffer(offerName, offerPrice, offer.getDurationMinutes(), offer.getBufferMinutes());
     }
 }

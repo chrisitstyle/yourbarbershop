@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.guestorder;
 
+import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ class GuestOrderCreationTransactionService
 
     @Override
     // resolves idempotency and persists the guest order, slot and payment atomically.
+    @RetryOnDeadlock
     @Transactional
     public GuestOrderCreationTransactionResult create(
             GuestOrderCreationDTO guestOrderCreationDTO,
@@ -75,11 +77,8 @@ class GuestOrderCreationTransactionService
                 clock
         );
 
-        appointmentReservation.reserveSlot(
-                guestOrder.getVisitDate()
-        );
-
         GuestOrder savedGuestOrder = guestOrderRepository.save(guestOrder);
+        appointmentReservation.reserveSlot(savedGuestOrder);
 
         PaymentCreationResult paymentCreationResult = paymentCreator.createForGuestOrder(
                         savedGuestOrder,

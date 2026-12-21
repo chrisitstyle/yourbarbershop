@@ -4,6 +4,11 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.sql.SQLException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -295,6 +300,46 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         assertEquals(OrderStatus.NOWE, guestOrderRepository.findById(guestOrderId).orElseThrow().getOrderStatus());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void databaseDeadlockRetrySubmitsExactlyOneRefundAfterCommit(boolean registered) {
+        Order order=registered ? createRegisteredOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA) : null;
+        GuestOrder guest=registered ? null : createGuestOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
+        long paymentId=registered ? order.getPayment().getIdPayment() : guest.getPayment().getIdPayment();
+        LocalDateTime visit=registered ? order.getVisitDate() : guest.getVisitDate();
+        ActionType action=registered ? ActionType.ORDER_UPDATED : ActionType.GUEST_ORDER_UPDATED;
+        var attempts=new AtomicInteger();
+        doAnswer(invocation -> {
+            entityManager.flush();
+            assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+            assertEquals(1, getRefundsForPayment(paymentId).size());
+            assertEquals(0, reservedSlots(visit));
+            verifyNoInteractions(stripeRefundService);
+            if (attempts.incrementAndGet()==1) {
+                throw new CannotAcquireLockException("database victim before refund",
+                        new SQLException("deadlock victim", "40001", 1213));
+            }
+            return null;
+        }).when(cancellationAuditListener).onOrderUpdate(argThat(event -> event.action()==action));
+        when(stripeRefundService.submitReservedRefund(anyLong())).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            assertEquals(2, attempts.get());
+            assertEquals(1, getRefundsForPayment(paymentId).size());
+            return new RefundResult(invocation.getArgument(0, Long.class), "re_test_once", RefundStatus.PENDING);
+        });
+        AdminCancellationResult result=registered ? orderCancellationService.cancelRegisteredOrder(order.getIdOrder())
+                : orderCancellationService.cancelGuestOrder(guest.getIdGuestOrder());
+        assertEquals(2, attempts.get());
+        var refunds=getRefundsForPayment(paymentId);
+        assertEquals(1, refunds.size());
+        assertEquals(refunds.getFirst().getIdPaymentRefund(), result.refundResult().refundId());
+        assertEquals(OrderStatus.ANULOWANE, registered ? orderRepository.findById(order.getIdOrder()).orElseThrow().getOrderStatus()
+                : guestOrderRepository.findById(guest.getIdGuestOrder()).orElseThrow().getOrderStatus());
+        assertEquals(0, reservedSlots(visit));
+        verify(stripeRefundService, times(1)).submitReservedRefund(refunds.getFirst().getIdPaymentRefund());
+        verifyNoMoreInteractions(stripeRefundService);
+    }
+
     private void assertRollbackOnAuditFailure(ActionType action, Long paymentId, LocalDateTime visitDate,
                                               Supplier<AdminCancellationResult> cancel) {
         IllegalStateException failure = new IllegalStateException("Audit publication failed");
@@ -308,7 +353,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         assertSame(failure, assertThrows(IllegalStateException.class, cancel::get));
 
         assertTrue(getRefundsForPayment(paymentId).isEmpty());
-        assertEquals(1, reservedSlots(visitDate));
+        assertEquals(6, reservedSlots(visitDate));
         verifyNoInteractions(stripeRefundService);
     }
 
@@ -411,7 +456,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
                 .orderDate(now)
-                .visitDate(now.plusDays(30))
+                .visitDate(now.plusDays(30).withSecond(0).withNano(0).withMinute(0))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -420,7 +465,8 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         payment.setOrder(order);
         order.setPayment(payment);
 
-        reserveSlot(order.getVisitDate());
+        orderRepository.saveAndFlush(order);
+        reserveSlot(order.getVisitDate(), order.getIdOrder(), null);
         return orderRepository.saveAndFlush(order);
     }
 
@@ -439,7 +485,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
                 .offer(selectedOffer)
                 .bookedOffer(BookedOffer.from(selectedOffer))
                 .orderDate(now)
-                .visitDate(now.plusDays(30))
+                .visitDate(now.plusDays(30).withSecond(0).withNano(0).withMinute(0))
                 .orderStatus(OrderStatus.NOWE)
                 .build();
 
@@ -448,18 +494,22 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         payment.setGuestOrder(guestOrder);
         guestOrder.setPayment(payment);
 
-        reserveSlot(guestOrder.getVisitDate());
+        guestOrderRepository.saveAndFlush(guestOrder);
+        reserveSlot(guestOrder.getVisitDate(), null, guestOrder.getIdGuestOrder());
         return guestOrderRepository.saveAndFlush(guestOrder);
     }
 
-    private void reserveSlot(LocalDateTime visitDate) {
-        jdbc.update("INSERT INTO appointment_slot (visit_date) VALUES (?)", visitDate);
-        assertEquals(1, reservedSlots(visitDate));
+    private void reserveSlot(LocalDateTime visitDate, Long orderId, Long guestId) {
+        for (int n = 0; n < 30; n += 5) {
+            jdbc.update("INSERT INTO appointment_slot (visit_date,id_order,id_guest_order) VALUES (?,?,?)",
+                    visitDate.plusMinutes(n), orderId, guestId);
+        }
+        assertEquals(6, reservedSlots(visitDate));
     }
 
     private int reservedSlots(LocalDateTime visitDate) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE visit_date = ?",
-                Integer.class, visitDate);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE visit_date >= ? AND visit_date < ?",
+                Integer.class, visitDate, visitDate.plusMinutes(30));
     }
 
     private Payment createPayment(

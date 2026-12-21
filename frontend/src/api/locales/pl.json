@@ -23,10 +23,8 @@
     "NOWE": "Nowa",
     "ZREALIZOWANE": "Zrealizowana",
     "ANULOWANE": "Anulowana",
-
     "USER": "Użytkownik",
     "ADMIN": "Administrator",
-
     "GOTOWKA": "Gotówka",
     "LATE_REFUND_REQUESTED": "Zlecono zwrot spóźnionej płatności",
     "LATE_REFUND_RECHECKED": "Ponownie sprawdzono zwrot spóźnionej płatności",
@@ -36,7 +34,6 @@
     "BLIK_ONLINE": "BLIK",
     "KARTA_ONLINE": "Karta online",
     "KARTA_NA_MIEJSCU": "Karta na miejscu",
-
     "NIE_WYMAGANA": "Niewymagana",
     "OCZEKUJE_NA_PLATNOSC": "Oczekuje na płatność",
     "OPLACONA": "Opłacona",
@@ -140,7 +137,6 @@
       "deleteLabel": "usługę",
       "id": "Identyfikator usługi",
       "service": "Usługa",
-
       "editNoticeTitle": "Zmiana dotyczy tylko nowych zamówień.",
       "editNoticeDescription": "Istniejące zamówienia zachowają nazwę i cenę usługi obowiązującą w chwili rezerwacji. Utworzone wcześniej płatności online również zachowają pierwotną kwotę.",
       "costHint": "Nowa cena będzie używana przy kolejnych rezerwacjach."
@@ -227,7 +223,6 @@
       "message": "Czy na pewno chcesz usunąć {{label}}: {{itemName}}?",
       "cancel": "Anuluj"
     },
-
     "orderCancellation": {
       "title": "Anulowanie rezerwacji #{{reservationId}}",
       "customer": "Klient",
@@ -269,7 +264,6 @@
         "RECONCILIATION_REQUIRED": "Wymaga weryfikacji"
       }
     },
-
     "incidents": {
       "dismiss": "Zamknij okno",
       "checkout": "Rezerwacje do weryfikacji",
@@ -397,7 +391,6 @@
       "noRefundForReservation": "Nie znaleziono zwrotu dla tej rezerwacji.",
       "refundLookupError": "Nie udało się pobrać zwrotu dla tej rezerwacji."
     },
-
     "refundDetails": {
       "incidentId": "ID powiązanego incydentu",
       "title": "Szczegóły zwrotu #{{refundId}}",
@@ -651,6 +644,9 @@
   "common": {
     "close": "Zamknij",
     "currency": "zł",
+    "durationMinutes": "Czas usługi (min)",
+    "bufferMinutes": "Przerwa techniczna (min)",
+    "totalMinutes": "Łączny czas zajętości (min)",
     "or": "lub"
   },
   "payment": {
@@ -679,5 +675,17 @@
     "retrySecurityInfo": "Link umożliwia dostęp wyłącznie do płatności powiązanej z Twoją rezerwacją.",
     "stripeNotice": "Płatność zostanie bezpiecznie obsłużona przez Stripe.",
     "successInfo": "Możesz teraz bezpiecznie opuścić tę stronę."
+  },
+  "availability": {
+    "choose": "Wybierz usługę i datę, aby zobaczyć terminy.",
+    "chooseTime": "Wybierz dostępną godzinę.",
+    "available": "Dostępna",
+    "taken": "Niedostępna",
+    "loading": "Sprawdzamy dostępne terminy...",
+    "closed": "W tym dniu salon jest zamknięty.",
+    "full": "Brak wolnych terminów w tym dniu. Wybierz inną datę.",
+    "stale": "Ten termin nie jest już dostępny. Wybierz inny.",
+    "unavailable": "Rezerwacja jest chwilowo niedostępna. Spróbuj ponownie.",
+    "retry": "Spróbuj ponownie"
   }
 }

@@ -1,6 +1,8 @@
 package pl.barbershopproject.barbershop.offer.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import pl.barbershopproject.barbershop.offer.BookedOffer;
+import pl.barbershopproject.barbershop.offer.Offer;
 
 import java.io.Serializable;
 import java.math.BigDecimal;
@@ -9,12 +11,14 @@ import java.math.BigDecimal;
  * Represents offer details displayed as part of an existing order.
  *
  * <p>The identifier refers to the offer currently assigned to the order,
- * while the name and price come from the historical snapshot captured
+ * while the name, price and timing come from the historical snapshot captured
  * when the offer was booked.</p>
  *
  * @param idOffer identifier of the offer assigned to the order
  * @param kind historical name of the booked offer
  * @param cost historical price of the booked offer
+ * @param durationMinutes historical customer service time
+ * @param bufferMinutes historical technical buffer
  */
 @Schema(description = "Historical details of the offer booked for an order")
 public record BookedOfferDTO(
@@ -26,7 +30,19 @@ public record BookedOfferDTO(
         String kind,
 
         @Schema(description = "Booked offer price", example = "80.00")
-        BigDecimal cost
+        BigDecimal cost,
+        int durationMinutes,
+        int bufferMinutes
 
 ) implements Serializable {
+    /** Retains the snapshot even if the linked catalogue entry was deleted. */
+    public static BookedOfferDTO from(Offer offer, BookedOffer snapshot) {
+        return new BookedOfferDTO(offer == null ? null : offer.getIdOffer(), snapshot.getName(),
+                snapshot.getPrice(), snapshot.getDurationMinutes(), snapshot.getBufferMinutes());
+    }
+
+    /** Returns the time occupied by this booking, including the technical buffer. */
+    public int getTotalMinutes() {
+        return durationMinutes + bufferMinutes;
+    }
 }

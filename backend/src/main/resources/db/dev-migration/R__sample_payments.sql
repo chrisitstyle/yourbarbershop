@@ -28,6 +28,7 @@ SELECT
     user_order.`order_date`,
     NULL
 FROM `user_order`
+JOIN dev_sample_order d ON d.id_order = user_order.id_order
 WHERE NOT EXISTS (
     SELECT 1
     FROM `payment`
@@ -58,6 +59,7 @@ SELECT
     guest_order.`order_date`,
     NULL
 FROM `guest_order`
+JOIN dev_sample_order d ON d.id_guest_order = guest_order.id_guest_order
 WHERE NOT EXISTS (
     SELECT 1
     FROM `payment`

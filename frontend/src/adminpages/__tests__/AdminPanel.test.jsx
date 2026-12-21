@@ -9,6 +9,9 @@ import { apiRequest } from "../../api/httpClient";
 import en from "../../api/locales/en.json";
 import pl from "../../api/locales/pl.json";
 import AdminPanel from "../AdminPanel";
+import EditOffer from "../EditOffer";
+
+vi.mock("../../auth/AuthContextValue", () => ({ useAuth: () => ({ user: {} }) }));
 
 vi.mock("../../api/httpClient", () => ({ apiRequest: vi.fn() }));
 vi.mock("../../api/supabaseApi", () => ({ useSupabaseClient: () => null, CDNURL: "" }));
@@ -112,7 +115,7 @@ it("toggles, switches and dismisses menus on a narrow screen", () => {
   expect(users).toHaveAttribute("aria-expanded", "false");
 });
 
-const offer = { kind: "Trim", cost: "40" };
+const offer = { kind: "Trim", cost: "40", durationMinutes: 35, bufferMinutes: 10 };
 const user = { firstname: "Alex", lastname: "Test", email: "alex@example.com", role: "USER" };
 const order = {
   offer, orderStatus: "NOWE", paymentMethod: "KARTA_ONLINE", paymentStatus: "OPLACONA",
@@ -128,6 +131,9 @@ function submitOffer() {
   select(menu.offers, actions.addOffer);
   fill(en.admin.offers.kind, offer.kind);
   fill(en.admin.offers.cost, offer.cost);
+  fill(en.common.durationMinutes, String(offer.durationMinutes));
+  fill(en.common.bufferMinutes, String(offer.bufferMinutes));
+  expect(screen.getByText(en.common.totalMinutes, { exact: false })).toHaveTextContent("45");
   const form = screen.getByLabelText(en.admin.offers.kind).form;
   fireEvent.click(within(form).getByRole("button"));
 }
@@ -145,6 +151,11 @@ it("blocks a second submission while adding an offer and returns to the updated 
   expect(invalidate).not.toHaveBeenCalled();
   request.resolve({ data: {} });
   expect(await screen.findByText(offer.kind)).toBeVisible();
+  expect(apiRequest).toHaveBeenCalledWith(expect.stringMatching(/\/offers$/));
+  expect(client.getQueryData(["offers"])).toHaveLength(1);
+  expect(screen.getByText("35")).toBeVisible();
+  expect(screen.getByText("10")).toBeVisible();
+  expect(screen.getByText("45")).toBeVisible();
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["offers"] });
   expect(toast.success).toHaveBeenCalledWith(messages.addOfferSuccess);
 });
@@ -237,4 +248,48 @@ it("warns about an uncertain cancellation and refreshes without retrying", async
   expect(modal.queryByRole("button", { name: orderCancellation.cancelAndRefund })).toBeNull();
   expect(apiRequest).toHaveBeenCalledTimes(3);
   expect(apiRequest.mock.calls[2]).toEqual(apiRequest.mock.calls[0]);
+});
+
+it("requires explicit duration and enforces five-minute steps and bounds", () => {
+  mount();
+  select(menu.offers, actions.addOffer);
+  const duration = screen.getByLabelText(en.common.durationMinutes);
+  const buffer = screen.getByLabelText(en.common.bufferMinutes);
+  expect(duration).toBeInvalid();
+  expect(buffer).toHaveValue(0);
+  for (const value of ["0", "7", "185"]) {
+    fill(en.common.durationMinutes, value);
+    expect(duration).toBeInvalid();
+  }
+  fill(en.common.durationMinutes, "180");
+  expect(duration).toBeValid();
+  for (const value of ["-5", "1", "35"]) {
+    fill(en.common.bufferMinutes, value);
+    expect(buffer).toBeInvalid();
+  }
+  fill(en.common.bufferMinutes, "30");
+  expect(buffer).toBeValid();
+  expect(screen.getByText(en.common.totalMinutes, { exact: false })).toHaveTextContent("210");
+});
+
+it("edits duration and keeps an explicit zero buffer", async () => {
+  const state = { offerData: { ...offer, idOffer: 3 } };
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[{ pathname: "/edit", state }]}>
+          <EditOffer />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  expect(screen.getByLabelText(en.common.durationMinutes)).toHaveValue(35);
+  expect(screen.getByLabelText(en.common.bufferMinutes)).toHaveValue(10);
+  fill(en.common.durationMinutes, "50");
+  fill(en.common.bufferMinutes, "0");
+  fireEvent.submit(screen.getByLabelText(en.common.durationMinutes).form);
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledWith(
+    expect.stringMatching(/\/offers\/3$/),
+    expect.objectContaining({ method: "PUT", data: { ...offer, durationMinutes: 50, bufferMinutes: 0 } }),
+  ));
 });

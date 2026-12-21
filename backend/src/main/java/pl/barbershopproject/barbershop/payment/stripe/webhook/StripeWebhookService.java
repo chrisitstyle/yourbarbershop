@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.payment.stripe.webhook;
 
+import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -43,6 +44,7 @@ public class StripeWebhookService {
     private final Clock clock;
     private final AuditLogRepository auditLogRepository;
 
+    @RetryOnDeadlock
     @Transactional
     public void handleEvent(String payload) {
         try {
@@ -311,7 +313,7 @@ public class StripeWebhookService {
         if (payment.getOrder() != null) {
             Order order = payment.getOrder();
 
-            appointmentAvailabilityService.releaseIfReserved(order.getVisitDate(), order.getOrderStatus());
+            appointmentAvailabilityService.releaseIfReserved(order);
             order.setOrderStatus(OrderStatus.ANULOWANE);
 
             return;
@@ -319,7 +321,7 @@ public class StripeWebhookService {
 
         GuestOrder guestOrder = payment.getGuestOrder();
 
-        appointmentAvailabilityService.releaseIfReserved(guestOrder.getVisitDate(), guestOrder.getOrderStatus());
+        appointmentAvailabilityService.releaseIfReserved(guestOrder);
         guestOrder.setOrderStatus(OrderStatus.ANULOWANE);
     }
 }

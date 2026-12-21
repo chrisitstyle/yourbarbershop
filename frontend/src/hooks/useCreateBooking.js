@@ -8,9 +8,11 @@ export default function useCreateBooking({ createOrder, queryKeys, onSuccess }) 
   const queryClient = useQueryClient();
   const lastRequest = useRef(null);
 
-  const { mutate, isPending } = useMutation({
+  const { mutateAsync, isPending } = useMutation({
     mutationFn: ({ data, idempotencyKey }) => createOrder(data, idempotencyKey),
-    onSuccess: (response) => {
+    onSuccess: (response, { data }) => {
+      void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] === "appointmentAvailability"
+        && query.queryKey[2] === data.visitDate.slice(0, 10) });
       lastRequest.current = null;
 
       // Refresh in the background so checkout never waits for a refetch.
@@ -29,6 +31,9 @@ export default function useCreateBooking({ createOrder, queryKeys, onSuccess }) 
       onSuccess?.(response);
     },
     onError: (error) => {
+      const status = error.status ?? error.response?.status;
+      if (lastRequest.current) lastRequest.current.uncertain = !status || status >= 500
+        || (status === 409 && error.response?.data?.code !== "APPOINTMENT_SLOT_TAKEN");
       const message = error?.response?.data || error?.message;
       toast.error(
         typeof message === "string" && message ? message : t("orders.errorMessage"),
@@ -42,8 +47,11 @@ export default function useCreateBooking({ createOrder, queryKeys, onSuccess }) 
     if (lastRequest.current?.signature !== signature) {
       lastRequest.current = { signature, idempotencyKey: globalThis.crypto.randomUUID() };
     }
-    mutate({ data, idempotencyKey: lastRequest.current.idempotencyKey });
+    return mutateAsync({ data, idempotencyKey: lastRequest.current.idempotencyKey });
   }
 
-  return { createBooking, isPending };
+  return { createBooking, isPending,
+    canRetry: (data) => lastRequest.current?.uncertain && lastRequest.current.signature === JSON.stringify(data),
+    resetAttempt: () => { lastRequest.current = null; },
+  };
 }

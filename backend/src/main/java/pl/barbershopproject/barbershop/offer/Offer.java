@@ -25,4 +25,12 @@ public class Offer implements Serializable {
     private Long idOffer;
     private String kind;
     private BigDecimal cost;
+
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "SMALLINT")
+    private int durationMinutes = 30;
+
+    @Column(nullable = false, columnDefinition = "SMALLINT")
+    private int bufferMinutes;
+
 }

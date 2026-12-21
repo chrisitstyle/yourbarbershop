@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { updateGuestOrder } from "../api/guestOrderService";
 import { formatSelectedDateTime, getVisitFields } from "../api/dataParser";
 
+import { adminOfferLabel } from "../utils/adminOfferLabel";
 import useOffers from "../hooks/useOffers";
 import useGuestOrder from "../hooks/useGuestOrder";
 
@@ -85,9 +86,7 @@ const EditGuestOrder = () => {
   const currentOfferId = guestOrderData?.offer?.idOffer ?? null;
 
   const currentOfferLabel = guestOrderData?.offer
-    ? `${guestOrderData.offer.kind} - ${guestOrderData.offer.cost} ${t(
-        "common.currency",
-      )}`
+    ? adminOfferLabel(guestOrderData.offer, t)
     : t("admin.common.none");
 
   /**
@@ -400,7 +399,7 @@ const EditGuestOrder = () => {
 
                       {offers.map((offer) => (
                         <option key={offer.idOffer} value={offer.idOffer}>
-                          {offer.kind} - {offer.cost} {t("common.currency")}
+                          {adminOfferLabel(offer.idOffer === currentOfferId ? guestOrderData.offer : offer, t)}
                         </option>
                       ))}
                     </select>

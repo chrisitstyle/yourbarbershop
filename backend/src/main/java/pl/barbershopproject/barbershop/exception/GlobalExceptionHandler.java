@@ -142,6 +142,11 @@ public class GlobalExceptionHandler {
             RefundNotAllowedException.class
     })
     public ResponseEntity<ErrorDTO> handleConflict(BusinessException ex) {
+        if (ex instanceof AppointmentSlotTakenException) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorDTO(
+                    ex.getMessage(), HttpStatus.CONFLICT.name(), LocalDateTime.now(clock.withZone(BUSINESS_ZONE)),
+                    "APPOINTMENT_SLOT_TAKEN"));
+        }
         return createErrorResponse(ex.getMessage(), HttpStatus.CONFLICT);
     }
 

@@ -63,12 +63,6 @@ class OrderUpdateCoordinatorTest {
 
         Long targetOfferId = 2L;
 
-        LocalDateTime currentVisitDate = LocalDateTime.of(
-                2026,
-                Month.NOVEMBER,
-                10,
-                10,
-                0);
 
         LocalDateTime targetVisitDate = LocalDateTime.of(
                 2026,
@@ -87,8 +81,6 @@ class OrderUpdateCoordinatorTest {
         when(order.getOffer())
                 .thenReturn(currentOffer);
 
-        when(order.getVisitDate())
-                .thenReturn(currentVisitDate);
 
         when(offerQuery.getRequiredOffer(targetOfferId))
                 .thenReturn(targetOffer);
@@ -118,11 +110,7 @@ class OrderUpdateCoordinatorTest {
                 any(),
                 any());
 
-        verify(appointmentReservation).updateSlotReservation(
-                currentVisitDate,
-                currentStatus,
-                targetVisitDate,
-                requestedStatus);
+        verify(appointmentReservation).updateSlotReservation(order, targetVisitDate, requestedStatus, false);
     }
 
     @Test
@@ -137,12 +125,6 @@ class OrderUpdateCoordinatorTest {
 
         Long targetOfferId = 2L;
 
-        LocalDateTime currentVisitDate = LocalDateTime.of(
-                2026,
-                Month.NOVEMBER,
-                10,
-                10,
-                0);
 
         LocalDateTime targetVisitDate = LocalDateTime.of(
                 2026,
@@ -159,8 +141,6 @@ class OrderUpdateCoordinatorTest {
         when(order.getOffer())
                 .thenReturn(currentOffer);
 
-        when(order.getVisitDate())
-                .thenReturn(currentVisitDate);
 
         when(offerQuery.getRequiredOffer(targetOfferId))
                 .thenReturn(targetOffer);
@@ -181,11 +161,7 @@ class OrderUpdateCoordinatorTest {
                 currentStatus,
                 payment);
 
-        verify(appointmentReservation).updateSlotReservation(
-                currentVisitDate,
-                currentStatus,
-                targetVisitDate,
-                currentStatus);
+        verify(appointmentReservation).updateSlotReservation(order, targetVisitDate, currentStatus, false);
     }
 
     @Test

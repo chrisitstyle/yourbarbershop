@@ -14,6 +14,10 @@ vi.mock("../../api/i18n", () => ({
 }));
 
 describe("tableHelpers utility - getNestedValue", () => {
+  it("keeps a zero technical buffer visible", () => {
+    expect(getNestedValue({ offer: { bufferMinutes: 0 } }, "offer.bufferMinutes")).toBe(0);
+  });
+
   it("should return a simple root field value", () => {
     // given
     const obj = { status: "PENDING" };

@@ -17,8 +17,15 @@ class AppointmentSlotRepositoryIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private AppointmentSlotRepository appointmentSlotRepository;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @BeforeEach
     void cleanAppointmentSlots() {
+        jdbc.update("""
+                INSERT INTO user_order(id_order, order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
+                VALUES (123,'2026-01-01','2026-04-20 12:00','Cut',20,'NOWE')
+                """);
         appointmentSlotRepository.deleteAll();
         appointmentSlotRepository.flush();
     }
@@ -28,12 +35,13 @@ class AppointmentSlotRepositoryIntegrationTest extends BaseIntegrationTest {
         LocalDateTime visitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
 
         appointmentSlotRepository.saveAndFlush(
-                AppointmentSlot.builder()
+                AppointmentSlot.builder().idOrder(123L)
                         .visitDate(visitDate)
                         .build()
         );
 
-        appointmentSlotRepository.deleteByVisitDate(visitDate);
+        appointmentSlotRepository.deleteAll(appointmentSlotRepository.findAll().stream()
+                .filter(slot -> slot.getVisitDate().equals(visitDate)).toList());
         appointmentSlotRepository.flush();
 
         assertThat(appointmentSlotRepository.findAll()).isEmpty();
@@ -45,12 +53,13 @@ class AppointmentSlotRepositoryIntegrationTest extends BaseIntegrationTest {
         LocalDateTime differentVisitDate = LocalDateTime.of(2026, Month.APRIL, 21, 12, 0);
 
         appointmentSlotRepository.saveAndFlush(
-                AppointmentSlot.builder()
+                AppointmentSlot.builder().idOrder(123L)
                         .visitDate(existingVisitDate)
                         .build()
         );
 
-        appointmentSlotRepository.deleteByVisitDate(differentVisitDate);
+        appointmentSlotRepository.deleteAll(appointmentSlotRepository.findAll().stream()
+                .filter(slot -> slot.getVisitDate().equals(differentVisitDate)).toList());
         appointmentSlotRepository.flush();
 
         assertThat(appointmentSlotRepository.findAll())

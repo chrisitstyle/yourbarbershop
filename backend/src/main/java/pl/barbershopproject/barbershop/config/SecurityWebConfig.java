@@ -79,6 +79,7 @@ public class SecurityWebConfig {
                                 .requestMatchers(HttpMethod.DELETE, "/users/**").hasAuthority(Role.ADMIN.toString())
                                 // Offers endpoints
                                 .requestMatchers(HttpMethod.POST, "/offers").hasAuthority(Role.ADMIN.toString())
+                                .requestMatchers(HttpMethod.GET, "/appointments/availability").permitAll()
                                 .requestMatchers(HttpMethod.GET, "/offers", "/offers/**").permitAll()
                                 .requestMatchers(HttpMethod.PUT, "/offers/**").hasAuthority(Role.ADMIN.toString())
                                 .requestMatchers(HttpMethod.DELETE, "/offers/**").hasAuthority(Role.ADMIN.toString())

@@ -61,6 +61,7 @@ public class OrderUpdateCoordinator {
         Offer targetOffer = offerQuery.getRequiredOffer(
                 targetOfferId);
 
+        var originalSnapshot = order.getBookedOffer();
         offerChangeHandler.updateIfChanged(
                 order.getOffer(),
                 targetOffer,
@@ -69,10 +70,7 @@ public class OrderUpdateCoordinator {
                 order::setBookedOffer);
 
         appointmentReservation.updateSlotReservation(
-                order.getVisitDate(),
-                currentStatus,
-                targetVisitDate,
-                targetStatus);
+                order, targetVisitDate, targetStatus, originalSnapshot != order.getBookedOffer());
 
         return new OrderUpdateResult(
                 currentStatus,

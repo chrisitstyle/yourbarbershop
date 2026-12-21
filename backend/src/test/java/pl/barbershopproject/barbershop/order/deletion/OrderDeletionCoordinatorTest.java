@@ -15,7 +15,6 @@ import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
-import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,7 +23,6 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class OrderDeletionCoordinatorTest {
 
-    private static final LocalDateTime VISIT_DATE = LocalDateTime.of(2030, 5, 6, 10, 0);
 
     @Mock
     private OrderModificationPolicy policy;
@@ -40,14 +38,14 @@ class OrderDeletionCoordinatorTest {
     @ParameterizedTest
     @EnumSource(OrderStatus.class)
     void shouldValidatePaymentBeforeReleasingAppointmentForCurrentStatus(OrderStatus status) {
-        when(order.getVisitDate()).thenReturn(VISIT_DATE);
-        when(order.getOrderStatus()).thenReturn(status);
 
+        when(order.getOrderStatus()).thenReturn(status);
         coordinator.prepareDeletion(order, payment);
 
         InOrder sequence = inOrder(policy, reservation);
         sequence.verify(policy).validateDeletion(payment);
-        sequence.verify(reservation).releaseIfReserved(VISIT_DATE, status);
+        sequence.verify(reservation).releaseIfReserved(order);
+        assertSame(status, order.getOrderStatus());
     }
 
     @Test
@@ -62,10 +60,8 @@ class OrderDeletionCoordinatorTest {
 
     @Test
     void shouldPropagateAppointmentReleaseFailure() {
-        when(order.getVisitDate()).thenReturn(VISIT_DATE);
-        when(order.getOrderStatus()).thenReturn(OrderStatus.NOWE);
         var failure = new IllegalStateException("Appointment release failed");
-        doThrow(failure).when(reservation).releaseIfReserved(VISIT_DATE, OrderStatus.NOWE);
+        doThrow(failure).when(reservation).releaseIfReserved(order);
 
         assertSame(failure, assertThrows(IllegalStateException.class,
                 () -> coordinator.prepareDeletion(order, payment)));

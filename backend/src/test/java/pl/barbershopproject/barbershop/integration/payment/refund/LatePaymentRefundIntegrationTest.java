@@ -128,7 +128,12 @@ class LatePaymentRefundIntegrationTest extends BaseIntegrationTest {
                    order_date,visit_date,order_status) SELECT firstname,lastname,phonenumber,email,booked_offer_name,
                    booked_offer_price,order_date,visit_date,'NOWE' FROM guest_order WHERE id_guest_order=900001
                 """);
-        jdbc.update("INSERT INTO appointment_slot(visit_date) SELECT visit_date FROM guest_order WHERE id_guest_order=900001");
+        jdbc.update("""
+                INSERT INTO appointment_slot(visit_date,id_guest_order)
+                WITH RECURSIVE offsets(n) AS (SELECT 0 UNION ALL SELECT n+5 FROM offsets WHERE n < 25)
+                SELECT TIMESTAMPADD(MINUTE,n,visit_date),id_guest_order FROM guest_order CROSS JOIN offsets
+                WHERE id_guest_order=900001
+                """);
         assertThat(incidents.get(id).isRefundAvailable()).isTrue();
         remote(intent(type, 0), "");
         stripe.stubFor(post(urlEqualTo(REFUNDS)).willReturn(okJson(refund("pending", 12000))));
@@ -162,7 +167,7 @@ class LatePaymentRefundIntegrationTest extends BaseIntegrationTest {
             assertThat(e.reservationId()).isEqualTo(900001L);
         });
         assertThat(events.orders).isEmpty();
-        assertThat(count("appointment_slot")).isOne();
+        assertThat(count("appointment_slot")).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM guest_order WHERE order_status='NOWE'", Integer.class)).isOne();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action='LATE_REFUND_REQUESTED'", Integer.class)).isOne();
         assertThat(count("payment_refund")).isOne();

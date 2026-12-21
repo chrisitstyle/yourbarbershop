@@ -119,6 +119,10 @@ class UserServiceTest {
     @Test
     void getUserById_ShouldReturnUserDTO_WhenAuthorized() {
         var order = OrderTestEntities.createOrder();
+        order.getOffer().setKind("Changed after booking");
+        order.getOffer().setDurationMinutes(175);
+        order.getOffer().setBufferMinutes(25);
+        order.getOffer().setCost(java.math.BigDecimal.ONE);
         user.setUserOrders(List.of(order));
         User adminUser = UserTestEntities.createAdminUser();
         mockCurrentUser(adminUser);
@@ -129,7 +133,13 @@ class UserServiceTest {
 
         assertNotNull(result);
         assertEquals(1, result.userOrders().size());
-        assertEquals(order.getOffer(), result.userOrders().getFirst().offer());
+        var booked = result.userOrders().getFirst().offer();
+        assertEquals(order.getOffer().getIdOffer(), booked.idOffer());
+        assertEquals(order.getBookedOffer().getName(), booked.kind());
+        assertEquals(order.getBookedOffer().getPrice(), booked.cost());
+        assertEquals(order.getBookedOffer().getDurationMinutes(), booked.durationMinutes());
+        assertEquals(order.getBookedOffer().getBufferMinutes(), booked.bufferMinutes());
+        assertEquals(booked.durationMinutes() + booked.bufferMinutes(), booked.getTotalMinutes());
         verify(userRepository).findByIdWithOrders(1L);
     }
 
@@ -155,7 +165,13 @@ class UserServiceTest {
 
         assertNotNull(result);
         assertEquals(1, result.userOrders().size());
-        assertEquals(order.getOffer(), result.userOrders().getFirst().offer());
+        var booked = result.userOrders().getFirst().offer();
+        assertEquals(order.getOffer().getIdOffer(), booked.idOffer());
+        assertEquals(order.getBookedOffer().getName(), booked.kind());
+        assertEquals(order.getBookedOffer().getPrice(), booked.cost());
+        assertEquals(order.getBookedOffer().getDurationMinutes(), booked.durationMinutes());
+        assertEquals(order.getBookedOffer().getBufferMinutes(), booked.bufferMinutes());
+        assertEquals(booked.durationMinutes() + booked.bufferMinutes(), booked.getTotalMinutes());
         assertEquals("Jane", result.firstname());
         assertEquals("Smith", result.lastname());
         assertEquals("jane@smith.com", result.email());

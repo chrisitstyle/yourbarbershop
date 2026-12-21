@@ -27,8 +27,8 @@ public class ValkeyConfig {
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(defaultConfig)
-                .withCacheConfiguration("offers", defaultConfig.entryTtl(Duration.ofHours(24)))
-                .withCacheConfiguration("orders", defaultConfig.entryTtl(Duration.ofMinutes(5)))
+                .withCacheConfiguration("offers", defaultConfig.prefixCacheNameWith("v2:").entryTtl(Duration.ofHours(24)))
+                .withCacheConfiguration("orders", defaultConfig.prefixCacheNameWith("v2:").entryTtl(Duration.ofMinutes(5)))
                 .build();
     }
 }

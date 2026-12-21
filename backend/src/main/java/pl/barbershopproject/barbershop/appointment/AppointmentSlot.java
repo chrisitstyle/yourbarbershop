@@ -32,4 +32,10 @@ public class AppointmentSlot {
     @Column(name = "visit_date", nullable = false, unique = true)
     @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime visitDate;
+
+    @Column(name = "id_order")
+    private Long idOrder;
+
+    @Column(name = "id_guest_order")
+    private Long idGuestOrder;
 }

@@ -48,7 +48,7 @@ public class OrderCancellationCoordinator {
                 : null;
 
         OrderStatus previousStatus = order.getOrderStatus();
-        appointmentReservation.releaseIfReserved(order.getVisitDate(), previousStatus);
+        appointmentReservation.releaseIfReserved(order);
 
         return new OrderCancellationResult(refundId, previousStatus);
     }

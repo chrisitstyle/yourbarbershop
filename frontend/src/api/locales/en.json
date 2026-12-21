@@ -23,10 +23,8 @@
     "NOWE": "New",
     "ZREALIZOWANE": "Completed",
     "ANULOWANE": "Cancelled",
-
     "USER": "User",
     "ADMIN": "Administrator",
-
     "GOTOWKA": "Cash",
     "LATE_REFUND_REQUESTED": "Late payment refund requested",
     "LATE_REFUND_RECHECKED": "Late payment refund rechecked",
@@ -36,7 +34,6 @@
     "BLIK_ONLINE": "BLIK",
     "KARTA_ONLINE": "Card online",
     "KARTA_NA_MIEJSCU": "Card on site",
-
     "NIE_WYMAGANA": "Not required",
     "OCZEKUJE_NA_PLATNOSC": "Awaiting payment",
     "OPLACONA": "Paid",
@@ -140,7 +137,6 @@
       "deleteLabel": "service",
       "id": "Service ID",
       "service": "Service",
-
       "editNoticeTitle": "The change applies only to new orders.",
       "editNoticeDescription": "Existing orders will retain the offer name and price applicable at the time of booking. Existing online payments will also retain their original amount.",
       "costHint": "The new price will be used for future bookings."
@@ -227,7 +223,6 @@
       "message": "Are you sure you want to delete {{label}}: {{itemName}}?",
       "cancel": "Cancel"
     },
-
     "orderCancellation": {
       "title": "Cancel reservation #{{reservationId}}",
       "customer": "Customer",
@@ -269,7 +264,6 @@
         "RECONCILIATION_REQUIRED": "Requires verification"
       }
     },
-
     "incidents": {
       "dismiss": "Dismiss dialog",
       "checkout": "Bookings to review",
@@ -397,7 +391,6 @@
       "noRefundForReservation": "No refund was found for this reservation.",
       "refundLookupError": "Unable to retrieve the refund for this reservation."
     },
-
     "refundDetails": {
       "incidentId": "Related incident ID",
       "title": "Refund details #{{refundId}}",
@@ -651,6 +644,9 @@
   "common": {
     "close": "Close",
     "currency": "PLN",
+    "durationMinutes": "Service time (min)",
+    "bufferMinutes": "Technical buffer (min)",
+    "totalMinutes": "Total time (min)",
     "or": "or"
   },
   "payment": {
@@ -679,5 +675,17 @@
     "retrySecurityInfo": "This link only provides access to the payment associated with your reservation.",
     "stripeNotice": "Your payment will be securely processed by Stripe.",
     "successInfo": "You can now safely leave this page."
+  },
+  "availability": {
+    "choose": "Choose a service and date to see appointment times.",
+    "chooseTime": "Choose an available time.",
+    "available": "Available",
+    "taken": "Unavailable",
+    "loading": "Checking available times...",
+    "closed": "The salon is closed on this day.",
+    "full": "No appointments available on this day. Choose another date.",
+    "stale": "This time is no longer available. Please choose another.",
+    "unavailable": "Booking is currently unavailable. Please try again.",
+    "retry": "Try again"
   }
 }

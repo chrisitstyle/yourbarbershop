@@ -73,3 +73,30 @@ For direct use from `frontend/`, provide `SONAR_FRONTEND_TOKEN` through a secure
 - `pnpm run sonar:full` runs coverage and then scans. It requires `SONAR_TOKEN` in the process environment for the entire script. Prefer the Make target to keep the scanner credential out of Vitest.
 
 Both scans wait for the Quality Gate. Builds, lint and tests work independently of the server.
+
+## Offer timing
+
+The catalogue, booking form and profile display service minutes. The profile uses the booked snapshot.
+Customers and administrators share `GET /offers` and the `["offers"]` query key.
+The API returns both times. Only administrator views display the buffer and total occupancy.
+Both offer forms require an explicit duration (5–180 minutes) and a technical buffer (0–30, initially zero)
+in five-minute increments. Total occupancy is the sum of both inputs. Administrative order tables use the
+historical values. These fields do not change the appointment picker or salon opening hours.
+
+
+### Live appointment availability
+
+The shared guest/customer BookingForm uses service, Warsaw date, then time. The public
+`GET /appointments/availability?offerId=...&date=...` response supplies every start and its
+availability; the client does not calculate service/buffer occupancy or opening hours.
+`useAppointmentAvailability` keys requests by `["appointmentAvailability", offerId, date]`,
+passes AbortSignal, polls every 60 seconds in an active tab and refreshes on visibility/focus
+and reconnection. Parameter changes clear the selection. Elapsed and unavailable times are
+blocked, with live status messages and keyboard-operable Bootstrap buttons.
+
+Submitting rechecks availability. A lost booking response retains the idempotency key and
+allows retrying the identical payload even if its own reservation now occupies the time.
+Choosing another service/date/time resets the attempt. Only HTTP 409 with
+`APPOINTMENT_SLOT_TAKEN` clears the time and refreshes availability. Successful bookings
+invalidate availability for that day across all services before checkout redirection.
+An unavailable backend blocks booking; static demonstration content remains available.

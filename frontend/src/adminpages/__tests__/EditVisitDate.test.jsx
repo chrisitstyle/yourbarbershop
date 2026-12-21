@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { QueryWrapper } from "../../hooks/__tests__/wrapper";
@@ -10,7 +10,7 @@ import EditGuestOrder from "../EditGuestOrder";
 const order = {
   orderStatus: "NOWE",
   visitDate: "2020-03-08T15:30:00",
-  offer: { idOffer: 3, kind: "Haircut", cost: 50 },
+  offer: { idOffer: 3, kind: "Haircut", cost: 50, totalMinutes: 45 },
 };
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key) => key }) }));
@@ -34,6 +34,7 @@ it.each([
     </QueryWrapper>,
   );
   const date = document.getElementById(prefix + "date");
+  expect(screen.getByText(/Haircut.*45 min/)).toBeInTheDocument();
   expect(date).toHaveValue("2020-03-08");
   expect(date).not.toHaveAttribute("min");
   expect(document.getElementById(prefix + "hour")).toHaveValue("15");

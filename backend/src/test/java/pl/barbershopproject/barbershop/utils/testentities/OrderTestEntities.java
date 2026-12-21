@@ -126,11 +126,7 @@ public final class OrderTestEntities {
     public static OrderDTO createOrderDTO() {
         Offer offer = createOffer();
 
-        BookedOfferDTO bookedOfferDTO = new BookedOfferDTO(
-                offer.getIdOffer(),
-                offer.getKind(),
-                offer.getCost()
-        );
+        BookedOfferDTO bookedOfferDTO = BookedOfferDTO.from(offer, createBookedOffer(offer));
 
         return new OrderDTO(
                 1L,

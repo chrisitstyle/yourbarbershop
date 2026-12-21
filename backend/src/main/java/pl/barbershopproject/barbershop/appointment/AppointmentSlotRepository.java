@@ -1,14 +1,14 @@
 package pl.barbershopproject.barbershop.appointment;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
-@Repository
 public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot, Long> {
 
-    @Transactional
-    void deleteByVisitDate(LocalDateTime visitDate);
+    /** A covering range scan on the unique local-time index, independent of the number of starts. */
+    @Query("select s.visitDate from AppointmentSlot s where s.visitDate >= :start and s.visitDate < :end")
+    List<LocalDateTime> occupiedBetween(LocalDateTime start, LocalDateTime end);
 }

@@ -184,7 +184,7 @@ class IdempotencyCollisionIntegrationTest extends BaseIntegrationTest {
                 ? "SELECT COUNT(*) FROM user_order" : "SELECT COUNT(*) FROM guest_order";
         assertThat(jdbc.queryForObject(orderCount, Integer.class)).isEqualTo(expected);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment", Integer.class)).isEqualTo(expected);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(expected * 6);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_request", Integer.class)).isEqualTo(expected);
     }
 }

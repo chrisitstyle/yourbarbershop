@@ -186,7 +186,7 @@ class UserRepositoryTest extends AbstractRepositoryTest {
         assertThat(found.get().getUserOrders()).hasSize(1);
         assertThat(Hibernate.isInitialized(found.get().getUserOrders().getFirst().getOffer())).isTrue();
         assertThat(UserDTOMapper.toDTO(found.get()).userOrders())
-                .extracting(dto -> dto.offer().getKind())
+                .extracting(dto -> dto.offer().kind())
                 .containsExactly(offer.getKind());
         assertThat(found.get().getUserOrders().getFirst().getOffer().getKind()).isEqualTo("strzyżenie");
     }
@@ -223,7 +223,7 @@ class UserRepositoryTest extends AbstractRepositoryTest {
         User detailed = userRepository.findByIdWithOrders(user.getIdUser()).orElseThrow();
         entityManager.clear();
         var orders = UserDTOMapper.toDTO(detailed).userOrders();
-        assertThat(orders).extracting(dto -> dto.offer().getKind())
+        assertThat(orders).extracting(dto -> dto.offer().kind())
                 .containsExactlyInAnyOrder(first.getKind(), second.getKind());
         assertThat(orders).extracting(dto -> dto.paymentStatus())
                 .containsExactlyInAnyOrder(PaymentStatus.NIE_WYMAGANA, null);
@@ -234,7 +234,7 @@ class UserRepositoryTest extends AbstractRepositoryTest {
         entityManager.clear();
         assertThat(users).filteredOn(u -> u.getIdUser().equals(user.getIdUser()))
                 .singleElement().satisfies(u -> assertThat(UserDTOMapper.toDTO(u).userOrders())
-                        .extracting(dto -> dto.offer().getKind())
+                        .extracting(dto -> dto.offer().kind())
                         .containsExactlyInAnyOrder(first.getKind(), second.getKind()));
         assertThat(counter.count).isOne();
     }
