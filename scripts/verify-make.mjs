@@ -105,6 +105,9 @@ export function verifyMake({ root, work, env, fixture, marker, check }) {
         default: allowed, "compose down": {}, "compose down -v": {}, "compose build --no-cache": {},
       });
       check(calls.length > 0 || goal === "help", "missing stub " + goal);
+      if (goal === "up-nc") {
+        check(calls.join("|") === "compose down|compose build --no-cache|compose up", "unexpected up-nc sequence");
+      }
       if (goal.startsWith("act-")) {
         const input = goal === "act-backend" ? ".env.act" : "scripts/empty.env";
         for (const flag of ["--env-file", "--secret-file", "--var-file", "--input-file"]) {

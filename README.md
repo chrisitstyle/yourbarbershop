@@ -256,7 +256,7 @@ In `dev` and `prod`, omit a lifetime setting to use its default. Each configured
 
 **Optional settings**
 
-- `MYSQL_DATABASE` defaults to `yourbarbershop`. Use `SPRING_DATASOURCE_URL` to override the complete JDBC URL. MySQL and Valkey default to localhost for manual runs. `VALKEY_HOST` and `VALKEY_PORT` configure Valkey (default port 6379).
+- `MYSQL_DATABASE` defaults to `yourbarbershop`. Use `SPRING_DATASOURCE_URL` to override the complete JDBC URL. For IntelliJ IDEA, Gradle and `make backend-run`, the `dev` profile defaults to `127.0.0.1` for MySQL and Valkey. This avoids connecting to `::1` first on Windows. The production defaults are unchanged. `VALKEY_HOST` and `VALKEY_PORT` configure Valkey (default port 6379).
 - All repositories use JPA. Both runtime and test configuration set `spring.data.redis.repositories.enabled=false` to skip Redis repository scanning. Spring Cache still uses `RedisCacheManager` for offers (24 hours) and orders (5 minutes). Email login codes, retry counters, cooldowns and rate limits use `StringRedisTemplate` directly.
 - `CHECKOUT_RECONCILIATION_ENABLED` controls checkout recovery. Defaults are `CHECKOUT_RECONCILIATION_INTERVAL=1m`, `CHECKOUT_HOLD=15m`, `CHECKOUT_BATCH_SIZE=50`, `CHECKOUT_MAX_ATTEMPTS=6`, `CHECKOUT_RETRY_DELAY=2m` and `CHECKOUT_INTERVENTION_TIME=1h`.
 - `REFUND_RECONCILIATION_ENABLED` controls refund polling. When enabled, the initial and fixed delays are five minutes and the minimum refund age is two minutes.
@@ -733,7 +733,27 @@ Then run:
 docker compose up -d --build
 ```
 
-For a running installation with healthy MySQL and Valkey, keep the same project directory, project name and named volumes. Rebuild and recreate just the application containers to replace their old environments. A restart alone retains the old environment.
+#### Apply IPv4 loopback bindings to an existing installation
+
+Compose publishes MySQL on `127.0.0.1:3306` and Valkey on `127.0.0.1:6379`. Local clients should use TCP and the numeric IPv4 address, for example `mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u YOUR_USER -p` (replace `YOUR_USER`) and `valkey-cli -h 127.0.0.1 -p 6379 ping`. If your IDE or local environment explicitly sets `localhost`, use the IPv4 address when the client resolves it to IPv6. Keep the Compose backend on `database:3306` and `valkey:6379`.
+
+Changing the Compose file leaves running containers on their existing bindings. Schedule downtime, verify your backup, check the project name and named volume mounts, and pause all writers, including any IDE or Gradle backend. From the original project directory, with the original Compose project name and environment, use the following commands for a running Compose stack.
+
+```bash
+docker compose config --quiet
+docker compose ps
+docker compose stop backend
+docker compose up -d --no-deps --wait database valkey
+docker compose port database 3306
+docker compose port valkey 6379
+docker compose ps
+```
+
+Before resuming the backend, check that both services are healthy, the original volumes are attached and the only published addresses for these services are `127.0.0.1:3306` and `127.0.0.1:6379`. Only after these checks pass, run `docker compose start backend`. For a host backend, omit the Compose backend commands and restart your local process. If a check fails, keep writers stopped and verify the project and mounts. Do not initialize a new database or remove volumes. To roll back the binding change, restore the previous Compose mappings and repeat the same procedure with the original volumes. This reopens the previous network exposure.
+
+#### Refresh application environment variables
+
+For application-only configuration changes with healthy MySQL and Valkey, keep the same project directory, project name and named volumes. Rebuild and recreate just the application containers to replace their old environments. A restart alone retains the old environment.
 
 ```bash
 docker compose config --quiet
@@ -753,7 +773,7 @@ node scripts/verify-environment-isolation.mjs --static
 node scripts/verify-environment-isolation.mjs --all
 ```
 
-The static check resolves synthetic configurations without starting containers. The full check uses tracked build inputs, synthetic credentials, a unique Compose project, isolated volumes and dynamic loopback ports. It creates a synthetic SQL file at the archive path in the disposable project and checks that Docker excludes it from the build context and image layers. It checks the build context, image layers, service environments and health. It starts MySQL and Valkey without application credentials and verifies that the backend rejects an empty required credential.
+The static check resolves synthetic configurations and verifies the exact MySQL and Valkey port bindings before any test overrides, without starting containers. The full check uses tracked build inputs, synthetic credentials, a unique Compose project, isolated volumes and dynamic loopback ports. It creates a synthetic SQL file at the archive path in the disposable project and checks that Docker excludes it from the build context and image layers. It checks the build context, image layers, service environments, health and actual Docker port bindings. A separate test bridge lets the host check the MySQL greeting and Valkey PONG while the backend and frontend remain on the internal network. It starts MySQL and Valkey without application credentials and verifies that the backend rejects an empty required credential.
 
 The check then starts DEV, verifies the Flyway history and sample data in the isolated database, examines startup logs, calls the public offers endpoint from the frontend container and verifies the cache and Vite output including source maps. The API request uses the existing trusted development origin. The check removes its own resources on completion. Run it directly from the shell without loading private files.
 
