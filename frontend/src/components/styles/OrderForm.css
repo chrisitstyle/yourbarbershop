@@ -5,18 +5,11 @@
   --order-form-accent-rgb: var(--app-accent-rgb, 208, 161, 94);
 
   width: 100%;
+  max-width: 520px;
   margin-inline: auto;
   overflow: hidden;
   border-top: 3px solid var(--order-form-accent) !important;
   border-radius: 0.75rem;
-}
-
-.order-form--logged {
-  max-width: 32rem;
-}
-
-.order-form--guest {
-  max-width: 40rem;
 }
 
 .order-form__header {

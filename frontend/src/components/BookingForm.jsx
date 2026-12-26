@@ -1,6 +1,9 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatSelectedDateTime } from "../api/dataParser";
+import { formatSelectedDateTime, formatShortDate } from "../api/dataParser";
+import BookingDateTimePicker from "./BookingDateTimePicker";
+import BookingSummary from "./BookingSummary";
+import BookingServiceSelect from "./BookingServiceSelect";
 import useSalonTime from "../hooks/useSalonTime";
 import useAppointmentAvailability from "../hooks/useAppointmentAvailability";
 import useOffers from "../hooks/useOffers";
@@ -46,8 +49,10 @@ export default function BookingForm({
   onSubmit,
   canRetry = () => false,
   onSelectionChange = () => {},
+  uncertainBookings = [],
+  onRetryBooking,
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { offers = [], isLoading: isLoadingOffers } = useOffers();
   const [selectedOffer, setSelectedOffer] = useState("");
   const [selectedDate, setSelectedDate] = useState("");
@@ -55,7 +60,8 @@ export default function BookingForm({
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
   const submitting = useRef(false);
-  const availability = useAppointmentAvailability(selectedOffer, selectedDate);
+  const [verified, setVerified] = useState(null);
+  const availability = useAppointmentAvailability(selectedOffer, selectedDate, verified);
   const [paymentMethod, setPaymentMethod] = useState("GOTOWKA");
 
   const { now, refresh } = useSalonTime();
@@ -63,15 +69,23 @@ export default function BookingForm({
   const usable = availability.isOnline && !availability.isError && availability.fetchStatus !== "paused" && availability.data;
   const current = usable && availability.data.slots.some((slot) => slot.time === selectedTime && slot.available);
   const retryAllowed = canRetry({ idOffer: Number(selectedOffer), visitDate, paymentMethod });
-  const expired = Boolean(selectedTime) && ((!current && !retryAllowed) || visitDate <= now);
+  const expired = Boolean(selectedTime) && (!current || visitDate <= now);
+  const offer = offers.find(item => String(item.idOffer) === selectedOffer);
 
-  if (selectedTime && expired && !retryAllowed && !checking && !isPending) {
+  if (selectedTime && expired && !checking && !isPending) {
+    setSelectedTime("");
+    setNotice("stale");
+  }
+
+  if (selectedDate && selectedDate < now.slice(0, 10) && !checking && !isPending) {
+    setSelectedDate("");
     setSelectedTime("");
     setNotice("stale");
   }
 
   function change(setter, value) {
     onSelectionChange();
+    setVerified(null);
     setter(value);
     setSelectedTime("");
     setNotice("");
@@ -79,7 +93,7 @@ export default function BookingForm({
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (submitting.current || isPending || !selectedTime || (!current && !retryAllowed) || visitDate <= refresh()) return;
+    if (submitting.current || isPending || !selectedTime || !current || visitDate <= refresh()) return;
     submitting.current = true;
     setChecking(true);
     try {
@@ -98,7 +112,7 @@ export default function BookingForm({
           && error.response?.data?.code === "APPOINTMENT_SLOT_TAKEN") {
         setSelectedTime("");
         setNotice("stale");
-        await availability.refetch();
+
       }
     } finally {
       setChecking(false);
@@ -114,6 +128,11 @@ export default function BookingForm({
     <form
       className={`order-form order-form--${variant} card card-accent-top`}
       onSubmit={handleSubmit}
+      onReset={event => {
+        if (isPending || checking) { event.preventDefault(); return; }
+        change(setSelectedOffer, "");
+        setSelectedDate("");
+      }}
     >
       <div className="card-header order-form__header py-3">
         <h2 className="card-title order-form__title text-center mb-0 fw-semibold">
@@ -128,72 +147,21 @@ export default function BookingForm({
 
       <div className="card-body order-form__body p-4">
         <fieldset disabled={isPending || checking} className="border-0 p-0">{children}</fieldset>
-        <div className="mb-3">
-          <label htmlFor="selectoffer" className="form-label">
-            {t("orders.selectService")}
-          </label>
-          <select
-            className="form-select"
-            id="selectoffer"
-            value={selectedOffer}
-            onChange={(e) => change(setSelectedOffer, e.target.value)}
-            required
-            disabled={isPending || checking}
-          >
-            <option value="" disabled>
-              {t("orders.selectServicePlaceholder")}
-            </option>
-            {offers.map((offer) => (
-              <option key={offer.idOffer} value={offer.idOffer}>
-                {offer.kind} — {offer.cost} {t("common.currency")}
-                {offer.durationMinutes && ` · ${offer.durationMinutes} min`}
-              </option>
-            ))}
-          </select>
-        </div>
+        <BookingServiceSelect offers={offers} value={selectedOffer}
+          onChange={value => { if (value !== selectedOffer) change(setSelectedOffer, value); }}
+          disabled={isPending || checking} />
 
-        <div className="mb-3">
-          <label htmlFor="selectdate" className="form-label">
-            {t("orders.selectDate")}
-          </label>
-          <input
-            type="date"
-            className="form-control"
-            id="selectdate"
-            value={selectedDate}
-            onChange={(e) => change(setSelectedDate, e.target.value)}
-            min={now.slice(0, 10)}
-            required
-            disabled={isPending || checking}
-          />
-        </div>
-
-        <fieldset className="mb-3" disabled={isPending || checking}>
-          <legend className="form-label fs-6">{timeLabel}</legend>
-          <div role="status" aria-live="polite" aria-atomic="true" className="mb-2">
-            {!selectedOffer || !selectedDate ? t("availability.choose")
-              : !availability.isOnline || availability.isError || availability.fetchStatus === "paused" || notice === "unavailable" ? t("availability.unavailable")
-              : availability.isFetching ? t("availability.loading")
-              : availability.data?.closed ? t("availability.closed")
-              : !availability.data?.slots.some((slot) => slot.available && `${selectedDate}T${slot.time}:00` > now) ? t("availability.full")
-              : expired || notice === "stale" ? t("availability.stale") : t("availability.chooseTime")}
-          </div>
-          {(availability.isError || notice === "unavailable") && <button type="button" className="btn btn-outline-secondary mb-2"
-            onClick={() => { setNotice(""); void availability.refetch(); }}>{t("availability.retry")}</button>}
-          <div className="d-flex flex-wrap gap-2" role="group" aria-label={timeLabel}>
-            {(availability.data?.slots ?? []).map((slot) => {
-              const available = usable && slot.available && `${selectedDate}T${slot.time}:00` > now;
-              const selected = selectedTime === slot.time && available;
-              return <button key={slot.time} type="button" disabled={!available}
-                className={`btn ${selected ? "btn-primary" : available ? "btn-outline-primary" : "btn-outline-secondary text-decoration-line-through"}`}
-                aria-pressed={Boolean(selected)}
-                aria-label={`${slot.time} - ${t(available ? "availability.available" : "availability.taken")}`}
-                onClick={() => { if (slot.time !== selectedTime) onSelectionChange(); setSelectedTime(slot.time); setNotice(""); }}>
-                {selected && <span aria-hidden="true">{"\u2713 "}</span>}{slot.time}
-              </button>;
-            })}
-          </div>
-        </fieldset>
+        <BookingDateTimePicker offerId={selectedOffer} selectedDate={selectedDate} selectedTime={selectedTime}
+          onDateChange={value => change(setSelectedDate, value)}
+          onVerifiedSelection={(date, time, data) => {
+            if (date !== selectedDate || time !== selectedTime) onSelectionChange();
+            setVerified({ offerId: Number(selectedOffer), date, data });
+            setSelectedDate(date);
+            setSelectedTime(time);
+            setNotice("");
+          }}
+          onTimeChange={value => { if (value !== selectedTime) onSelectionChange(); setSelectedTime(value); setNotice(""); }}
+          availability={availability} now={now} disabled={isPending || checking} notice={notice} timeLabel={timeLabel} />
 
         <PaymentMethodField
           value={paymentMethod}
@@ -201,11 +169,23 @@ export default function BookingForm({
           disabled={isPending || checking}
         />
 
+        {selectedOffer && selectedDate && selectedTime && !expired && (
+          <BookingSummary offer={offer} visitDate={visitDate} paymentMethod={paymentMethod} />
+        )}
+
+        {uncertainBookings.length > 0 && <div className="booking-recovery" role="status">
+          <p>{t("availability.uncertainBooking")}</p>
+          {uncertainBookings.map(attempt => <button key={attempt.signature} type="button" disabled={isPending || checking || !availability.isOnline}
+            onClick={() => { void onRetryBooking(attempt.signature).catch(() => {}); }}>
+            {t("availability.retryBooking", { date: formatShortDate(attempt.data.visitDate, i18n.resolvedLanguage) })}
+          </button>)}
+        </div>}
+
         <ButtonSpinner
           type="submit"
           variant="primary"
           className="order-form__submit d-block mx-auto px-4"
-          disabled={!selectedTime || expired || !usable || checking}
+          disabled={!selectedTime || expired || !usable || checking || !current}
           loading={isPending || checking}
           loadingText={t("orders.registeringOrder")}
         >

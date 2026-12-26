@@ -1,0 +1,37 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import useCreateBooking from "../useCreateBooking";
+import { QueryWrapper } from "./wrapper";
+vi.mock("sonner",()=>({toast:{success:vi.fn(),error:vi.fn()}}));
+vi.mock("react-i18next",()=>({useTranslation:()=>({t:key=>key})}));
+afterEach(()=>vi.restoreAllMocks());
+it("retains distinct uncertain payloads across selection changes and later successes",async()=>{
+  const createOrder=vi.fn().mockRejectedValueOnce(new Error("Lost A")).mockRejectedValueOnce(new Error("Lost B")).mockResolvedValue({});
+  const {result}=renderHook(()=>useCreateBooking({createOrder,queryKeys:[]}),{wrapper:QueryWrapper});
+  const a={idOffer:3,visitDate:"2030-01-02T09:00:00",paymentMethod:"GOTOWKA"};
+  const b={...a,visitDate:"2030-02-02T12:00:00"};
+  await act(async()=>{await result.current.createBooking(a).catch(()=>{});});
+  act(()=>result.current.resetAttempt());
+  await act(async()=>{await result.current.createBooking(b).catch(()=>{});});
+  expect(result.current.uncertainBookings).toHaveLength(2);
+  expect(createOrder.mock.calls[0][1]).not.toBe(createOrder.mock.calls[1][1]);
+  await act(async()=>{await result.current.createBooking(b);});
+  expect(createOrder.mock.calls[2]).toEqual(createOrder.mock.calls[1]);
+  expect(result.current.uncertainBookings).toHaveLength(1);
+  expect(result.current.canRetry(a)).toBe(true);
+  await act(async()=>{await result.current.retryBooking(JSON.stringify(a));});
+  expect(createOrder.mock.calls[3]).toEqual(createOrder.mock.calls[0]);
+  expect(result.current.uncertainBookings).toHaveLength(0);
+});
+it("coalesces repeated clicks on recovery into one write",async()=>{
+  const response=Promise.withResolvers();
+  const createOrder=vi.fn().mockRejectedValueOnce(new Error("Lost")).mockReturnValueOnce(response.promise);
+  const {result}=renderHook(()=>useCreateBooking({createOrder,queryKeys:[]}),{wrapper:QueryWrapper});
+  const data={idOffer:3,visitDate:"2030-01-02T09:00:00",paymentMethod:"GOTOWKA"};
+  await act(async()=>{await result.current.createBooking(data).catch(()=>{});});
+  let first,second;
+  act(()=>{first=result.current.retryBooking(JSON.stringify(data));second=result.current.retryBooking(JSON.stringify(data));});
+  expect(first).toBe(second);
+  await waitFor(()=>expect(createOrder).toHaveBeenCalledTimes(2));
+  await act(async()=>{response.resolve({});await first;});
+});

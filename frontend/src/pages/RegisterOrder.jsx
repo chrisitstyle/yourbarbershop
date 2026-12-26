@@ -13,7 +13,7 @@ const RegisterOrder = () => {
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
 
   return (
-    <div className="container mt-2">
+    <div className={showSuccessAlert ? "container mt-2" : "container-fluid mt-2"}>
       <div className="row justify-content-center">
         {showSuccessAlert ? (
           /* render success card when order creation succeeds */
@@ -22,7 +22,7 @@ const RegisterOrder = () => {
           </div>
         ) : (
           /* render form box */
-          <div className="col-md-4">
+          <div className="col-12">
             <h4 className="display-6 text-center mb-4">
               {t("orders.registerTitle")}
             </h4>

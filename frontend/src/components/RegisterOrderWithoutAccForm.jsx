@@ -30,7 +30,7 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
   const [lastName, setLastName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
-  const { createBooking, isPending, canRetry, resetAttempt } = useCreateBooking({
+  const { createBooking, isPending, canRetry, resetAttempt, uncertainBookings, retryBooking } = useCreateBooking({
     createOrder: createGuestOrder,
     queryKeys: [["guestOrders"]],
     onSuccess,
@@ -52,6 +52,8 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
       timeLabel={t("orders.selectTime")}
       subtitle={t("orders.guestReservation")}
       isPending={isPending}
+      uncertainBookings={uncertainBookings}
+      onRetryBooking={retryBooking}
       onSelectionChange={resetAttempt}
       canRetry={(appointment) => canRetry({ firstname: firstName, lastname: lastName, phonenumber: phoneNumber, email, ...appointment })}
       onSubmit={submitGuestOrder}

@@ -1,5 +1,12 @@
 import { API_BASE_URL } from "./config.js";
 import { apiRequest } from "./httpClient.js";
+import { queryClient } from "../queryClient";
+import { invalidateBookingAvailability } from "../hooks/bookingAvailabilityQueries";
+
+function cancellationResult({ data }) {
+  if (data?.orderStatus === "ANULOWANE") void invalidateBookingAvailability(queryClient);
+  return data;
+}
 
 /**
  * Cancels a registered customer's reservation as an administrator.
@@ -17,7 +24,7 @@ export const cancelRegisteredOrder = async (orderId) => {
     { method: "POST" },
   );
 
-  return response.data;
+  return cancellationResult(response);
 };
 
 /**
@@ -36,5 +43,5 @@ export const cancelGuestOrder = async (guestOrderId) => {
     { method: "POST" },
   );
 
-  return response.data;
+  return cancellationResult(response);
 };
