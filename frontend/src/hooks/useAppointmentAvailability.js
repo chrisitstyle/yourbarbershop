@@ -1,17 +1,16 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { onlineManager, useQuery } from "@tanstack/react-query";
-import { getAppointmentAvailability } from "../api/appointmentService";
+import { dailyAvailabilityOptions } from "./bookingAvailabilityQueries";
 
-export default function useAppointmentAvailability(offerId, date) {
+export default function useAppointmentAvailability(offerId, date, verified) {
   const isOnline = useSyncExternalStore(
     (notify) => onlineManager.subscribe(notify), () => onlineManager.isOnline(), () => true,
   );
   const query = useQuery({
-    queryKey: ["appointmentAvailability", Number(offerId), date],
-    queryFn: ({ signal }) => getAppointmentAvailability(Number(offerId), date, signal),
+    ...dailyAvailabilityOptions(offerId, date),
     enabled: Boolean(offerId && date),
-    staleTime: 0,
-    retry: false,
+    staleTime: query => verified?.date === date && verified.offerId === Number(offerId)
+      && query.state.data === verified.data ? 5_000 : 0,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: "always",

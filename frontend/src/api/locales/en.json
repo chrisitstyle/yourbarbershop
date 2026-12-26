@@ -685,6 +685,19 @@
     "successInfo": "You can now safely leave this page."
   },
   "availability": {
+    "next": {
+      "title": "Next available appointment",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "choose": "Select",
+      "selected": "Selected",
+      "loading": "Finding the next available appointment…",
+      "checking": "Checking…",
+      "empty": "No appointments available through {{date}}.",
+      "error": "Could not load the next available appointment.",
+      "lost": "This appointment is no longer available.",
+      "verificationError": "Could not check this appointment. Please try again."
+    },
     "choose": "Choose a service and date to see appointment times.",
     "chooseTime": "Choose an available time.",
     "available": "Available",

@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
@@ -37,6 +38,8 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     private static final int UNIT = 5;
     private static final int INTERVAL = 15;
     private static final int LIMITED_CAPACITY = 2;
+    private static final int NEXT_SEARCH_DAYS = 90;
+    private static final LocalDate LAST_SUPPORTED_DATE = LocalDate.of(9999, 12, 31);
     private static final String OWNER = " WHERE id_order = ? OR id_guest_order = ?";
     private final AppointmentSlotRepository slots;
     private final JdbcTemplate jdbc;
@@ -62,16 +65,30 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     /** One offer read and one covering range scan, regardless of the month's day count. */
     @Transactional(readOnly = true)
     public MonthlyAppointmentAvailability monthlyAvailability(long offerId, YearMonth month) {
+        return monthlyAvailability(offerId, month, false);
+    }
+
+    @Transactional(readOnly = true)
+    public MonthlyAppointmentAvailability monthlyAvailability(long offerId, YearMonth month, boolean includeNext) {
         LocalDateTime now = now();
-        if (month.isBefore(YearMonth.from(now)) || month.getYear() < 1 || month.getYear() > 9999) {
+        YearMonth currentMonth = YearMonth.from(now);
+        if (month.isBefore(currentMonth) || month.getYear() < 1 || month.getYear() > 9999) {
             throw new IllegalArgumentException("Invalid availability month");
+        }
+        if (includeNext && !month.equals(currentMonth)) {
+            throw new IllegalArgumentException("Nearest availability requires the current salon month");
         }
         Offer offer = offers.getRequiredOffer(offerId);
         int minutes = offer.getDurationMinutes() + offer.getBufferMinutes();
-        LocalDateTime end = month.equals(YearMonth.of(9999, 12))
-                ? month.atEndOfMonth().atTime(23, 59, 59) : month.atEndOfMonth().plusDays(1).atStartOfDay();
-        var occupied = new HashSet<>(slots.occupiedBetween(month.atDay(1).atStartOfDay(), end));
+        LocalDate today = now.toLocalDate();
+        LocalDate through = includeNext ? today.plusDays(NEXT_SEARCH_DAYS - 1) : month.atEndOfMonth();
+        if (through.isAfter(LAST_SUPPORTED_DATE)) through = LAST_SUPPORTED_DATE;
+        LocalDate firstDate = month.equals(currentMonth) ? today : month.atDay(1);
+        LocalDateTime end = through.equals(LAST_SUPPORTED_DATE)
+                ? through.atTime(23, 59, 59) : through.plusDays(1).atStartOfDay();
+        var occupied = new HashSet<>(slots.occupiedBetween(firstDate.atStartOfDay(), end));
         var days = new ArrayList<MonthlyAppointmentAvailability.Day>();
+        MonthlyAppointmentAvailability.Start nearest = null;
         for (int number = 1; number <= month.lengthOfMonth(); number++) {
             LocalDate date = month.atDay(number);
             var status = MonthlyAppointmentAvailability.Status.PAST;
@@ -80,6 +97,9 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                 var starts = startsFor(date, minutes, now, occupied).stream()
                         .filter(AppointmentAvailability.Slot::available).toList();
                 count = starts.size();
+                if (includeNext && nearest == null && !starts.isEmpty()) {
+                    nearest = new MonthlyAppointmentAvailability.Start(date, starts.getFirst().time());
+                }
                 int capacity = 0;
                 LocalTime nextStart = null;
                 for (var slot : starts) {
@@ -96,22 +116,36 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
             }
             days.add(new MonthlyAppointmentAvailability.Day(date, status, count));
         }
-        return new MonthlyAppointmentAvailability(offerId, month.toString(), BUSINESS_ZONE.getId(), days);
+        if (includeNext && nearest == null) {
+            nearest = month.atEndOfMonth().plusDays(1).datesUntil(through.plusDays(1))
+                    .flatMap(date -> candidateStarts(date).filter(start -> isAvailable(start, minutes, now, occupied)))
+                    .findFirst()
+                    .map(start -> new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString()))
+                    .orElse(null);
+        }
+        var next = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(today, through, nearest) : null;
+        return new MonthlyAppointmentAvailability(offerId, month.toString(), BUSINESS_ZONE.getId(), days, next);
     }
 
     private List<AppointmentAvailability.Slot> startsFor(LocalDate date, int minutes, LocalDateTime now,
                                                         Set<LocalDateTime> occupied) {
+        return candidateStarts(date)
+                .map(start -> new AppointmentAvailability.Slot(start.toLocalTime().toString(),
+                        isAvailable(start, minutes, now, occupied)))
+                .toList();
+    }
+
+    private Stream<LocalDateTime> candidateStarts(LocalDate date) {
         var day = hours.hoursFor(date);
-        var starts = new ArrayList<AppointmentAvailability.Slot>();
-        if (!day.closed()) {
-            LocalDateTime first = date.atTime(day.open());
-            first = first.plusMinutes((INTERVAL - first.getMinute() % INTERVAL) % INTERVAL);
-            for (var start = first; start.isBefore(date.atTime(day.close())); start = start.plusMinutes(INTERVAL)) {
-                boolean available = fits(start, minutes, now) && units(start, minutes).stream().noneMatch(occupied::contains);
-                starts.add(new AppointmentAvailability.Slot(start.toLocalTime().toString(), available));
-            }
-        }
-        return starts;
+        if (day.closed()) return Stream.empty();
+        LocalDateTime first = date.atTime(day.open());
+        LocalDateTime closing = date.atTime(day.close());
+        return Stream.iterate(first.plusMinutes((INTERVAL - first.getMinute() % INTERVAL) % INTERVAL),
+                start -> start.isBefore(closing), start -> start.plusMinutes(INTERVAL));
+    }
+
+    private boolean isAvailable(LocalDateTime start, int minutes, LocalDateTime now, Set<LocalDateTime> occupied) {
+        return fits(start, minutes, now) && units(start, minutes).stream().noneMatch(occupied::contains);
     }
 
     @Override

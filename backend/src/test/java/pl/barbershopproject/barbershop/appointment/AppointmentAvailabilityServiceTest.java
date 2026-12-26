@@ -3,10 +3,12 @@ package pl.barbershopproject.barbershop.appointment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -15,12 +17,17 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.DayOfWeek;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.EnumMap;
 
 import static java.time.DayOfWeek.MONDAY;
 import static java.time.LocalTime.of;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -72,6 +79,34 @@ class AppointmentAvailabilityServiceTest {
         order.setVisitDate(LocalDateTime.parse(start));
         service.reserveSlot(order);
         verify(jdbc).batchUpdate(anyString(), anyCollection(), eq(9), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-03-29T00:30:00Z, 2026-03-29, 2026-03-30",
+            "2026-10-25T01:30:00Z, 2026-10-25, 2026-10-26",
+            "2028-02-28T19:00:00Z, 2028-02-28, 2028-02-29",
+            "2026-12-31T19:00:00Z, 2026-12-31, 2027-01-01",
+            "2026-12-31T23:15:00Z, 2027-01-01, 2027-01-01"
+    })
+    void nearestUsesWarsawCalendarAtClockAndYearBoundaries(String instant, String salonDate, String expected) {
+        var days = new EnumMap<DayOfWeek, SalonOpeningHoursProperties.DayHours>(DayOfWeek.class);
+        for (var day : DayOfWeek.values()) {
+            days.put(day, new SalonOpeningHoursProperties.DayHours(day == DayOfWeek.SUNDAY, of(9, 0), of(20, 0)));
+        }
+        var repository = mock(AppointmentSlotRepository.class);
+        var offers = mock(OfferQuery.class);
+        when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
+        var availability = new AppointmentAvailabilityService(repository, jdbc,
+                new SalonOpeningHoursService(new SalonOpeningHoursProperties(days)), offers,
+                Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
+        var today = LocalDate.parse(salonDate);
+        var nearest = availability.monthlyAvailability(1L, YearMonth.from(today), true).nextAvailability();
+        assertThat(nearest.searchedFrom()).isEqualTo(today);
+        assertThat(nearest.searchedThrough()).isEqualTo(today.plusDays(89));
+        assertThat(nearest.slot()).isEqualTo(new MonthlyAppointmentAvailability.Start(LocalDate.parse(expected), "09:00"));
+        verify(repository).occupiedBetween(today.atStartOfDay(), today.plusDays(90).atStartOfDay());
+        verify(offers).getRequiredOffer(1L);
     }
 
 }

@@ -59,7 +59,8 @@ export default function BookingForm({
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
   const submitting = useRef(false);
-  const availability = useAppointmentAvailability(selectedOffer, selectedDate);
+  const [verified, setVerified] = useState(null);
+  const availability = useAppointmentAvailability(selectedOffer, selectedDate, verified);
   const [paymentMethod, setPaymentMethod] = useState("GOTOWKA");
 
   const { now, refresh } = useSalonTime();
@@ -83,6 +84,7 @@ export default function BookingForm({
 
   function change(setter, value) {
     onSelectionChange();
+    setVerified(null);
     setter(value);
     setSelectedTime("");
     setNotice("");
@@ -165,6 +167,13 @@ export default function BookingForm({
 
         <BookingDateTimePicker offerId={selectedOffer} selectedDate={selectedDate} selectedTime={selectedTime}
           onDateChange={value => change(setSelectedDate, value)}
+          onVerifiedSelection={(date, time, data) => {
+            if (date !== selectedDate || time !== selectedTime) onSelectionChange();
+            setVerified({ offerId: Number(selectedOffer), date, data });
+            setSelectedDate(date);
+            setSelectedTime(time);
+            setNotice("");
+          }}
           onTimeChange={value => { if (value !== selectedTime) onSelectionChange(); setSelectedTime(value); setNotice(""); }}
           availability={availability} now={now} disabled={isPending || checking} notice={notice} timeLabel={timeLabel} />
 

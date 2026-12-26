@@ -685,6 +685,19 @@
     "successInfo": "Możesz teraz bezpiecznie opuścić tę stronę."
   },
   "availability": {
+    "next": {
+      "title": "Najbliższy wolny termin",
+      "today": "Dzisiaj",
+      "tomorrow": "Jutro",
+      "choose": "Wybierz",
+      "selected": "Wybrano",
+      "loading": "Szukamy najbliższego terminu…",
+      "checking": "Sprawdzamy…",
+      "empty": "Brak wolnych terminów do {{date}} włącznie.",
+      "error": "Nie udało się pobrać najbliższego terminu.",
+      "lost": "Ten termin nie jest już dostępny.",
+      "verificationError": "Nie udało się sprawdzić terminu. Spróbuj ponownie."
+    },
     "choose": "Wybierz usługę i datę, aby zobaczyć terminy.",
     "chooseTime": "Wybierz dostępną godzinę.",
     "available": "Dostępna",

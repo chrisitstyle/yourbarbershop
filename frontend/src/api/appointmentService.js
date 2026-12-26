@@ -6,7 +6,9 @@ export async function getAppointmentAvailability(offerId, date, signal) {
   return data;
 }
 
-export async function getMonthlyAppointmentAvailability(offerId, month, signal) {
-  const { data } = await apiRequest(`${API_BASE_URL}/appointments/availability/monthly?${new URLSearchParams({ offerId, month })}`, { signal });
+export async function getMonthlyAppointmentAvailability(offerId, month, signal, includeNext = false) {
+  const params = new URLSearchParams({ offerId, month });
+  if (includeNext) params.set("includeNext", "true");
+  const { data } = await apiRequest(`${API_BASE_URL}/appointments/availability/monthly?${params}`, { signal });
   return data;
 }

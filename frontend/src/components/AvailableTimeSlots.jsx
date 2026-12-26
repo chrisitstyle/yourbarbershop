@@ -6,15 +6,17 @@ function periodFor(time) {
   return Number(time.slice(0, 2)) < 12 ? "morning" : Number(time.slice(0, 2)) < 16 ? "afternoon" : "evening";
 }
 
-export default function AvailableTimeSlots({ slots, selectedTime, onTimeChange, disabled, label }) {
+export default function AvailableTimeSlots({ slots, selectedTime, onTimeChange, disabled, label, onPeriodChange }) {
   const { t } = useTranslation();
   const id = useId();
   const tabs = useRef([]);
   const [preferred, setPreferred] = useState("morning");
   const groups = periods.map(key => ({ key, slots: slots.filter(slot => periodFor(slot.time) === key) })).filter(group => group.slots.length);
-  const active = groups.find(group => group.key === preferred) ?? groups[0];
+  const active = (selectedTime && groups.find(group => group.key === periodFor(selectedTime)))
+    || groups.find(group => group.key === preferred) || groups[0];
   if (active && active.key !== preferred) setPreferred(active.key);
   function selectGroup(group, focus = false) {
+    onPeriodChange?.();
     setPreferred(group.key);
     if (selectedTime && periodFor(selectedTime) !== group.key) onTimeChange("");
     if (focus) tabs.current[groups.indexOf(group)]?.focus();

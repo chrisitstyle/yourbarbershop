@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { invalidateBookingAvailability } from "./bookingAvailabilityQueries";
 
 export default function useCreateBooking({ createOrder, queryKeys, onSuccess }) {
   const { t } = useTranslation();
@@ -14,15 +15,10 @@ export default function useCreateBooking({ createOrder, queryKeys, onSuccess }) 
   function syncUncertain() {
     setUncertainBookings([...uncertain.current.values()].map(({signature, data}) => ({signature, data})));
   }
-  function invalidateAvailability(visitDate) {
-    return queryClient.invalidateQueries({ predicate: query =>
-      (query.queryKey[0] === "appointmentAvailability" && query.queryKey[2] === visitDate.slice(0, 10))
-      || (query.queryKey[0] === "appointmentMonthlyAvailability" && query.queryKey[2] === visitDate.slice(0, 7)) });
-  }
   const { mutateAsync, isPending } = useMutation({
     mutationFn: ({ data, idempotencyKey }) => createOrder(data, idempotencyKey),
     onSuccess: (response, attempt) => {
-      void invalidateAvailability(attempt.data.visitDate);
+      void invalidateBookingAvailability(queryClient, attempt.data.visitDate.slice(0, 10));
       uncertain.current.delete(attempt.signature);
       syncUncertain();
       if (lastRequest.current?.signature === attempt.signature) lastRequest.current = null;
@@ -36,7 +32,7 @@ export default function useCreateBooking({ createOrder, queryKeys, onSuccess }) 
     onError: (error, attempt) => {
       const status = error.status ?? error.response?.status;
       if (status === 409 && error.response?.data?.code === "APPOINTMENT_SLOT_TAKEN") {
-        void invalidateAvailability(attempt.data.visitDate);
+        void invalidateBookingAvailability(queryClient, attempt.data.visitDate.slice(0, 10));
       }
       if (!status || status >= 500 || (status === 409 && error.response?.data?.code !== "APPOINTMENT_SLOT_TAKEN")) {
         uncertain.current.set(attempt.signature, attempt);

@@ -16,6 +16,8 @@ import pl.barbershopproject.barbershop.integration.SqlStatementRecorder;
 import pl.barbershopproject.barbershop.offer.OfferRepository;
 
 import java.time.YearMonth;
+import java.time.LocalDate;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -103,5 +105,73 @@ class MonthlyAppointmentAvailabilityIntegrationTest extends BaseIntegrationTest 
         jdbc.update("DELETE FROM appointment_slot WHERE id_order=123");
         assertThat(availability.monthlyAvailability(offerId, YearMonth.of(2030, 1)).days().get(11).status())
                 .isEqualTo(Status.LIMITED);
+    }
+
+    @Test
+    void expandedMonthReturnsFirstDailyStartAndKeepsTheOldShapeWithoutFlag() throws Exception {
+        var measured = SqlStatementRecorder.measure(() -> mvc.perform(get("/appointments/availability/monthly")
+                        .param("offerId", Long.toString(offerId)).param("month", "2026-01").param("includeNext", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextAvailability.searchedFrom").value("2026-01-16"))
+                .andExpect(jsonPath("$.nextAvailability.searchedThrough").value("2026-04-15"))
+                .andReturn());
+        assertThat(measured.statements()).hasSize(2);
+        var expanded = availability.monthlyAvailability(offerId, YearMonth.of(2026, 1), true);
+        var next = expanded.nextAvailability().slot();
+        assertThat(availability.availability(offerId, next.date()).slots().stream()
+                .filter(slot -> slot.available()).findFirst().orElseThrow().time()).isEqualTo(next.time());
+        assertThat(expanded.days()).isEqualTo(availability.monthlyAvailability(offerId, YearMonth.of(2026, 1)).days());
+        mvc.perform(get("/appointments/availability/monthly").param("offerId", "" + offerId).param("month", "2026-01"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nextAvailability").doesNotHaveJsonPath());
+        mvc.perform(get("/appointments/availability/monthly").param("offerId", "" + offerId)
+                        .param("month", "2026-02").param("includeNext", "true")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void expandedMonthFindsFebruaryThenReportsNoSlotForNinetyOccupiedDays() throws Exception {
+        jdbc.update("""
+                INSERT INTO user_order(id_order,order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
+                VALUES (124,'2026-01-01','2026-01-16 09:00','Cut',20,'NOWE')
+                """);
+        fillDays("2026-01-16", 16);
+        var month = YearMonth.of(2026, 1);
+        var next = availability.monthlyAvailability(offerId, month, true).nextAvailability().slot();
+        assertThat(next.date()).isEqualTo(LocalDate.of(2026, 2, 2));
+        fillDays("2026-02-01", 74);
+        var start = LocalDate.of(2026, 1, 16).atStartOfDay();
+        var end = start.plusDays(90);
+        var metrics = new java.util.ArrayList<String>();
+        for (int i = 0; i < 4; i++) {
+            long begin = System.nanoTime();
+            var measured = SqlStatementRecorder.measure(() -> availability.monthlyAvailability(offerId, month, true));
+            long elapsed = Duration.ofNanos(System.nanoTime() - begin).toMillis();
+            assertThat(measured.statements()).hasSize(2);
+            assertThat(measured.result().nextAvailability().slot()).isNull();
+            begin = System.nanoTime();
+            var rows = jdbc.query("SELECT visit_date FROM appointment_slot WHERE visit_date >= ? AND visit_date < ?",
+                    (rs, row) -> rs.getObject(1, java.time.LocalDateTime.class), start, end);
+            long scan = Duration.ofNanos(System.nanoTime() - begin).toMillis();
+            assertThat(rows).hasSize(90 * 288);
+            metrics.add("rows=" + rows.size() + ", range_ms=" + scan + ", total_ms=" + elapsed);
+        }
+        System.out.println("Expanded availability, isolated MySQL: " + metrics);
+        var plan = jdbc.queryForMap("EXPLAIN SELECT visit_date FROM appointment_slot WHERE visit_date >= ? AND visit_date < ?",
+                start, end);
+        assertThat(plan.get("key")).isEqualTo("uq_appointment_slot_visit_date");
+        assertThat(plan.get("Extra").toString()).contains("Using index");
+        mvc.perform(get("/appointments/availability/monthly").param("offerId", "" + offerId)
+                        .param("month", "2026-01").param("includeNext", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nextAvailability.slot").hasJsonPath())
+                .andExpect(jsonPath("$.nextAvailability.slot").isEmpty());
+    }
+
+    private void fillDays(String start, int count) {
+        jdbc.update("""
+                INSERT INTO appointment_slot(visit_date,id_order)
+                WITH RECURSIVE days(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM days WHERE n+1 < ?),
+                units(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM units WHERE n < 287)
+                SELECT TIMESTAMPADD(MINUTE, units.n*5, TIMESTAMPADD(DAY,days.n,CAST(? AS DATETIME))),124
+                FROM days CROSS JOIN units
+                """, count, start);
     }
 }

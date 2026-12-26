@@ -20,8 +20,9 @@ public class AppointmentController {
     @GetMapping("/appointments/availability/monthly")
     public MonthlyAppointmentAvailability monthlyAvailability(
             @RequestParam @Positive long offerId,
-            @RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month) {
-        return availability.monthlyAvailability(offerId, month);
+            @RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
+            @RequestParam(defaultValue = "false") boolean includeNext) {
+        return availability.monthlyAvailability(offerId, month, includeNext);
     }
 
     @Operation(summary = "List salon-local starts for a service. Availability is rechecked when booking.")

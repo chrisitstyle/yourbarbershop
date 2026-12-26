@@ -196,10 +196,135 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await waitFor(expectNoSummary);
   });
 
+  function shortcut() {
+    return within(screen.getByRole("region", {name: translation.availability.next.title}));
+  }
+
+  function publishNext(slot, { fail = false } = {}) {
+    const standard = getMonthlyAppointmentAvailability.getMockImplementation();
+    getMonthlyAppointmentAvailability.mockImplementation(async (id, month, signal, includeNext) => {
+      if (includeNext && fail) throw new Error("Expanded availability unavailable");
+      const data = await standard(id, month, signal);
+      return includeNext
+        ? {...data, nextAvailability:{searchedFrom:"2099-01-01",searchedThrough:"2099-03-31",slot}}
+        : data;
+    });
+  }
+
+  it("uses one expanded request, verifies once and opens the correct period and summary", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    const service = await screen.findByLabelText(orders.selectService);
+    await actor.selectOptions(service, "3");
+    await shortcut().findByRole("button", {name:translation.availability.next.choose});
+    expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(1);
+    expect(getMonthlyAppointmentAvailability).toHaveBeenCalledWith(3,"2099-01",expect.any(AbortSignal),true);
+    expect(getAppointmentAvailability).not.toHaveBeenCalled();
+    const verified = Promise.withResolvers();
+    getAppointmentAvailability.mockReturnValueOnce(verified.promise);
+    const button = shortcut().getByRole("button");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(getAppointmentAvailability).toHaveBeenCalledTimes(1));
+    expect(button).toHaveAttribute("aria-disabled","true");
+    verified.resolve({offerId:3,date:"2099-02-02",closed:false,slots:[{time:"19:30",available:true},{time:"09:00",available:true}]});
+    expect(await screen.findByRole("region",{name:orders.summary.title})).toBeVisible();
+    expect(shortcut().getByRole("button",{name:translation.availability.next.selected})).toHaveAttribute("aria-disabled","true");
+    expect(screen.getByRole("tab",{name:new RegExp(translation.availability.period.evening)})).toHaveAttribute("aria-selected","true");
+    expect(screen.getByRole("button",{name:/^19:30/})).toHaveAttribute("aria-pressed","true");
+    expect(getAppointmentAvailability).toHaveBeenCalledTimes(1);
+    expect(getMonthlyAppointmentAvailability.mock.calls.map(call=>[call[0],call[1],call[3]])).toEqual([
+      [3,"2099-01",true],[3,"2099-02",undefined],
+    ]);
+    await actor.selectOptions(service, "8");
+    expectNoSummary();
+    await waitFor(()=>expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(4));
+    expect(screen.getByRole("grid")).toHaveAccessibleName(lng==="pl"?"luty 2099":"February 2099");
+    expect(getMonthlyAppointmentAvailability.mock.calls.slice(2).map(call=>[call[0],call[1],call[3]])).toEqual([
+      [8,"2099-01",true],[8,"2099-02",undefined],
+    ]);
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("recognizes the same manually selected slot and updates the proposal after an expired time", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-01-02",time:"19:30"});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await selectDay("2099-01-02");
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
+    expect(shortcut().getByRole("button",{name:translation.availability.next.selected})).toHaveAttribute("aria-disabled","true");
+    vi.setSystemTime(new Date("2099-01-02T18:31:00Z"));
+    fireEvent(document,new Event("visibilitychange"));
+    await waitFor(()=>expect(shortcut().queryByRole("button",{name:translation.availability.next.choose})).toBeNull());
+    expectNoSummary();
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps a manual selection if the proposed slot has become occupied", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await selectDay("2099-01-02");
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
+    getAppointmentAvailability.mockResolvedValueOnce({offerId:3,date:"2099-02-02",closed:false,slots:[]});
+    publishNext({date:"2099-02-03",time:"19:30"});
+    await actor.click(shortcut().getByRole("button",{name:translation.availability.next.choose}));
+    expect(await shortcut().findByText(translation.availability.next.lost)).toBeVisible();
+    expect(summary().getByText("19:30")).toBeVisible();
+    expect(document.querySelector('[data-day="2099-01-02"]')).toHaveAttribute("data-selected","true");
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("ignores a delayed shortcut response after month navigation", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    const verify = Promise.withResolvers();
+    getAppointmentAvailability.mockReturnValueOnce(verify.promise);
+    await actor.click(await shortcut().findByRole("button",{name:translation.availability.next.choose}));
+    await actor.click(screen.getByRole("button",{name:translation.availability.nextMonth}));
+    await actor.click(screen.getByRole("button",{name:translation.availability.nextMonth}));
+    await act(async()=>verify.resolve({offerId:3,date:"2099-02-02",slots:[{time:"19:30",available:true}]}));
+    expect(screen.getByRole("grid")).toHaveAccessibleName(lng==="pl"?"marzec 2099":"March 2099");
+    expectNoSummary();
+  });
+
+  it("falls back to the standard monthly response when the expansion fails", async () => {
+    const {actor} = await setup();
+    publishNext(null, {fail:true});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    expect(await shortcut().findByText(translation.availability.next.error)).toBeVisible();
+    await selectDay("2099-01-02");
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
+    expect(summary().getByText("19:30")).toBeVisible();
+    expect(getMonthlyAppointmentAvailability.mock.calls.map(call=>call[3])).toEqual([true,undefined]);
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("can safely retry an uncertain booking after choosing a different shortcut", async () => {
+    vi.spyOn(console,"error").mockImplementation(()=>{});
+    const {actor, client, submit} = await fillForm();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    await act(() => client.refetchQueries({queryKey:["appointmentMonthlyAvailability"]}));
+    apiRequest.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({data:{id:42}});
+    await actor.click(submit);
+    await waitFor(()=>expect(toast.error).toHaveBeenCalled());
+    await actor.click(shortcut().getByRole("button",{name:translation.availability.next.choose}));
+    await shortcut().findByRole("button",{name:translation.availability.next.selected});
+    expect(document.querySelector('[data-day="2099-02-02"]')).toHaveAttribute("data-selected","true");
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+    await actor.click(screen.getByRole("button",{name:new RegExp(translation.availability.retryBooking.split(":")[0])}));
+    await waitFor(()=>expect(apiRequest).toHaveBeenCalledTimes(2));
+    expect(apiRequest.mock.calls[1]).toEqual(apiRequest.mock.calls[0]);
+    expect(apiRequest.mock.calls[0][1].data.visitDate).toBe("2099-01-02T19:30:00");
+  });
+
   function expectInvalidations(invalidate) {
     expect(invalidate.mock.calls.slice(1)).toEqual(keys.map((queryKey) => [{ queryKey }]));
     expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentAvailability",8,"2099-01-02"]})).toBe(true);
     expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentMonthlyAvailability",8,"2099-01"]})).toBe(true);
+    expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentMonthlyAvailability",8,"2098-12","withNext","2098-12-31"]})).toBe(true);
+    expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentMonthlyAvailability",8,"2098-09","withNext","2098-09-01"]})).toBe(false);
   }
 
   it("loads offers and validates the required fields before creating a key", async () => {
