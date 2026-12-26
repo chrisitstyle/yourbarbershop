@@ -7,3 +7,8 @@
  * to import them manually in every single test file.
  */
 import "@testing-library/jest-dom";
+
+// jsdom does not implement scrolling focused Radix Select options into view.
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => {};
+}

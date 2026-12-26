@@ -575,6 +575,8 @@
     "guestSuccessMessage": "Dziękujemy! Twoja wizyta została pomyślnie zarejestrowana. Szczegóły rezerwacji znajdziesz w wiadomości wysłanej na Twój adres e-mail.",
     "bookAppointment": "Zarezerwuj wizytę",
     "selectServicePlaceholder": "Wybierz usługę...",
+    "selectServiceRequired": "Wybierz usługę, aby kontynuować.",
+    "selectServiceEmpty": "Obecnie nie ma dostępnych usług.",
     "guestReservation": "Rezerwacja bez konta"
   },
   "contact": {

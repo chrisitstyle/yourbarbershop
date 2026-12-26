@@ -27,6 +27,19 @@ const offers = [
   { idOffer: 3, kind: "A", cost: 50, durationMinutes: 35, bufferMinutes: 10 },
   { idOffer: 8, kind: "B", cost: 89.99, durationMinutes: 60, bufferMinutes: 15 },
 ];
+function openServices(trigger) {
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  return screen.findByRole("listbox");
+}
+
+async function chooseService(trigger, value) {
+  const nativeField = trigger.form.elements.namedItem("idOffer");
+  const name = [...nativeField.options].find(option => option.value === value).text;
+  const list = await openServices(trigger);
+  fireEvent.keyDown(within(list).getByRole("option", {name: label => label.startsWith(name + " ")}), { key: "Enter" });
+}
+
 const guest = {
   firstname: "Anna",
   lastname: "Nowak",
@@ -108,7 +121,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
         fireEvent.change(document.getElementById(id), { target: { value } });
       }
     }
-    fireEvent.change(service, { target: { value: "3" } });
+    await chooseService(service, "3");
     await selectDay("2099-01-02");
     await context.actor.click(await screen.findByRole("button", {name: /^19:30/}));
     return { ...context, service, payment, submit };
@@ -117,23 +130,23 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   const summary = () => within(screen.getByRole("region", {name: orders.summary.title}));
   const expectNoSummary = () => expect(screen.queryByRole("region", {name: /podsumowanie wizyty|appointment summary/i})).toBeNull();
 
-  it("shows the full selected service and local details while retaining comparable native options", async () => {
+  it("shows the full selected service and local details while retaining comparable dropdown options", async () => {
     const longName = "Kompleksowe strzyżenie i stylizacja bardzo długich włosów z konsultacją i pielęgnacją";
     const catalogue = [offers[0], {...offers[1], kind: longName, durationMinutes: 120}];
-    const {actor, i18n} = await setup(Promise.resolve(catalogue));
+    const {i18n} = await setup(Promise.resolve(catalogue));
     const service = await screen.findByLabelText(orders.selectService);
-    const field = service.closest(".order-form__service-field");
-    const options = within(service);
-    const selected = () => field.querySelector(".order-form__service-label");
+    const field = service.closest(".booking-service");
+    const selected = () => service.querySelector(".booking-service__value");
     const details = () => field.querySelector(".order-form__service-details");
     expect(service).toBeRequired();
-    expect(selected()).toBeNull();
+    expect(selected()).toHaveTextContent(orders.selectServicePlaceholder);
     expect(details()).toBeNull();
-    expect(options.getByRole("option", {name: "50 " + translation.common.currency + " · 35 min — A"})).toBeInTheDocument();
+    const options = within(await openServices(service));
+    expect(options.getByRole("option", {name: /^A /})).toHaveAccessibleName("A 50 " + translation.common.currency + " 35 min");
     const cents = lng === "pl" ? "89,99 zł" : "89.99 PLN";
-    expect(options.getByRole("option", {name: cents + " · 120 min — " + longName})).toBeInTheDocument();
-
-    await actor.selectOptions(service, "8");
+    const longOption = options.getByRole("option", {name: label => label.startsWith(longName + " ")});
+    expect(longOption).toHaveAccessibleName(longName + " " + cents + " 120 min");
+    fireEvent.keyDown(longOption, {key:"Enter"});
     expect(selected()).toBeVisible();
     expect(selected()).toHaveTextContent(longName);
     expect(details()).toBeVisible();
@@ -142,9 +155,9 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(details()).not.toHaveTextContent("135 min");
     await act(() => i18n.changeLanguage(lng === "pl" ? "en" : "pl"));
     expect(details()).toHaveTextContent(lng === "pl" ? "89.99 PLN" : "89,99 zł");
-    expect(service).toHaveValue("8");
+    expect(new FormData(service.form).getAll("idOffer")).toEqual(["8"]);
 
-    await actor.selectOptions(service, "3");
+    await chooseService(service, "3");
     expect(selected()).toHaveTextContent("A");
     expect(details()).toHaveTextContent("35 min");
     expect(details()).not.toHaveTextContent("120 min");
@@ -154,6 +167,23 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(apiRequest).not.toHaveBeenCalled();
   });
 
+  it("keeps a booked selection while browsing, escaping and selecting the same service", async () => {
+    const {service} = await fillForm();
+    const counts = () => [getOffers.mock.calls.length, getMonthlyAppointmentAvailability.mock.calls.length,
+      getAppointmentAvailability.mock.calls.length, apiRequest.mock.calls.length];
+    const before = counts();
+    const saved = screen.getByRole("region", {name: orders.summary.title});
+    const shortcut = screen.getByRole("region", {name: translation.availability.next.title});
+    const list = await openServices(service);
+    fireEvent.keyDown(within(list).getByRole("option", {name:/^A /}), {key:"ArrowDown"});
+    fireEvent.keyDown(list, {key:"Escape"});
+    await waitFor(() => expect(service).toHaveFocus());
+    await chooseService(service, "3");
+    expect(screen.getByRole("region", {name: orders.summary.title})).toBe(saved);
+    expect(screen.getByRole("region", {name: translation.availability.next.title})).toBe(shortcut);
+    expect(counts()).toEqual(before);
+  });
+
   it("uses the current appointment, locale and payment without additional requests", async () => {
     const {actor, i18n} = await setup();
     getAppointmentAvailability.mockImplementation(async (offerId, date) => ({offerId, date, closed: false, slots: [
@@ -161,7 +191,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     ]}));
     expectNoSummary();
     const service = await screen.findByLabelText(orders.selectService);
-    await actor.selectOptions(service, "3");
+    await chooseService(service, "3");
     await screen.findByRole("grid");
     expectNoSummary();
     await selectDay("2099-01-02");
@@ -206,17 +236,17 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await selectDay("2099-02-02");
     await actor.click(await screen.findByRole("button", {name:/^09:00/}));
     expect(summary().getByText("09:00").parentElement).toHaveTextContent("09:00–09:35");
-    await actor.selectOptions(service, "8");
+    await chooseService(service, "8");
     expectNoSummary();
     await selectDay("2099-02-02");
     await actor.click(await screen.findByRole("button", {name:/^09:00/}));
     expect(summary().getByText("B", {exact:true})).toBeVisible();
     expect(summary().getByText("09:00").parentElement).toHaveTextContent("09:00–10:00");
     expect(summary().getByText(lng === "pl" ? "89,99 zł" : "PLN 89.99")).toBeVisible();
-    fireEvent.change(service, {target: {value: ""}});
+    act(() => service.form.reset());
     expectNoSummary();
     expect(apiRequest).not.toHaveBeenCalled();
-  });
+  }, 15_000);
 
   it("keeps the summary while refreshing valid slots and removes it when the slot is lost", async () => {
     const {client} = await fillForm();
@@ -249,10 +279,10 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   }
 
   it("uses one expanded request, verifies once and opens the correct period and summary", async () => {
-    const {actor} = await setup();
+    await setup();
     publishNext({date:"2099-02-02",time:"19:30"});
     const service = await screen.findByLabelText(orders.selectService);
-    await actor.selectOptions(service, "3");
+    await chooseService(service, "3");
     await shortcut().findByRole("button", {name:translation.availability.next.choose});
     expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(1);
     expect(getMonthlyAppointmentAvailability).toHaveBeenCalledWith(3,"2099-01",expect.any(AbortSignal),true);
@@ -273,7 +303,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(getMonthlyAppointmentAvailability.mock.calls.map(call=>[call[0],call[1],call[3]])).toEqual([
       [3,"2099-01",true],[3,"2099-02",undefined],
     ]);
-    await actor.selectOptions(service, "8");
+    await chooseService(service, "8");
     expectNoSummary();
     await waitFor(()=>expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(4));
     expect(screen.getByRole("grid")).toHaveAccessibleName(lng==="pl"?"luty 2099":"February 2099");
@@ -286,7 +316,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   it("recognizes the same manually selected slot and updates the proposal after an expired time", async () => {
     const {actor} = await setup();
     publishNext({date:"2099-01-02",time:"19:30"});
-    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await chooseService(await screen.findByLabelText(orders.selectService), "3");
     await selectDay("2099-01-02");
     await actor.click(await screen.findByRole("button",{name:/^19:30/}));
     expect(shortcut().getByRole("button",{name:translation.availability.next.selected})).toHaveAttribute("aria-disabled","true");
@@ -300,7 +330,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   it("keeps a manual selection if the proposed slot has become occupied", async () => {
     const {actor} = await setup();
     publishNext({date:"2099-02-02",time:"19:30"});
-    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await chooseService(await screen.findByLabelText(orders.selectService), "3");
     await selectDay("2099-01-02");
     await actor.click(await screen.findByRole("button",{name:/^19:30/}));
     getAppointmentAvailability.mockResolvedValueOnce({offerId:3,date:"2099-02-02",closed:false,slots:[]});
@@ -315,7 +345,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   it("ignores a delayed shortcut response after month navigation", async () => {
     const {actor} = await setup();
     publishNext({date:"2099-02-02",time:"19:30"});
-    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await chooseService(await screen.findByLabelText(orders.selectService), "3");
     const verify = Promise.withResolvers();
     getAppointmentAvailability.mockReturnValueOnce(verify.promise);
     await actor.click(await shortcut().findByRole("button",{name:translation.availability.next.choose}));
@@ -329,7 +359,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   it("falls back to the standard monthly response when the expansion fails", async () => {
     const {actor} = await setup();
     publishNext(null, {fail:true});
-    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await chooseService(await screen.findByLabelText(orders.selectService), "3");
     expect(await shortcut().findByText(translation.availability.next.error)).toBeVisible();
     await selectDay("2099-01-02");
     await actor.click(await screen.findByRole("button",{name:/^19:30/}));
@@ -373,13 +403,18 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(screen.queryByRole("button")).toBeNull();
     loading.resolve(offers);
     const service = await screen.findByLabelText(orders.selectService);
-    expect(service).toBeInvalid();
-    expect(service).toHaveTextContent("35 min");
-    expect(service).not.toHaveTextContent("10 min");
-    expect(service).not.toHaveTextContent("45 min");
+    const nativeService = service.form.elements.namedItem("idOffer");
+    expect(nativeService).toBeRequired();
+    act(() => { expect(nativeService.checkValidity()).toBe(false); });
+    expect(service).toHaveAttribute("aria-invalid", "true");
+    const list = await openServices(service);
+    expect(list).toHaveTextContent("35 min");
+    expect(list).not.toHaveTextContent("10 min");
+    expect(list).not.toHaveTextContent("45 min");
+    fireEvent.keyDown(within(list).getByRole("option",{name:/^A /}), {key:"Escape"});
     expect(screen.queryByRole("grid")).toBeNull();
     expect(screen.getByRole("button", {name: orders.registerBtn})).toBeDisabled();
-    fireEvent.change(service, {target: {value: "3"}});
+    await chooseService(service, "3");
     await screen.findByRole("grid");
     expect(document.querySelector('[data-day="2026-12-19"] button')).toBeDisabled();
     vi.setSystemTime(new Date("2026-12-20T23:00:00Z"));

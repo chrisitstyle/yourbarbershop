@@ -21,6 +21,16 @@ export default defineConfig({
         // rolldown / vite 8 requires manualchunks to be a function for splitting vendor chunks
         manualChunks(id) {
           if (id.includes("node_modules")) {
+            // Keep the shared TypeScript helpers in the existing React vendor chunk.
+            // This avoids making the booking route preload the Supabase chunk for those helpers.
+            if (id.includes("/tslib/")) {
+              return "react";
+            }
+            // Keep the booking select and its positioning and scroll helpers out of the eager React chunk.
+            if (id.includes("/@radix-ui/") || id.includes("/@floating-ui/")
+              || /\/(?:react-remove-scroll(?:-bar)?|react-style-singleton|use-callback-ref|use-sidecar|get-nonce|detect-node-es)\//.test(id)) {
+              return undefined;
+            }
             // Leave DayPicker in the lazy booking route, outside the eager React vendor chunk.
             if (id.includes("/react-day-picker/") || id.includes("/@daypicker/react/")) {
               return undefined;

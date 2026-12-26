@@ -575,6 +575,8 @@
     "guestSuccessMessage": "Thank you! Your visit has been successfully booked. Reservation details can be found in the email sent to you.",
     "bookAppointment": "Book an Appointment",
     "selectServicePlaceholder": "Select a service...",
+    "selectServiceRequired": "Select a service to continue.",
+    "selectServiceEmpty": "There are currently no services available.",
     "guestReservation": "Reservation without an account"
   },
   "contact": {
