@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Clock, Tag } from "lucide-react";
 import { formatSelectedDateTime, formatShortDate } from "../api/dataParser";
 import BookingDateTimePicker from "./BookingDateTimePicker";
 import BookingSummary from "./BookingSummary";
@@ -11,6 +12,43 @@ import CheckoutHoldNotice from "./CheckoutHoldNotice";
 import ButtonSpinner from "./common/ButtonSpinner";
 import LoadingSpinner from "./common/LoadingSpinner";
 import "./styles/OrderForm.css";
+
+function ServiceField({ offers, offer, value, onChange, disabled }) {
+  const { t, i18n } = useTranslation();
+  const amount = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 2 });
+  const price = item => amount.format(item.cost) + " " + t("common.currency");
+  const duration = item => item.durationMinutes
+    ? t("orders.summary.minutes", { count: item.durationMinutes })
+    : "";
+
+  return (
+    <div className="mb-3 order-form__service-field">
+      <label htmlFor="selectoffer" className="form-label">{t("orders.selectService")}</label>
+      <div className="order-form__service-control">
+        <select
+          className={offer ? "form-select order-form__service-select--selected" : "form-select"}
+          id="selectoffer"
+          value={value}
+          onChange={event => onChange(event.target.value)}
+          required
+          disabled={disabled}
+        >
+          <option value="" disabled>{t("orders.selectServicePlaceholder")}</option>
+          {offers.map(item => (
+            <option key={item.idOffer} value={item.idOffer}>
+              {[price(item), duration(item)].filter(Boolean).join(" · ")} — {item.kind}
+            </option>
+          ))}
+        </select>
+        {offer && <span className="order-form__service-label" aria-hidden="true">{offer.kind}</span>}
+      </div>
+      {offer && <div className="order-form__service-details" aria-hidden="true">
+        {duration(offer) && <span><Clock size={15} aria-hidden="true" />{duration(offer)}</span>}
+        <span><Tag size={15} aria-hidden="true" />{price(offer)}</span>
+      </div>}
+    </div>
+  );
+}
 
 function PaymentMethodField({ value, onChange, disabled }) {
   const { t } = useTranslation();
@@ -141,29 +179,8 @@ export default function BookingForm({
 
       <div className="card-body order-form__body p-4">
         <fieldset disabled={isPending || checking} className="border-0 p-0">{children}</fieldset>
-        <div className="mb-3">
-          <label htmlFor="selectoffer" className="form-label">
-            {t("orders.selectService")}
-          </label>
-          <select
-            className="form-select"
-            id="selectoffer"
-            value={selectedOffer}
-            onChange={(e) => change(setSelectedOffer, e.target.value)}
-            required
-            disabled={isPending || checking}
-          >
-            <option value="" disabled>
-              {t("orders.selectServicePlaceholder")}
-            </option>
-            {offers.map((offer) => (
-              <option key={offer.idOffer} value={offer.idOffer}>
-                {offer.kind} — {offer.cost} {t("common.currency")}
-                {offer.durationMinutes && ` · ${offer.durationMinutes} min`}
-              </option>
-            ))}
-          </select>
-        </div>
+        <ServiceField offers={offers} offer={offer} value={selectedOffer}
+          onChange={value => change(setSelectedOffer, value)} disabled={isPending || checking} />
 
         <BookingDateTimePicker offerId={selectedOffer} selectedDate={selectedDate} selectedTime={selectedTime}
           onDateChange={value => change(setSelectedDate, value)}

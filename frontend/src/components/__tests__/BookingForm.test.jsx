@@ -117,6 +117,43 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   const summary = () => within(screen.getByRole("region", {name: orders.summary.title}));
   const expectNoSummary = () => expect(screen.queryByRole("region", {name: /podsumowanie wizyty|appointment summary/i})).toBeNull();
 
+  it("shows the full selected service and local details while retaining comparable native options", async () => {
+    const longName = "Kompleksowe strzyżenie i stylizacja bardzo długich włosów z konsultacją i pielęgnacją";
+    const catalogue = [offers[0], {...offers[1], kind: longName, durationMinutes: 120}];
+    const {actor, i18n} = await setup(Promise.resolve(catalogue));
+    const service = await screen.findByLabelText(orders.selectService);
+    const field = service.closest(".order-form__service-field");
+    const options = within(service);
+    const selected = () => field.querySelector(".order-form__service-label");
+    const details = () => field.querySelector(".order-form__service-details");
+    expect(service).toBeRequired();
+    expect(selected()).toBeNull();
+    expect(details()).toBeNull();
+    expect(options.getByRole("option", {name: "50 " + translation.common.currency + " · 35 min — A"})).toBeInTheDocument();
+    const cents = lng === "pl" ? "89,99 zł" : "89.99 PLN";
+    expect(options.getByRole("option", {name: cents + " · 120 min — " + longName})).toBeInTheDocument();
+
+    await actor.selectOptions(service, "8");
+    expect(selected()).toBeVisible();
+    expect(selected()).toHaveTextContent(longName);
+    expect(details()).toBeVisible();
+    expect(details()).toHaveTextContent(cents);
+    expect(details()).toHaveTextContent("120 min");
+    expect(details()).not.toHaveTextContent("135 min");
+    await act(() => i18n.changeLanguage(lng === "pl" ? "en" : "pl"));
+    expect(details()).toHaveTextContent(lng === "pl" ? "89.99 PLN" : "89,99 zł");
+    expect(service).toHaveValue("8");
+
+    await actor.selectOptions(service, "3");
+    expect(selected()).toHaveTextContent("A");
+    expect(details()).toHaveTextContent("35 min");
+    expect(details()).not.toHaveTextContent("120 min");
+    expect(getOffers).toHaveBeenCalledTimes(1);
+    expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(2);
+    expect(getAppointmentAvailability).not.toHaveBeenCalled();
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
   it("uses the current appointment, locale and payment without additional requests", async () => {
     const {actor, i18n} = await setup();
     getAppointmentAvailability.mockImplementation(async (offerId, date) => ({offerId, date, closed: false, slots: [

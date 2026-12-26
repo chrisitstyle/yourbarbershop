@@ -86,7 +86,7 @@ historical values. These fields do not change the appointment picker or salon op
 
 ### Live appointment availability
 
-The shared guest/customer BookingForm uses service, Warsaw date, then time. The public
+The shared guest/customer BookingForm uses service, Warsaw date, then time. The native service options include price and duration for comparison. After selection, the full name wraps in the field and the details are shown beneath it. The public
 `GET /appointments/availability?offerId=...&date=...` response supplies every start and its
 availability; the client does not calculate service/buffer occupancy or opening hours.
 `useAppointmentAvailability` keys requests by `["appointmentAvailability", offerId, date]`,
