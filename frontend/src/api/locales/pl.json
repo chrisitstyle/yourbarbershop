@@ -688,7 +688,6 @@
     "unavailable": "Rezerwacja jest chwilowo niedostępna. Spróbuj ponownie.",
     "retry": "Spróbuj ponownie",
     "chooseService": "Wybierz usługę, aby zobaczyć dostępne dni.",
-    "chooseDay": "Wybierz dostępny dzień.",
     "nextMonth": "Następny miesiąc",
     "previousMonth": "Poprzedni miesiąc",
     "currentMonth": "Bieżący miesiąc",
@@ -699,7 +698,6 @@
     "emptyMonth": "Brak wolnych godzin w tym miesiącu. Sprawdź kolejny.",
     "monthError": "Nie udało się pobrać miesiąca. Spróbuj ponownie.",
     "offline": "Brak połączenia. Połącz się z internetem, aby potwierdzić dostępność.",
-    "overlapHint": "Wskaźniki pokazują wybór godzin. Godziny rozpoczęcia mogą się nakładać.",
     "periodLabel": "Pora dnia",
     "period": {
       "morning": "Rano",
@@ -707,22 +705,22 @@
       "evening": "Wieczorem"
     },
     "legendStatus": {
-      "AVAILABLE": "Duży wybór",
-      "LIMITED": "Mały wybór",
-      "FULL": "Brak godzin",
+      "AVAILABLE": "Dużo terminów",
+      "LIMITED": "Mało terminów",
+      "FULL": "Brak terminów",
       "CLOSED": "Zamknięte"
     },
     "status": {
       "PAST": "Dzień miniony",
       "CLOSED": "Salon zamknięty",
-      "FULL": "Brak dostępnych godzin rozpoczęcia",
-      "LIMITED": "Ograniczony wybór godzin",
-      "AVAILABLE": "Duży wybór godzin"
+      "FULL": "Brak terminów",
+      "LIMITED": "Mało terminów",
+      "AVAILABLE": "Dużo terminów"
     },
-    "startCount_one": "{{count}} dostępna godzina rozpoczęcia",
-    "startCount_few": "{{count}} dostępne godziny rozpoczęcia",
-    "startCount_many": "{{count}} dostępnych godzin rozpoczęcia",
-    "startCount_other": "{{count}} dostępnej godziny rozpoczęcia",
+    "startCount_one": "{{count}} godzina do wyboru",
+    "startCount_few": "{{count}} godziny do wyboru",
+    "startCount_many": "{{count}} godzin do wyboru",
+    "startCount_other": "{{count}} godziny do wyboru",
     "uncertainBooking": "Wynik poprzedniej rezerwacji nie został potwierdzony. Sprawdź go bezpiecznie bez ponownego tworzenia wizyty, także po zmianie wyboru.",
     "retryBooking": "Sprawdź poprzednią rezerwację: {{date}}",
     "today": "Dzisiaj",

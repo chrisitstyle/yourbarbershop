@@ -36,7 +36,7 @@ export default function BookingDateTimePicker({ offerId, selectedDate, selectedT
             : monthLoading ? t("availability.loadingMonth")
             : monthly.isFetching ? t("availability.refreshing")
             : !monthly.data?.days.some(day => ["AVAILABLE", "LIMITED"].includes(day.status) && day.date >= today) ? t("availability.emptyMonth")
-            : !selectedDate ? t("availability.chooseDay") : ""}
+            : ""}
         </div>
         {!monthUsable && <button type="button" className="booking-picker__retry" onClick={() => void monthly.refetch()}>{t("availability.retry")}</button>}
         <section className="booking-picker__day" aria-label={timeLabel}>

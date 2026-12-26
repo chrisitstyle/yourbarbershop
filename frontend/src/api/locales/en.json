@@ -688,7 +688,6 @@
     "unavailable": "Booking is currently unavailable. Please try again.",
     "retry": "Try again",
     "chooseService": "Choose a service to see available dates.",
-    "chooseDay": "Choose an available day.",
     "nextMonth": "Next month",
     "previousMonth": "Previous month",
     "currentMonth": "Current month",
@@ -699,7 +698,6 @@
     "emptyMonth": "No available times this month. Try another month.",
     "monthError": "Could not load this month. Please try again.",
     "offline": "You are offline. Reconnect to confirm availability.",
-    "overlapHint": "Indicators show the choice of times. Start times may overlap.",
     "periodLabel": "Time of day",
     "period": {
       "morning": "Morning",
@@ -707,20 +705,20 @@
       "evening": "Evening"
     },
     "legendStatus": {
-      "AVAILABLE": "Wide choice",
-      "LIMITED": "Limited choice",
-      "FULL": "No times",
+      "AVAILABLE": "Many times available",
+      "LIMITED": "Limited availability",
+      "FULL": "Fully booked",
       "CLOSED": "Closed"
     },
     "status": {
       "PAST": "Past day",
       "CLOSED": "Salon closed",
-      "FULL": "No available start times",
-      "LIMITED": "Limited choice of times",
-      "AVAILABLE": "Wide choice of times"
+      "FULL": "Fully booked",
+      "LIMITED": "Limited availability",
+      "AVAILABLE": "Many times available"
     },
-    "startCount_one": "{{count}} available start time",
-    "startCount_other": "{{count}} available start times",
+    "startCount_one": "{{count}} available time",
+    "startCount_other": "{{count}} available times",
     "uncertainBooking": "The previous booking’s result is unconfirmed. Check it safely without creating it again, even if you have changed your selection.",
     "retryBooking": "Check previous booking: {{date}}",
     "today": "Today",

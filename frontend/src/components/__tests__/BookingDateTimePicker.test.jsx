@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { render, screen, act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
@@ -15,7 +15,7 @@ vi.mock("../../api/appointmentService", () => ({ getMonthlyAppointmentAvailabili
 afterEach(() => vi.resetAllMocks());
 const slots = ["09:00", "11:45", "12:00", "15:45", "16:00", "19:15"].map(time => ({time,available:true}));
 function summary(month="2030-09") {
-  return {month, days: Array.from({length:new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()},(_,i)=>({date:`${month}-${String(i+1).padStart(2,"0")}`,status:i===0?"CLOSED":i===2?"FULL":i===3?"LIMITED":"AVAILABLE",availableStartCount:i===0||i===2?0:6}))};
+  return {month, days: Array.from({length:new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()},(_,i)=>({date:`${month}-${String(i+1).padStart(2,"0")}`,status:i===0||i===7?"CLOSED":i===2?"FULL":i===3?"LIMITED":"AVAILABLE",availableStartCount:i===0||i===2||i===7?0:6}))};
 }
 async function setup(lng="en", props={}) {
   const i18n = createInstance();
@@ -39,18 +39,26 @@ async function setup(lng="en", props={}) {
   async function day(value) {await actor.click(document.querySelector(`[data-day="2030-09-${value}"] button`));}
   return {actor,day,client};
 }
-it.each(["pl","en"])("renders six weeks, accessible states and all groups in %s",async lng=>{
+it.each(["pl","en"])("renders accessible states and all groups in %s",async lng=>{
   const {actor,day}=await setup(lng);
-  expect(document.querySelectorAll(".rdp-weeks .rdp-week")).toHaveLength(6);
   expect(document.querySelector('[data-day="2030-09-01"] button')).toBeDisabled();
   expect(document.querySelector('[data-day="2030-09-03"] button')).toBeDisabled();
   expect(document.querySelector('[data-day="2030-09-04"]')).toHaveClass("limited");
+  expect(document.querySelector('[data-day="2030-09-02"]')).toHaveClass("abundant");
+  expect(document.querySelector('[data-day="2030-09-03"]')).toHaveClass("full");
+  expect(document.querySelector('[data-day="2030-09-01"]')).toHaveClass("closed");
+  for (const label of lng === "pl"
+    ? ["Dużo terminów", "Mało terminów", "Brak terminów", "Zamknięte"]
+    : ["Many times available", "Limited availability", "Fully booked", "Closed"]) {
+    expect(screen.getByText(label)).toBeVisible();
+  }
   await day("02");
   const tabs=screen.getAllByRole("tab");
   expect(tabs).toHaveLength(3);
   expect(tabs[0]).toHaveAttribute("aria-selected","true");
   expect(screen.getAllByRole("button",{name:/^\d{2}:\d{2}/})).toHaveLength(2);
   await actor.click(screen.getByRole("button",{name:/^09:00/}));
+  expect(screen.getByLabelText("selection")).toHaveTextContent("2030-09-02/09:00");
   await actor.click(tabs[1]);
   expect(screen.getByLabelText("selection")).toHaveTextContent("2030-09-02/");
   expect(screen.queryByRole("button",{name:/^09:00/})).toBeNull();
@@ -118,4 +126,73 @@ it("distinguishes a completely full month from a failed fetch",async()=>{
   expect(await screen.findByText(en.availability.emptyMonth)).toBeVisible();
   expect(document.querySelectorAll(".rdp-day.full")).toHaveLength(31);
   expect(screen.queryByText(en.availability.monthError)).toBeNull();
+});
+
+it.each([
+  ["2038-02", 4],
+  ["2030-10", 5],
+  ["2030-12", 6],
+])("renders only the weeks of %s", async (month, weeks) => {
+  await setup("en", {now: month + "-01T08:00:00"});
+  expect(screen.getByRole("grid").querySelectorAll(".rdp-week")).toHaveLength(weeks);
+  expect(screen.getByRole("grid").querySelector(".rdp-outside button")).toBeNull();
+});
+
+it.each(["pl", "en"])("returns to the current salon month with focus in %s", async lng => {
+  const {actor} = await setup(lng);
+  const messages = (lng === "pl" ? pl : en).availability;
+  const next = screen.getByRole("button", {name: messages.nextMonth});
+  expect(screen.queryByRole("button", {name: messages.currentMonth})).toBeNull();
+  expect(screen.getByRole("button", {name: messages.previousMonth})).toHaveAttribute("aria-disabled", "true");
+  await actor.click(next);
+  expect(next).toHaveFocus();
+  const back = screen.getByRole("button", {name: messages.currentMonth});
+  back.focus();
+  await actor.keyboard("{Enter}");
+  expect(screen.queryByRole("button", {name: messages.currentMonth})).toBeNull();
+  expect(next).toHaveFocus();
+  expect(screen.getByRole("grid")).toHaveAccessibleName(lng === "pl" ? "wrzesień 2030" : "September 2030");
+});
+
+it.each([
+  ["pl", 1, "1 godzina do wyboru"],
+  ["pl", 2, "2 godziny do wyboru"],
+  ["pl", 5, "5 godzin do wyboru"],
+  ["pl", 42, "42 godziny do wyboru"],
+  ["en", 1, "1 available time"],
+  ["en", 5, "5 available times"],
+])("localizes the number of times in %s for %i slots", async (lng, count, label) => {
+  const dailySlots = Array.from({length: count}, (_, i) => ({
+    time: String(9 + Math.floor(i / 4)).padStart(2, "0") + ":" + String(i % 4 * 15).padStart(2, "0"),
+    available: true,
+  }));
+  const {day} = await setup(lng, {availability: {
+    isOnline: true, fetchStatus: "idle", data: {slots: dailySlots, closed: false},
+  }});
+  await day("02");
+  expect(screen.getByText(label)).toBeVisible();
+});
+
+it("keeps keyboard navigation and selection available across months", async () => {
+  const {actor} = await setup("en", {now: "2030-09-02T08:00:00"});
+  const button = date => document.querySelector('[data-day="' + date + '"] button');
+  expect(button("2030-09-01")).toBeDisabled();
+  expect(button("2030-09-01")).toHaveAccessibleName(/Past day/);
+  expect(button("2030-09-01").parentElement).not.toHaveClass("closed");
+  expect(button("2030-09-02")).toHaveAccessibleName(/Today/);
+  button("2030-09-04").focus();
+  await actor.keyboard("{ArrowLeft}");
+  expect(button("2030-09-02")).toHaveFocus();
+  await actor.keyboard("{End}");
+  expect(button("2030-09-07")).toHaveFocus();
+  await actor.keyboard("{Home}");
+  expect(button("2030-09-02")).toHaveFocus();
+  await actor.keyboard("{Enter}");
+  expect(button("2030-09-02").parentElement).toHaveAttribute("aria-selected", "true");
+  await actor.keyboard("{PageDown}");
+  await waitFor(() => expect(button("2030-10-02")).toHaveFocus());
+  await actor.keyboard("{PageUp}");
+  await waitFor(() => expect(button("2030-09-02")).toHaveFocus());
+  await actor.keyboard(" ");
+  expect(button("2030-09-02").parentElement).toHaveAttribute("aria-selected", "true");
 });
