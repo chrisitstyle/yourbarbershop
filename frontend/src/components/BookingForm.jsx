@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatSelectedDateTime, formatShortDate } from "../api/dataParser";
 import BookingDateTimePicker from "./BookingDateTimePicker";
+import BookingSummary from "./BookingSummary";
 import useSalonTime from "../hooks/useSalonTime";
 import useAppointmentAvailability from "../hooks/useAppointmentAvailability";
 import useOffers from "../hooks/useOffers";
@@ -67,6 +68,7 @@ export default function BookingForm({
   const current = usable && availability.data.slots.some((slot) => slot.time === selectedTime && slot.available);
   const retryAllowed = canRetry({ idOffer: Number(selectedOffer), visitDate, paymentMethod });
   const expired = Boolean(selectedTime) && (!current || visitDate <= now);
+  const offer = offers.find(item => String(item.idOffer) === selectedOffer);
 
   if (selectedTime && expired && !checking && !isPending) {
     setSelectedTime("");
@@ -171,6 +173,10 @@ export default function BookingForm({
           onChange={setPaymentMethod}
           disabled={isPending || checking}
         />
+
+        {selectedOffer && selectedDate && selectedTime && !expired && (
+          <BookingSummary offer={offer} visitDate={visitDate} paymentMethod={paymentMethod} />
+        )}
 
         {uncertainBookings.length > 0 && <div className="booking-recovery" role="status">
           <p>{t("availability.uncertainBooking")}</p>

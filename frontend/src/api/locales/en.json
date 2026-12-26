@@ -547,6 +547,14 @@
     "footerLead": "Don't wait - book your visit today and feel special!"
   },
   "orders": {
+    "summary": {
+      "title": "Appointment summary",
+      "service": "Service",
+      "date": "Appointment date",
+      "time": "Time and duration",
+      "minutes": "{{count}} min",
+      "total": "Total"
+    },
     "registerTitle": "Book an Appointment",
     "successMessage": "Appointment booked successfully!",
     "errorMessage": "Error booking appointment. Please try again.",

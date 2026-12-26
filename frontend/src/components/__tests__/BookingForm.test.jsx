@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -25,7 +25,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const offers = [
   { idOffer: 3, kind: "A", cost: 50, durationMinutes: 35, bufferMinutes: 10 },
-  { idOffer: 8, kind: "B", cost: 70 },
+  { idOffer: 8, kind: "B", cost: 89.99, durationMinutes: 60, bufferMinutes: 15 },
 ];
 const guest = {
   firstname: "Anna",
@@ -76,7 +76,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     const onSuccess = vi.fn();
     const uuid = vi.spyOn(globalThis.crypto, "randomUUID");
     const i18n = createInstance();
-    await i18n.init({ lng, resources: { [lng]: { translation } } });
+    await i18n.init({ lng, resources: { en: { translation: en }, pl: { translation: pl } } });
     getOffers.mockReturnValue(offersPromise);
     getAppointmentAvailability.mockImplementation(async (offerId, date) => ({offerId,date,closed:false,slots:[{time:"19:30",available:true},{time:"09:00",available:false}]}));
     render(
@@ -90,7 +90,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
         </MemoryRouter>
       </I18nextProvider>,
     );
-    return { invalidate, onSuccess, uuid, actor: userEvent.setup() };
+    return { client, i18n, invalidate, onSuccess, uuid, actor: userEvent.setup() };
   }
 
   async function selectDay(value) {
@@ -113,6 +113,88 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await context.actor.click(await screen.findByRole("button", {name: /^19:30/}));
     return { ...context, service, payment, submit };
   }
+
+  const summary = () => within(screen.getByRole("region", {name: orders.summary.title}));
+  const expectNoSummary = () => expect(screen.queryByRole("region", {name: /podsumowanie wizyty|appointment summary/i})).toBeNull();
+
+  it("uses the current appointment, locale and payment without additional requests", async () => {
+    const {actor, i18n} = await setup();
+    getAppointmentAvailability.mockImplementation(async (offerId, date) => ({offerId, date, closed: false, slots: [
+      {time:"09:00", available:true}, {time:"19:30", available:true}, {time:"20:00", available:true},
+    ]}));
+    expectNoSummary();
+    const service = await screen.findByLabelText(orders.selectService);
+    await actor.selectOptions(service, "3");
+    await screen.findByRole("grid");
+    expectNoSummary();
+    await selectDay("2099-01-02");
+    await screen.findByRole("button", {name:/^09:00/});
+    expectNoSummary();
+
+    const callCounts = () => [getOffers.mock.calls.length, getMonthlyAppointmentAvailability.mock.calls.length,
+      getAppointmentAvailability.mock.calls.length, apiRequest.mock.calls.length];
+    const before = callCounts();
+    await actor.click(screen.getAllByRole("tab")[1]);
+    await actor.click(screen.getByRole("button", {name:/^19:30/}));
+    expect(summary().getByText("A", {exact: true})).toBeVisible();
+    expect(summary().getByText("19:30").parentElement).toHaveTextContent("19:30–20:05");
+    expect(summary().getByText(orders.paymentCash)).toBeVisible();
+    expect(summary().getByText(lng === "pl" ? "50 zł" : "PLN 50")).toBeVisible();
+    await actor.click(screen.getByRole("button", {name:/^20:00/}));
+    expect(summary().getByText("20:00").parentElement).toHaveTextContent("20:00–20:35");
+    const payment = screen.getByLabelText(orders.paymentMethod);
+    await actor.selectOptions(payment, "KARTA_NA_MIEJSCU");
+    expect(summary().getByText(orders.paymentCardOnSite)).toBeVisible();
+    expect(callCounts()).toEqual(before);
+
+    const otherLng = lng === "pl" ? "en" : "pl";
+    const other = otherLng === "pl" ? pl : en;
+    const card = screen.getByRole("region", {name: orders.summary.title});
+    await act(() => i18n.changeLanguage(otherLng));
+    expect(screen.getByRole("region", {name: other.orders.summary.title})).toBe(card);
+    expect(within(card).getByText(other.orders.paymentCardOnSite)).toBeVisible();
+    expect(within(card).getByText("20:00").parentElement).toHaveTextContent("20:00–20:35");
+    expect(callCounts()).toEqual(before);
+    await act(() => i18n.changeLanguage(lng));
+    await actor.click(screen.getAllByRole("tab")[0]);
+    expectNoSummary();
+
+    await actor.click(screen.getByRole("button", {name:/^09:00/}));
+    await selectDay("2099-01-03");
+    expectNoSummary();
+    await actor.click(await screen.findByRole("button", {name:/^09:00/}));
+    expect(summary().getByText(lng === "pl" ? /3 stycznia/ : /January 3/)).toHaveAttribute("datetime", "2099-01-03");
+    await actor.click(screen.getByRole("button", {name:translation.availability.nextMonth}));
+    expectNoSummary();
+    await selectDay("2099-02-02");
+    await actor.click(await screen.findByRole("button", {name:/^09:00/}));
+    expect(summary().getByText("09:00").parentElement).toHaveTextContent("09:00–09:35");
+    await actor.selectOptions(service, "8");
+    expectNoSummary();
+    await selectDay("2099-02-02");
+    await actor.click(await screen.findByRole("button", {name:/^09:00/}));
+    expect(summary().getByText("B", {exact:true})).toBeVisible();
+    expect(summary().getByText("09:00").parentElement).toHaveTextContent("09:00–10:00");
+    expect(summary().getByText(lng === "pl" ? "89,99 zł" : "PLN 89.99")).toBeVisible();
+    fireEvent.change(service, {target: {value: ""}});
+    expectNoSummary();
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps the summary while refreshing valid slots and removes it when the slot is lost", async () => {
+    const {client} = await fillForm();
+    const next = Promise.withResolvers();
+    getAppointmentAvailability.mockReturnValueOnce(next.promise);
+    let refreshing;
+    act(() => { refreshing = client.refetchQueries({queryKey:["appointmentAvailability"]}); });
+    await waitFor(() => expect(client.isFetching({queryKey:["appointmentAvailability"]})).toBe(1));
+    expect(summary().getByText("19:30")).toBeVisible();
+    await act(async () => {
+      next.resolve({closed:false,slots:[{time:"19:30",available:false}]});
+      await refreshing;
+    });
+    await waitFor(expectNoSummary);
+  });
 
   function expectInvalidations(invalidate) {
     expect(invalidate.mock.calls.slice(1)).toEqual(keys.map((queryKey) => [{ queryKey }]));
@@ -202,6 +284,9 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await actor.click(submit);
     await waitFor(() => expect(location.href).toBe(checkoutUrl));
     expect(apiRequest.mock.calls[0][1].data.paymentMethod).toBe("BLIK_ONLINE");
+    expect(apiRequest.mock.calls[0][1].data).toEqual({ ...(!user && guest), idOffer: 3,
+      visitDate: "2099-01-02T19:30:00", paymentMethod: "BLIK_ONLINE" });
+    expect(summary().getByText(translation.enums.BLIK_ONLINE)).toBeVisible();
     expectInvalidations(invalidate);
     expect(onSuccess).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
@@ -241,10 +326,12 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await actor.click(submit);
     await waitFor(()=>expect(toast.error).toHaveBeenCalled());
     expect(screen.getByRole("button",{name:/^19:30/})).toHaveAttribute("aria-pressed","true");
+    expect(summary().getByText("19:30")).toBeVisible();
     apiRequest.mockRejectedValueOnce({response:{status:409,data:{code:"APPOINTMENT_SLOT_TAKEN"}}});
     await actor.click(submit);
     await waitFor(()=>expect(screen.getByRole("button",{name:/^19:30/})).toHaveAttribute("aria-pressed","false"));
     expect(document.querySelector('[data-day="2099-01-02"]')).toHaveAttribute("data-selected", "true");
+    expectNoSummary();
     expect(submit).toBeDisabled();
   });
 
@@ -290,9 +377,11 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     apiRequest.mockRejectedValueOnce(new Error("Lost response"));
     await actor.click(submit);
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(summary().getByText("19:30")).toBeVisible();
     const original = apiRequest.mock.calls[0];
     await actor.click(screen.getByRole("button", {name: translation.availability.nextMonth}));
     expect(submit).toBeDisabled();
+    expectNoSummary();
     await actor.click(screen.getByRole("button", {name: translation.availability.previousMonth}));
     getAppointmentAvailability.mockResolvedValue({closed:false,slots:[{time:"19:30",available:false}]});
     apiRequest.mockResolvedValueOnce({data:{id:42}});

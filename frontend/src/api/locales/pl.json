@@ -547,6 +547,14 @@
     "footerLead": "Nie zwlekaj - umów się na wizytę już dziś i poczuj się wyjątkowo!"
   },
   "orders": {
+    "summary": {
+      "title": "Podsumowanie wizyty",
+      "service": "Usługa",
+      "date": "Data wizyty",
+      "time": "Godzina i czas trwania",
+      "minutes": "{{count}} min",
+      "total": "Do zapłaty"
+    },
     "registerTitle": "Umów wizytę",
     "successMessage": "Udało się umówić wizytę!",
     "errorMessage": "Błąd podczas umawiania wizyty. Spróbuj ponownie.",
