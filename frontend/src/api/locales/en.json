@@ -547,6 +547,14 @@
     "footerLead": "Don't wait - book your visit today and feel special!"
   },
   "orders": {
+    "summary": {
+      "title": "Appointment summary",
+      "service": "Service",
+      "date": "Appointment date",
+      "time": "Time and duration",
+      "minutes": "{{count}} min",
+      "total": "Total"
+    },
     "registerTitle": "Book an Appointment",
     "successMessage": "Appointment booked successfully!",
     "errorMessage": "Error booking appointment. Please try again.",
@@ -677,6 +685,19 @@
     "successInfo": "You can now safely leave this page."
   },
   "availability": {
+    "next": {
+      "title": "Next available appointment",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "choose": "Select",
+      "selected": "Selected",
+      "loading": "Finding the next available appointment…",
+      "checking": "Checking…",
+      "empty": "No appointments available through {{date}}.",
+      "error": "Could not load the next available appointment.",
+      "lost": "This appointment is no longer available.",
+      "verificationError": "Could not check this appointment. Please try again."
+    },
     "choose": "Choose a service and date to see appointment times.",
     "chooseTime": "Choose an available time.",
     "available": "Available",
@@ -686,6 +707,42 @@
     "full": "No appointments available on this day. Choose another date.",
     "stale": "This time is no longer available. Please choose another.",
     "unavailable": "Booking is currently unavailable. Please try again.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "chooseService": "Choose a service to see available dates.",
+    "nextMonth": "Next month",
+    "previousMonth": "Previous month",
+    "currentMonth": "Current month",
+    "legend": "Availability legend",
+    "unknown": "Availability not confirmed",
+    "loadingMonth": "Checking this month’s availability…",
+    "refreshing": "Updating availability…",
+    "emptyMonth": "No available times this month. Try another month.",
+    "monthError": "Could not load this month. Please try again.",
+    "offline": "You are offline. Reconnect to confirm availability.",
+    "periodLabel": "Time of day",
+    "period": {
+      "morning": "Morning",
+      "afternoon": "Afternoon",
+      "evening": "Evening"
+    },
+    "legendStatus": {
+      "AVAILABLE": "Many times available",
+      "LIMITED": "Limited availability",
+      "FULL": "Fully booked",
+      "CLOSED": "Closed"
+    },
+    "status": {
+      "PAST": "Past day",
+      "CLOSED": "Salon closed",
+      "FULL": "Fully booked",
+      "LIMITED": "Limited availability",
+      "AVAILABLE": "Many times available"
+    },
+    "startCount_one": "{{count}} available time",
+    "startCount_other": "{{count}} available times",
+    "uncertainBooking": "The previous booking’s result is unconfirmed. Check it safely without creating it again, even if you have changed your selection.",
+    "retryBooking": "Check previous booking: {{date}}",
+    "today": "Today",
+    "selected": "Selected"
   }
 }

@@ -547,6 +547,14 @@
     "footerLead": "Nie zwlekaj - umów się na wizytę już dziś i poczuj się wyjątkowo!"
   },
   "orders": {
+    "summary": {
+      "title": "Podsumowanie wizyty",
+      "service": "Usługa",
+      "date": "Data wizyty",
+      "time": "Godzina i czas trwania",
+      "minutes": "{{count}} min",
+      "total": "Do zapłaty"
+    },
     "registerTitle": "Umów wizytę",
     "successMessage": "Udało się umówić wizytę!",
     "errorMessage": "Błąd podczas umawiania wizyty. Spróbuj ponownie.",
@@ -677,6 +685,19 @@
     "successInfo": "Możesz teraz bezpiecznie opuścić tę stronę."
   },
   "availability": {
+    "next": {
+      "title": "Najbliższy wolny termin",
+      "today": "Dzisiaj",
+      "tomorrow": "Jutro",
+      "choose": "Wybierz",
+      "selected": "Wybrano",
+      "loading": "Szukamy najbliższego terminu…",
+      "checking": "Sprawdzamy…",
+      "empty": "Brak wolnych terminów do {{date}} włącznie.",
+      "error": "Nie udało się pobrać najbliższego terminu.",
+      "lost": "Ten termin nie jest już dostępny.",
+      "verificationError": "Nie udało się sprawdzić terminu. Spróbuj ponownie."
+    },
     "choose": "Wybierz usługę i datę, aby zobaczyć terminy.",
     "chooseTime": "Wybierz dostępną godzinę.",
     "available": "Dostępna",
@@ -686,6 +707,44 @@
     "full": "Brak wolnych terminów w tym dniu. Wybierz inną datę.",
     "stale": "Ten termin nie jest już dostępny. Wybierz inny.",
     "unavailable": "Rezerwacja jest chwilowo niedostępna. Spróbuj ponownie.",
-    "retry": "Spróbuj ponownie"
+    "retry": "Spróbuj ponownie",
+    "chooseService": "Wybierz usługę, aby zobaczyć dostępne dni.",
+    "nextMonth": "Następny miesiąc",
+    "previousMonth": "Poprzedni miesiąc",
+    "currentMonth": "Bieżący miesiąc",
+    "legend": "Legenda dostępności",
+    "unknown": "Dostępność niepotwierdzona",
+    "loadingMonth": "Sprawdzamy dostępność miesiąca…",
+    "refreshing": "Aktualizujemy dostępność…",
+    "emptyMonth": "Brak wolnych godzin w tym miesiącu. Sprawdź kolejny.",
+    "monthError": "Nie udało się pobrać miesiąca. Spróbuj ponownie.",
+    "offline": "Brak połączenia. Połącz się z internetem, aby potwierdzić dostępność.",
+    "periodLabel": "Pora dnia",
+    "period": {
+      "morning": "Rano",
+      "afternoon": "Po południu",
+      "evening": "Wieczorem"
+    },
+    "legendStatus": {
+      "AVAILABLE": "Dużo terminów",
+      "LIMITED": "Mało terminów",
+      "FULL": "Brak terminów",
+      "CLOSED": "Zamknięte"
+    },
+    "status": {
+      "PAST": "Dzień miniony",
+      "CLOSED": "Salon zamknięty",
+      "FULL": "Brak terminów",
+      "LIMITED": "Mało terminów",
+      "AVAILABLE": "Dużo terminów"
+    },
+    "startCount_one": "{{count}} godzina do wyboru",
+    "startCount_few": "{{count}} godziny do wyboru",
+    "startCount_many": "{{count}} godzin do wyboru",
+    "startCount_other": "{{count}} godziny do wyboru",
+    "uncertainBooking": "Wynik poprzedniej rezerwacji nie został potwierdzony. Sprawdź go bezpiecznie bez ponownego tworzenia wizyty, także po zmianie wyboru.",
+    "retryBooking": "Sprawdź poprzednią rezerwację: {{date}}",
+    "today": "Dzisiaj",
+    "selected": "Wybrany dzień"
   }
 }

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -10,7 +10,7 @@ import { API_BASE_URL } from "../../api/config";
 import { apiRequest } from "../../api/httpClient";
 import en from "../../api/locales/en.json";
 import pl from "../../api/locales/pl.json";
-import { getAppointmentAvailability } from "../../api/appointmentService";
+import { getAppointmentAvailability, getMonthlyAppointmentAvailability } from "../../api/appointmentService";
 import { getOffers } from "../../api/offerService";
 import { AuthContext } from "../../auth/AuthContextValue";
 import { createTestQueryClient } from "../../hooks/__tests__/wrapper";
@@ -18,14 +18,14 @@ import RegisterOrderLoggedForm from "../RegisterOrderLoggedForm";
 import RegisterOrderWithoutAccForm from "../RegisterOrderWithoutAccForm";
 
 vi.mock("../../api/httpClient", () => ({ apiRequest: vi.fn() }));
-vi.mock("../../api/appointmentService", () => ({ getAppointmentAvailability: vi.fn() }));
+vi.mock("../../api/appointmentService", () => ({ getAppointmentAvailability: vi.fn(), getMonthlyAppointmentAvailability: vi.fn() }));
 vi.mock("../../api/offerService", () => ({ getOffers: vi.fn() }));
 vi.mock("../../api/paymentService", () => ({ getCheckoutHold: async () => ({ seconds: 75 }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const offers = [
   { idOffer: 3, kind: "A", cost: 50, durationMinutes: 35, bufferMinutes: 10 },
-  { idOffer: 8, kind: "B", cost: 70 },
+  { idOffer: 8, kind: "B", cost: 89.99, durationMinutes: 60, bufferMinutes: 15 },
 ];
 const guest = {
   firstname: "Anna",
@@ -63,12 +63,20 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   const { orders, auth } = translation;
 
   async function setup(offersPromise = Promise.resolve(offers)) {
+    if (!vi.isFakeTimers()) {
+      vi.useFakeTimers({toFake: ["Date"]});
+      vi.setSystemTime(new Date("2099-01-01T10:00:00Z"));
+    }
+    getMonthlyAppointmentAvailability.mockImplementation(async (offerId, month) => ({offerId, month, days:
+      Array.from({length: new Date(Number(month.slice(0,4)), Number(month.slice(5)), 0).getDate()}, (_, i) => ({
+        date: `${month}-${String(i+1).padStart(2,"0")}`, status: "AVAILABLE", availableStartCount: 1,
+      }))}));
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const onSuccess = vi.fn();
     const uuid = vi.spyOn(globalThis.crypto, "randomUUID");
     const i18n = createInstance();
-    await i18n.init({ lng, resources: { [lng]: { translation } } });
+    await i18n.init({ lng, resources: { en: { translation: en }, pl: { translation: pl } } });
     getOffers.mockReturnValue(offersPromise);
     getAppointmentAvailability.mockImplementation(async (offerId, date) => ({offerId,date,closed:false,slots:[{time:"19:30",available:true},{time:"09:00",available:false}]}));
     render(
@@ -82,14 +90,17 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
         </MemoryRouter>
       </I18nextProvider>,
     );
-    return { invalidate, onSuccess, uuid, actor: userEvent.setup() };
+    return { client, i18n, invalidate, onSuccess, uuid, actor: userEvent.setup() };
+  }
+
+  async function selectDay(value) {
+    await waitFor(() => expect(document.querySelector(`[data-day="${value}"] button`)).toBeEnabled());
+    await userEvent.click(document.querySelector(`[data-day="${value}"] button`));
   }
 
   async function fillForm() {
     const context = await setup();
     const service = await screen.findByLabelText(orders.selectService);
-    const date = screen.getByLabelText(orders.selectDate);
-
     const payment = screen.getByLabelText(orders.paymentMethod);
     const submit = screen.getByRole("button", { name: orders.registerBtn });
     if (!user) {
@@ -98,14 +109,259 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
       }
     }
     fireEvent.change(service, { target: { value: "3" } });
-    fireEvent.change(date, { target: { value: "2099-01-02" } });
-    await context.actor.click(await screen.findByRole("button", {name: /19:30/}));
-    return { ...context, service, date, payment, submit };
+    await selectDay("2099-01-02");
+    await context.actor.click(await screen.findByRole("button", {name: /^19:30/}));
+    return { ...context, service, payment, submit };
   }
+
+  const summary = () => within(screen.getByRole("region", {name: orders.summary.title}));
+  const expectNoSummary = () => expect(screen.queryByRole("region", {name: /podsumowanie wizyty|appointment summary/i})).toBeNull();
+
+  it("shows the full selected service and local details while retaining comparable native options", async () => {
+    const longName = "Kompleksowe strzyżenie i stylizacja bardzo długich włosów z konsultacją i pielęgnacją";
+    const catalogue = [offers[0], {...offers[1], kind: longName, durationMinutes: 120}];
+    const {actor, i18n} = await setup(Promise.resolve(catalogue));
+    const service = await screen.findByLabelText(orders.selectService);
+    const field = service.closest(".order-form__service-field");
+    const options = within(service);
+    const selected = () => field.querySelector(".order-form__service-label");
+    const details = () => field.querySelector(".order-form__service-details");
+    expect(service).toBeRequired();
+    expect(selected()).toBeNull();
+    expect(details()).toBeNull();
+    expect(options.getByRole("option", {name: "50 " + translation.common.currency + " · 35 min — A"})).toBeInTheDocument();
+    const cents = lng === "pl" ? "89,99 zł" : "89.99 PLN";
+    expect(options.getByRole("option", {name: cents + " · 120 min — " + longName})).toBeInTheDocument();
+
+    await actor.selectOptions(service, "8");
+    expect(selected()).toBeVisible();
+    expect(selected()).toHaveTextContent(longName);
+    expect(details()).toBeVisible();
+    expect(details()).toHaveTextContent(cents);
+    expect(details()).toHaveTextContent("120 min");
+    expect(details()).not.toHaveTextContent("135 min");
+    await act(() => i18n.changeLanguage(lng === "pl" ? "en" : "pl"));
+    expect(details()).toHaveTextContent(lng === "pl" ? "89.99 PLN" : "89,99 zł");
+    expect(service).toHaveValue("8");
+
+    await actor.selectOptions(service, "3");
+    expect(selected()).toHaveTextContent("A");
+    expect(details()).toHaveTextContent("35 min");
+    expect(details()).not.toHaveTextContent("120 min");
+    expect(getOffers).toHaveBeenCalledTimes(1);
+    expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(2);
+    expect(getAppointmentAvailability).not.toHaveBeenCalled();
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("uses the current appointment, locale and payment without additional requests", async () => {
+    const {actor, i18n} = await setup();
+    getAppointmentAvailability.mockImplementation(async (offerId, date) => ({offerId, date, closed: false, slots: [
+      {time:"09:00", available:true}, {time:"19:30", available:true}, {time:"20:00", available:true},
+    ]}));
+    expectNoSummary();
+    const service = await screen.findByLabelText(orders.selectService);
+    await actor.selectOptions(service, "3");
+    await screen.findByRole("grid");
+    expectNoSummary();
+    await selectDay("2099-01-02");
+    await screen.findByRole("button", {name:/^09:00/});
+    expectNoSummary();
+
+    const callCounts = () => [getOffers.mock.calls.length, getMonthlyAppointmentAvailability.mock.calls.length,
+      getAppointmentAvailability.mock.calls.length, apiRequest.mock.calls.length];
+    const before = callCounts();
+    await actor.click(screen.getAllByRole("tab")[1]);
+    await actor.click(screen.getByRole("button", {name:/^19:30/}));
+    expect(summary().getByText("A", {exact: true})).toBeVisible();
+    expect(summary().getByText("19:30").parentElement).toHaveTextContent("19:30–20:05");
+    expect(summary().getByText(orders.paymentCash)).toBeVisible();
+    expect(summary().getByText(lng === "pl" ? "50 zł" : "PLN 50")).toBeVisible();
+    await actor.click(screen.getByRole("button", {name:/^20:00/}));
+    expect(summary().getByText("20:00").parentElement).toHaveTextContent("20:00–20:35");
+    const payment = screen.getByLabelText(orders.paymentMethod);
+    await actor.selectOptions(payment, "KARTA_NA_MIEJSCU");
+    expect(summary().getByText(orders.paymentCardOnSite)).toBeVisible();
+    expect(callCounts()).toEqual(before);
+
+    const otherLng = lng === "pl" ? "en" : "pl";
+    const other = otherLng === "pl" ? pl : en;
+    const card = screen.getByRole("region", {name: orders.summary.title});
+    await act(() => i18n.changeLanguage(otherLng));
+    expect(screen.getByRole("region", {name: other.orders.summary.title})).toBe(card);
+    expect(within(card).getByText(other.orders.paymentCardOnSite)).toBeVisible();
+    expect(within(card).getByText("20:00").parentElement).toHaveTextContent("20:00–20:35");
+    expect(callCounts()).toEqual(before);
+    await act(() => i18n.changeLanguage(lng));
+    await actor.click(screen.getAllByRole("tab")[0]);
+    expectNoSummary();
+
+    await actor.click(screen.getByRole("button", {name:/^09:00/}));
+    await selectDay("2099-01-03");
+    expectNoSummary();
+    await actor.click(await screen.findByRole("button", {name:/^09:00/}));
+    expect(summary().getByText(lng === "pl" ? /3 stycznia/ : /January 3/)).toHaveAttribute("datetime", "2099-01-03");
+    await actor.click(screen.getByRole("button", {name:translation.availability.nextMonth}));
+    expectNoSummary();
+    await selectDay("2099-02-02");
+    await actor.click(await screen.findByRole("button", {name:/^09:00/}));
+    expect(summary().getByText("09:00").parentElement).toHaveTextContent("09:00–09:35");
+    await actor.selectOptions(service, "8");
+    expectNoSummary();
+    await selectDay("2099-02-02");
+    await actor.click(await screen.findByRole("button", {name:/^09:00/}));
+    expect(summary().getByText("B", {exact:true})).toBeVisible();
+    expect(summary().getByText("09:00").parentElement).toHaveTextContent("09:00–10:00");
+    expect(summary().getByText(lng === "pl" ? "89,99 zł" : "PLN 89.99")).toBeVisible();
+    fireEvent.change(service, {target: {value: ""}});
+    expectNoSummary();
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps the summary while refreshing valid slots and removes it when the slot is lost", async () => {
+    const {client} = await fillForm();
+    const next = Promise.withResolvers();
+    getAppointmentAvailability.mockReturnValueOnce(next.promise);
+    let refreshing;
+    act(() => { refreshing = client.refetchQueries({queryKey:["appointmentAvailability"]}); });
+    await waitFor(() => expect(client.isFetching({queryKey:["appointmentAvailability"]})).toBe(1));
+    expect(summary().getByText("19:30")).toBeVisible();
+    await act(async () => {
+      next.resolve({closed:false,slots:[{time:"19:30",available:false}]});
+      await refreshing;
+    });
+    await waitFor(expectNoSummary);
+  });
+
+  function shortcut() {
+    return within(screen.getByRole("region", {name: translation.availability.next.title}));
+  }
+
+  function publishNext(slot, { fail = false } = {}) {
+    const standard = getMonthlyAppointmentAvailability.getMockImplementation();
+    getMonthlyAppointmentAvailability.mockImplementation(async (id, month, signal, includeNext) => {
+      if (includeNext && fail) throw new Error("Expanded availability unavailable");
+      const data = await standard(id, month, signal);
+      return includeNext
+        ? {...data, nextAvailability:{searchedFrom:"2099-01-01",searchedThrough:"2099-03-31",slot}}
+        : data;
+    });
+  }
+
+  it("uses one expanded request, verifies once and opens the correct period and summary", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    const service = await screen.findByLabelText(orders.selectService);
+    await actor.selectOptions(service, "3");
+    await shortcut().findByRole("button", {name:translation.availability.next.choose});
+    expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(1);
+    expect(getMonthlyAppointmentAvailability).toHaveBeenCalledWith(3,"2099-01",expect.any(AbortSignal),true);
+    expect(getAppointmentAvailability).not.toHaveBeenCalled();
+    const verified = Promise.withResolvers();
+    getAppointmentAvailability.mockReturnValueOnce(verified.promise);
+    const button = shortcut().getByRole("button");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(getAppointmentAvailability).toHaveBeenCalledTimes(1));
+    expect(button).toHaveAttribute("aria-disabled","true");
+    verified.resolve({offerId:3,date:"2099-02-02",closed:false,slots:[{time:"19:30",available:true},{time:"09:00",available:true}]});
+    expect(await screen.findByRole("region",{name:orders.summary.title})).toBeVisible();
+    expect(shortcut().getByRole("button",{name:translation.availability.next.selected})).toHaveAttribute("aria-disabled","true");
+    expect(screen.getByRole("tab",{name:new RegExp(translation.availability.period.evening)})).toHaveAttribute("aria-selected","true");
+    expect(screen.getByRole("button",{name:/^19:30/})).toHaveAttribute("aria-pressed","true");
+    expect(getAppointmentAvailability).toHaveBeenCalledTimes(1);
+    expect(getMonthlyAppointmentAvailability.mock.calls.map(call=>[call[0],call[1],call[3]])).toEqual([
+      [3,"2099-01",true],[3,"2099-02",undefined],
+    ]);
+    await actor.selectOptions(service, "8");
+    expectNoSummary();
+    await waitFor(()=>expect(getMonthlyAppointmentAvailability).toHaveBeenCalledTimes(4));
+    expect(screen.getByRole("grid")).toHaveAccessibleName(lng==="pl"?"luty 2099":"February 2099");
+    expect(getMonthlyAppointmentAvailability.mock.calls.slice(2).map(call=>[call[0],call[1],call[3]])).toEqual([
+      [8,"2099-01",true],[8,"2099-02",undefined],
+    ]);
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("recognizes the same manually selected slot and updates the proposal after an expired time", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-01-02",time:"19:30"});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await selectDay("2099-01-02");
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
+    expect(shortcut().getByRole("button",{name:translation.availability.next.selected})).toHaveAttribute("aria-disabled","true");
+    vi.setSystemTime(new Date("2099-01-02T18:31:00Z"));
+    fireEvent(document,new Event("visibilitychange"));
+    await waitFor(()=>expect(shortcut().queryByRole("button",{name:translation.availability.next.choose})).toBeNull());
+    expectNoSummary();
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps a manual selection if the proposed slot has become occupied", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    await selectDay("2099-01-02");
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
+    getAppointmentAvailability.mockResolvedValueOnce({offerId:3,date:"2099-02-02",closed:false,slots:[]});
+    publishNext({date:"2099-02-03",time:"19:30"});
+    await actor.click(shortcut().getByRole("button",{name:translation.availability.next.choose}));
+    expect(await shortcut().findByText(translation.availability.next.lost)).toBeVisible();
+    expect(summary().getByText("19:30")).toBeVisible();
+    expect(document.querySelector('[data-day="2099-01-02"]')).toHaveAttribute("data-selected","true");
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("ignores a delayed shortcut response after month navigation", async () => {
+    const {actor} = await setup();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    const verify = Promise.withResolvers();
+    getAppointmentAvailability.mockReturnValueOnce(verify.promise);
+    await actor.click(await shortcut().findByRole("button",{name:translation.availability.next.choose}));
+    await actor.click(screen.getByRole("button",{name:translation.availability.nextMonth}));
+    await actor.click(screen.getByRole("button",{name:translation.availability.nextMonth}));
+    await act(async()=>verify.resolve({offerId:3,date:"2099-02-02",slots:[{time:"19:30",available:true}]}));
+    expect(screen.getByRole("grid")).toHaveAccessibleName(lng==="pl"?"marzec 2099":"March 2099");
+    expectNoSummary();
+  });
+
+  it("falls back to the standard monthly response when the expansion fails", async () => {
+    const {actor} = await setup();
+    publishNext(null, {fail:true});
+    await actor.selectOptions(await screen.findByLabelText(orders.selectService), "3");
+    expect(await shortcut().findByText(translation.availability.next.error)).toBeVisible();
+    await selectDay("2099-01-02");
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
+    expect(summary().getByText("19:30")).toBeVisible();
+    expect(getMonthlyAppointmentAvailability.mock.calls.map(call=>call[3])).toEqual([true,undefined]);
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("can safely retry an uncertain booking after choosing a different shortcut", async () => {
+    vi.spyOn(console,"error").mockImplementation(()=>{});
+    const {actor, client, submit} = await fillForm();
+    publishNext({date:"2099-02-02",time:"19:30"});
+    await act(() => client.refetchQueries({queryKey:["appointmentMonthlyAvailability"]}));
+    apiRequest.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({data:{id:42}});
+    await actor.click(submit);
+    await waitFor(()=>expect(toast.error).toHaveBeenCalled());
+    await actor.click(shortcut().getByRole("button",{name:translation.availability.next.choose}));
+    await shortcut().findByRole("button",{name:translation.availability.next.selected});
+    expect(document.querySelector('[data-day="2099-02-02"]')).toHaveAttribute("data-selected","true");
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+    await actor.click(screen.getByRole("button",{name:new RegExp(translation.availability.retryBooking.split(":")[0])}));
+    await waitFor(()=>expect(apiRequest).toHaveBeenCalledTimes(2));
+    expect(apiRequest.mock.calls[1]).toEqual(apiRequest.mock.calls[0]);
+    expect(apiRequest.mock.calls[0][1].data.visitDate).toBe("2099-01-02T19:30:00");
+  });
 
   function expectInvalidations(invalidate) {
     expect(invalidate.mock.calls.slice(1)).toEqual(keys.map((queryKey) => [{ queryKey }]));
     expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentAvailability",8,"2099-01-02"]})).toBe(true);
+    expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentMonthlyAvailability",8,"2099-01"]})).toBe(true);
+    expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentMonthlyAvailability",8,"2098-12","withNext","2098-12-31"]})).toBe(true);
+    expect(invalidate.mock.calls[0][0].predicate({queryKey:["appointmentMonthlyAvailability",8,"2098-09","withNext","2098-09-01"]})).toBe(false);
   }
 
   it("loads offers and validates the required fields before creating a key", async () => {
@@ -121,13 +377,15 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(service).toHaveTextContent("35 min");
     expect(service).not.toHaveTextContent("10 min");
     expect(service).not.toHaveTextContent("45 min");
-    const date = screen.getByLabelText(orders.selectDate);
-    expect(date).toBeInvalid();
-    expect(date.min).toBe("2026-12-20");
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(screen.getByRole("button", {name: orders.registerBtn})).toBeDisabled();
+    fireEvent.change(service, {target: {value: "3"}});
+    await screen.findByRole("grid");
+    expect(document.querySelector('[data-day="2026-12-19"] button')).toBeDisabled();
     vi.setSystemTime(new Date("2026-12-20T23:00:00Z"));
     fireEvent(document, new Event("visibilitychange"));
-    expect(date.min).toBe("2026-12-21");
-    expect(screen.queryByRole("button", {name:/19:30/})).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-day="2026-12-20"] button')).toBeDisabled());
+    expect(screen.queryByRole("button", {name:/^19:30/})).toBeNull();
     if (user) {
       expect(screen.queryByLabelText(auth.email)).toBeNull();
     } else {
@@ -188,6 +446,9 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     await actor.click(submit);
     await waitFor(() => expect(location.href).toBe(checkoutUrl));
     expect(apiRequest.mock.calls[0][1].data.paymentMethod).toBe("BLIK_ONLINE");
+    expect(apiRequest.mock.calls[0][1].data).toEqual({ ...(!user && guest), idOffer: 3,
+      visitDate: "2099-01-02T19:30:00", paymentMethod: "BLIK_ONLINE" });
+    expect(summary().getByText(translation.enums.BLIK_ONLINE)).toBeVisible();
     expectInvalidations(invalidate);
     expect(onSuccess).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
@@ -207,13 +468,13 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
 
   it("starts a new business attempt when the date changes",async()=>{
     vi.spyOn(console,"error").mockImplementation(()=>{});
-    const {actor,submit,date}=await fillForm();
+    const {actor,submit}=await fillForm();
     apiRequest.mockRejectedValueOnce(new Error("Timeout")).mockResolvedValueOnce({data:{}});
     await actor.click(submit);
     await waitFor(()=>expect(toast.error).toHaveBeenCalled());
-    fireEvent.change(date,{target:{value:"2099-01-03"}});
+    await selectDay("2099-01-03");
     expect(submit).toBeDisabled();
-    await actor.click(await screen.findByRole("button",{name:/19:30/}));
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
     await actor.click(submit);
     await waitFor(()=>expect(apiRequest).toHaveBeenCalledTimes(2));
     expect(apiRequest.mock.calls[0][1].headers).not.toEqual(apiRequest.mock.calls[1][1].headers);
@@ -222,15 +483,17 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
 
   it("clears only time on a slot conflict and preserves fields on other conflicts",async()=>{
     vi.spyOn(console,"error").mockImplementation(()=>{});
-    const {actor,submit,date}=await fillForm();
+    const {actor,submit}=await fillForm();
     apiRequest.mockRejectedValueOnce({response:{status:409,data:{code:"OTHER"}}});
     await actor.click(submit);
     await waitFor(()=>expect(toast.error).toHaveBeenCalled());
-    expect(screen.getByRole("button",{name:/19:30/})).toHaveAttribute("aria-pressed","true");
+    expect(screen.getByRole("button",{name:/^19:30/})).toHaveAttribute("aria-pressed","true");
+    expect(summary().getByText("19:30")).toBeVisible();
     apiRequest.mockRejectedValueOnce({response:{status:409,data:{code:"APPOINTMENT_SLOT_TAKEN"}}});
     await actor.click(submit);
-    await waitFor(()=>expect(screen.getByRole("button",{name:/19:30/})).toHaveAttribute("aria-pressed","false"));
-    expect(date).toHaveValue("2099-01-02");
+    await waitFor(()=>expect(screen.getByRole("button",{name:/^19:30/})).toHaveAttribute("aria-pressed","false"));
+    expect(document.querySelector('[data-day="2099-01-02"]')).toHaveAttribute("data-selected", "true");
+    expectNoSummary();
     expect(submit).toBeDisabled();
   });
 
@@ -241,11 +504,11 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     vi.setSystemTime(new Date("2099-01-02T18:30:00Z"));
     fireEvent(document,new Event("visibilitychange"));
     expect(submit).toBeDisabled();
-    expect(screen.getByRole("button",{name:/19:30/})).toHaveAttribute("aria-pressed","false");
+    expect(screen.queryByRole("button",{name:/^19:30/})).toBeNull();
     expect(apiRequest).not.toHaveBeenCalled();
     vi.setSystemTime(new Date("2099-01-02T17:00:00Z"));
     fireEvent(document,new Event("visibilitychange"));
-    await actor.click(screen.getByRole("button",{name:/19:30/}));
+    await actor.click(screen.getByRole("button",{name:/^19:30/}));
     getAppointmentAvailability.mockResolvedValue({closed:false,slots:[{time:"19:30",available:false}]});
     await actor.click(submit);
     await waitFor(()=>expect(submit).toBeDisabled());
@@ -253,21 +516,57 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
   });
 
   it("discards old responses after changing date and blocks unavailable API",async()=>{
-    const {actor,date,submit}=await fillForm();
+    const {actor,submit}=await fillForm();
     const old=Promise.withResolvers();
     getAppointmentAvailability.mockReturnValueOnce(old.promise).mockResolvedValueOnce({closed:true,slots:[]});
-    fireEvent.change(date,{target:{value:"2099-01-03"}});
+    await selectDay("2099-01-03");
     await waitFor(()=>expect(getAppointmentAvailability).toHaveBeenLastCalledWith(3,"2099-01-03",expect.any(AbortSignal)));
-    fireEvent.change(date,{target:{value:"2099-01-04"}});
+    await selectDay("2099-01-04");
     await screen.findByText(translation.availability.closed);
     old.resolve({closed:false,slots:[{time:"12:00",available:true}]});
     expect(screen.queryByRole("button",{name:/12:00/})).toBeNull();
     expect(submit).toBeDisabled();
     getAppointmentAvailability.mockRejectedValue(new Error("offline"));
-    fireEvent.change(date,{target:{value:"2099-01-05"}});
+    await selectDay("2099-01-05");
     await screen.findByText(translation.availability.unavailable);
     expect(submit).toBeDisabled();
     expect(screen.getByRole("button",{name:translation.availability.retry})).toBeEnabled();
     expect(actor).toBeDefined();
   });
+  it("retains the original uncertain payload and key across calendar navigation and a changed booking", async () => {
+    vi.spyOn(console,"error").mockImplementation(()=>{});
+    const {actor, submit} = await fillForm();
+    apiRequest.mockRejectedValueOnce(new Error("Lost response"));
+    await actor.click(submit);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(summary().getByText("19:30")).toBeVisible();
+    const original = apiRequest.mock.calls[0];
+    await actor.click(screen.getByRole("button", {name: translation.availability.nextMonth}));
+    expect(submit).toBeDisabled();
+    expectNoSummary();
+    await actor.click(screen.getByRole("button", {name: translation.availability.previousMonth}));
+    getAppointmentAvailability.mockResolvedValue({closed:false,slots:[{time:"19:30",available:false}]});
+    apiRequest.mockResolvedValueOnce({data:{id:42}});
+    await actor.click(screen.getByRole("button", {name: new RegExp(translation.availability.retryBooking.split(":")[0])}));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
+    expect(apiRequest.mock.calls[1]).toEqual(original);
+    expect(original[1].data.visitDate).toBe("2099-01-02T19:30:00");
+  });
+
+  it("clears an elapsed day at Warsaw midnight and preserves the remaining fields",async()=>{
+    vi.useFakeTimers({toFake:["Date"]});
+    vi.setSystemTime(new Date("2099-01-02T18:29:00Z"));
+    const {submit}=await fillForm();
+    vi.setSystemTime(new Date("2099-01-02T23:00:00Z"));
+    fireEvent(document,new Event("visibilitychange"));
+    expect(submit).toBeDisabled();
+    expect(document.querySelector('[data-day="2099-01-02"]')).not.toHaveAttribute("data-selected");
+    expect(document.querySelector('[data-day="2099-01-02"] button')).toBeDisabled();
+    expect(screen.queryByRole("button",{name:/^19:30/})).toBeNull();
+    expect(screen.getByLabelText(orders.paymentMethod)).toHaveValue("GOTOWKA");
+    if (!user) for (const [id,value] of Object.entries(guest)) expect(document.getElementById(id)).toHaveValue(value);
+    expect(apiRequest).not.toHaveBeenCalled();
+    await waitFor(()=>expect(getMonthlyAppointmentAvailability.mock.calls.length).toBeGreaterThan(1));
+  });
+
 });

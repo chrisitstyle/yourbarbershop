@@ -5,18 +5,11 @@
   --order-form-accent-rgb: var(--app-accent-rgb, 208, 161, 94);
 
   width: 100%;
+  max-width: 520px;
   margin-inline: auto;
   overflow: hidden;
   border-top: 3px solid var(--order-form-accent) !important;
   border-radius: 0.75rem;
-}
-
-.order-form--logged {
-  max-width: 32rem;
-}
-
-.order-form--guest {
-  max-width: 40rem;
 }
 
 .order-form__header {
@@ -46,6 +39,53 @@
     border-color 0.2s ease,
     box-shadow 0.2s ease,
     background-color 0.2s ease;
+}
+
+/* The native select owns focus and its popup; the overlaid name can wrap. */
+.order-form__service-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.order-form__service-control > * {
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+}
+
+.order-form__service-select--selected {
+  -webkit-text-fill-color: transparent;
+}
+
+.order-form__service-select--selected option {
+  -webkit-text-fill-color: currentColor;
+}
+
+.order-form__service-label {
+  align-self: center;
+  padding: .375rem 2.25rem .375rem .75rem;
+  color: var(--app-dark-text, var(--bs-body-color));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.order-form__service-select--selected:disabled + .order-form__service-label {
+  color: var(--app-dark-text-muted, var(--bs-secondary-color));
+}
+
+.order-form__service-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .9rem;
+  margin-top: .375rem;
+  color: var(--app-dark-text-muted, var(--bs-secondary-color));
+  font-size: .85rem;
+}
+
+.order-form__service-details span {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
 }
 
 .order-form .input-group > .form-select:not(:last-child) {
