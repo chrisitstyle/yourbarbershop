@@ -9,11 +9,20 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 
 @RestController
 @RequiredArgsConstructor
 public class AppointmentController {
     private final AppointmentAvailabilityService availability;
+
+    @Operation(summary = "Monthly public availability summary for one service")
+    @GetMapping("/appointments/availability/monthly")
+    public MonthlyAppointmentAvailability monthlyAvailability(
+            @RequestParam @Positive long offerId,
+            @RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month) {
+        return availability.monthlyAvailability(offerId, month);
+    }
 
     @Operation(summary = "List salon-local starts for a service. Availability is rechecked when booking.")
     @GetMapping("/appointments/availability")

@@ -1,0 +1,111 @@
+.booking-picker {
+  container-type: inline-size;
+  min-width: 0;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+  --picker-accent: var(--app-accent, #d0a15e);
+  --picker-surface: var(--app-dark-input, var(--bs-tertiary-bg, #101318));
+  --picker-text: var(--app-dark-text, var(--bs-body-color, #f2efe9));
+  --picker-muted: var(--app-dark-text-muted, var(--bs-secondary-color, #a9afb8));
+  --picker-border: var(--app-dark-border-strong, var(--bs-border-color, #303741));
+  --picker-green: #8fb69f;
+  --picker-amber: #d3b075;
+  --picker-red: #b98282;
+}
+.booking-calendar { position: relative; color: var(--picker-text); }
+.booking-calendar .rdp-root { width: 100%; }
+.booking-calendar .rdp-months { position: relative; width: 100%; }
+.booking-calendar .rdp-month { width: 100%; }
+.booking-calendar .rdp-month_caption {
+  display: flex; align-items: center; justify-content: center; min-height: 44px;
+  padding-inline: 38px; margin-bottom: .6rem;
+}
+.booking-calendar .rdp-caption_label { font-size: 1rem; font-weight: 600; text-align: center; text-transform: capitalize; }
+.booking-calendar .rdp-button_previous, .booking-calendar .rdp-button_next {
+  position: absolute; top: 0; width: 32px; height: 44px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: .5rem; background: transparent; color: var(--picker-muted);
+}
+.booking-calendar .rdp-button_previous { left: 0; }
+.booking-calendar .rdp-button_next { right: 0; }
+.booking-calendar .rdp-month_grid { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0 3px; }
+.booking-calendar .rdp-weekday { padding: 0 0 .45rem; color: var(--picker-muted); font-weight: 400; font-size: .7rem; text-align: center; }
+.booking-calendar .rdp-day { padding: 0; height: 46px; text-align: center; }
+/* Selection colors switch together to preserve contrast throughout interaction. */
+.booking-calendar .rdp-day_button {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: min(100%, 44px); height: 44px; min-width: 24px; margin: auto;
+  padding: 0 0 5px; border: 1px solid transparent; border-radius: .55rem;
+  color: var(--picker-text); background: transparent; font: inherit; font-size: .875rem;
+  transition: border-color 180ms ease;
+}
+.booking-calendar .rdp-day_button::after { content: ""; position: absolute; bottom: 5px; width: 4px; height: 4px; border-radius: 50%; }
+.booking-calendar .rdp-day.abundant .rdp-day_button::after { background: var(--picker-green); }
+.booking-calendar .rdp-day.limited .rdp-day_button::after { background: var(--picker-amber); border-radius: 1px; transform: rotate(45deg); }
+.booking-calendar .rdp-day.full .rdp-day_button::after { width: 7px; height: 2px; border-radius: 1px; background: var(--picker-red); }
+.booking-calendar .rdp-disabled .rdp-day_button { color: #777f8b; cursor: default; }
+.booking-calendar .rdp-day.closed .rdp-day_button { color: #626a76; }
+.booking-calendar .rdp-today .rdp-day_button { border-color: var(--picker-accent); }
+.booking-calendar .rdp-selected .rdp-day_button { background: var(--picker-accent); color: #17130d; font-weight: 700; }
+.booking-calendar .rdp-selected .rdp-day_button::after { background: #17130d !important; }
+.booking-calendar .rdp-hidden { visibility: hidden; }
+.booking-calendar[aria-busy="true"] .rdp-day_button { color: var(--picker-muted); background: rgba(140,150,165,.07); }
+.booking-calendar__today, .booking-picker__retry {
+  display: flex; gap: .4rem; align-items: center; justify-content: center;
+  min-height: 36px; margin: .4rem auto .65rem; padding: .3rem .6rem;
+  color: var(--picker-muted); background: transparent; border: 0; border-radius: .5rem; font-size: .75rem;
+}
+.booking-calendar__today:disabled { opacity: .6; }
+.booking-calendar__legend { display: flex; justify-content: center; flex-wrap: wrap; gap: .35rem .85rem; list-style: none; padding: .7rem 0 0; margin: 0; border-top: 1px solid var(--picker-border); }
+.booking-calendar__legend li { display: flex; align-items: center; gap: .35rem; font-size: .65rem; color: var(--picker-muted); }
+.booking-calendar__indicator { display: inline-block; flex: 0 0 auto; width: 5px; height: 5px; border-radius: 50%; }
+.booking-calendar__indicator--available { background: var(--picker-green); }
+.booking-calendar__indicator--limited { background: var(--picker-amber); border-radius: 1px; transform: rotate(45deg); }
+.booking-calendar__indicator--full { background: var(--picker-red); width: 7px; height: 2px; border-radius: 1px; }
+.booking-calendar__indicator--closed { border: 1px solid var(--picker-muted); background: transparent; }
+.booking-picker__hint { color: var(--picker-muted); font-size: .65rem; text-align: center; line-height: 1.5; margin: .65rem 0 0; }
+.booking-picker__message { color: var(--picker-muted); font-size: .8rem; line-height: 1.5; margin: .5rem 0; }
+.booking-picker__message:empty { display: none; }
+.booking-picker__day { margin-top: 1.1rem; }
+.booking-picker__date { color: var(--picker-text); font-size: .9rem; font-weight: 600; line-height: 1.5; margin-bottom: .2rem; }
+.booking-picker__date::first-letter { text-transform: uppercase; }
+.booking-times__tabs { display: flex; gap: 3px; padding: 3px; margin: .85rem 0; border-radius: .6rem; background: var(--picker-surface); }
+.booking-times__tabs [role="tab"] { flex: 1; min-width: 0; min-height: 44px; padding: .45rem .25rem; border: 0; border-radius: .4rem; color: var(--picker-muted); background: transparent; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .25rem; font-size: .7rem; line-height: 1.4; transition: box-shadow 180ms ease; }
+.booking-times__tabs [aria-selected="true"] { background: var(--picker-accent); color: #17130d; font-weight: 600; }
+.booking-times__count { font-size: .65rem; font-variant-numeric: tabular-nums; opacity: .85; }
+.booking-times__count::before { content: "("; }
+.booking-times__count::after { content: ")"; }
+.booking-times__grid, .booking-times__skeleton { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: .45rem; }
+.booking-times__slot { min-height: 42px; padding: .5rem .25rem; border: 1px solid var(--picker-border); border-radius: .5rem; background: var(--picker-surface); color: var(--picker-text); font-size: .8rem; font-variant-numeric: tabular-nums; transition: border-color 180ms ease; }
+.booking-times__slot[aria-pressed="true"] { color: #17130d; background: var(--picker-accent); border-color: transparent; font-weight: 600; }
+.booking-times__single { color: var(--picker-muted); font-size: .75rem; margin: .75rem 0 .5rem; }
+.booking-times__skeleton span { height: 42px; border-radius: .5rem; background: rgba(140,150,165,.09); }
+.booking-picker button:focus-visible { outline: 2px solid var(--picker-accent); outline-offset: 2px; }
+.booking-recovery { margin-block: 1rem; padding-block: .8rem; border-block: 1px solid var(--app-dark-border, #303741); font-size: .8rem; }
+.booking-recovery p { margin-bottom: .5rem; }
+.booking-recovery button { width: 100%; min-height: 44px; margin-top: .5rem; padding: .5rem; border: 1px solid var(--app-dark-border-strong, var(--bs-border-color, #303741)); border-radius: .5rem; background: transparent; color: inherit; font-size: .8rem; }
+@media (hover: hover) {
+  .booking-calendar .rdp-day_button:not(:disabled):hover { background: rgba(var(--app-accent-rgb, 208,161,94), .13); }
+  .booking-calendar .rdp-selected .rdp-day_button:hover { background: var(--app-accent-hover, #e1b575); }
+  .booking-times__slot:not(:disabled):hover { border-color: var(--picker-accent); background: rgba(var(--app-accent-rgb,208,161,94),.09); }
+  .booking-times__slot[aria-pressed="true"]:hover { background: var(--app-accent-hover, #e1b575); }
+  .booking-calendar__today:not(:disabled):hover, .booking-picker__retry:hover { color: var(--picker-accent); }
+}
+@container (max-width: 230px) {
+  .booking-calendar .rdp-root { width: calc(100% + 8px); margin-inline: -4px; }
+  .booking-calendar .rdp-caption_label { font-size: .8rem; }
+  .booking-calendar .rdp-day_button { height: 38px; font-size: .8rem; border-radius: .4rem; }
+  .booking-calendar .rdp-day { height: 40px; }
+  .booking-times__tabs { flex-direction: column; }
+  .booking-times__tabs [role="tab"] { min-height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .booking-picker *, .booking-recovery * { transition: none !important; animation: none !important; }
+}
+
+html[data-bs-theme="light"] .booking-picker {
+  --picker-green: #367d55;
+  --picker-amber: #946b28;
+  --picker-red: #a54c4c;
+}

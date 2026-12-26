@@ -21,6 +21,10 @@ export default defineConfig({
         // rolldown / vite 8 requires manualchunks to be a function for splitting vendor chunks
         manualChunks(id) {
           if (id.includes("node_modules")) {
+            // Leave DayPicker in the lazy booking route, outside the eager React vendor chunk.
+            if (id.includes("/react-day-picker/") || id.includes("/@daypicker/react/")) {
+              return undefined;
+            }
             if (
               id.includes("react-router-dom") ||
               id.includes("react-dom") ||

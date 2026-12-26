@@ -34,14 +34,14 @@ Open `coverage/index.html` to inspect coverage. The report includes untested JS 
 ## Date and Time Handling
 
 - Keep `visitDate` and `orderDate` as local calendar fields. Submit visits as `YYYY-MM-DDTHH:mm:ss` without an offset. Local sorting preserves fractional seconds. Searches still match the original ISO text.
-- The booking form compares slots with the device clock expressed in `Europe/Warsaw`. It refreshes on minute boundaries and visibility changes and checks again on submission. An expired selection stays visible until the customer chooses another slot. Administrative edits allow historical dates. The backend decides whether the slot is available.
+- The booking form compares slots with the device clock expressed in `Europe/Warsaw`. It refreshes on minute boundaries and visibility changes and checks again on submission. An elapsed day or time is cleared without removing the other form fields. Administrative edits allow historical dates. The backend decides whether the slot is available.
 - Use the UI language for formatting and the Warsaw zone for displaying instants. Audit logs include the offset at each event to distinguish repeated hours. The payment countdown uses `holdUntil - serverTime` and elapsed monotonic time, including across clock changes.
 
 Run the time-related tests from `frontend/` in separate processes. The test suite checks the actual time zone inside the Vitest worker against `EXPECTED_TZ`.
 
 ```bash
 for zone in UTC Europe/Warsaw America/New_York Asia/Tokyo; do
-  TZ="$zone" EXPECTED_TZ="$zone" pnpm run test:run undefined || exit 1
+  TZ="$zone" EXPECTED_TZ="$zone" pnpm run test:run src/api/dataParser.test.js src/components/__tests__/BookingDateTimePicker.test.jsx || exit 1
 done
 ```
 
@@ -54,7 +54,7 @@ try {
     foreach ($zone in 'UTC', 'Europe/Warsaw', 'America/New_York', 'Asia/Tokyo') {
         $env:TZ = $zone
         $env:EXPECTED_TZ = $zone
-        pnpm.cmd run test:run undefined
+        pnpm.cmd run test:run src/api/dataParser.test.js src/components/__tests__/BookingDateTimePicker.test.jsx
         if ($LASTEXITCODE -ne 0) { throw "Vitest failed in $zone" }
     }
 } finally {
@@ -100,3 +100,17 @@ Choosing another service/date/time resets the attempt. Only HTTP 409 with
 `APPOINTMENT_SLOT_TAKEN` clears the time and refreshes availability. Successful bookings
 invalidate availability for that day across all services before checkout redirection.
 An unavailable backend blocks booking; static demonstration content remains available.
+
+## Customer availability calendar
+
+Both customer forms share `BookingDateTimePicker`. The inline, Monday-first DayPicker calendar always reserves six weeks. Local CSS uses the existing theme tokens; no Tailwind or additional UI system is required. DayPicker is pinned to `@daypicker/react` 10.0.3. The pnpm 12 lockfile contains **two YAML documents**: the package-manager lock followed by the application lock. Preserve both; use the declared pnpm version and `pnpm install --frozen-lockfile`.
+
+- `GET /appointments/availability/monthly?offerId=3&month=2030-09` returns `offerId`, `month`, `timeZone` and every calendar day's `{date, status, availableStartCount}`. Status is `PAST`, `CLOSED`, `FULL`, `LIMITED` or `AVAILABLE`; malformed/past months return 400, an unknown service returns 404. Only this exact GET and the existing daily GET are public.
+- Counts are available **start times**, which may overlap. The `LIMITED` indicator means at most two nonoverlapping service-plus-buffer intervals fit, calculated greedily from the same starts used by the daily endpoint. `LIMITED_CAPACITY` in `AppointmentAvailabilityService` controls the threshold. No reservation owner or technical buffer is returned.
+- One offer read and one indexed `appointment_slot.visit_date` range read cover the month. Computation shares the daily rules and uses the injected Warsaw clock. It does not impose a new booking horizon, introduce a holiday calendar, or alter reservation writes, locks or payments.
+- Monthly query key: `["appointmentMonthlyAvailability", offerId, "YYYY-MM"]`; stale time 60 seconds, collection after 10 minutes, active polling every 120 seconds, no background polling. Focus/reconnection and Warsaw date rollover refresh availability. The daily query policy is unchanged. Booking success or slot conflict invalidates the affected day and month across all services. Remote cancellations become visible through refresh and the existing pre-submit check.
+- Nonempty Morning / Afternoon / Evening tabs show every available start in the active period. Keyboard arrows and Home/End change tabs. The active period survives date changes when still available; switching away clears an invisible selected time. Calendar month changes clear date/time but preserve customer/payment data.
+- An uncertain write retains its original payload and idempotency key in component memory. Calendar navigation and selection changes cannot discard it. “Check previous booking” retries the original request independently of current calendar availability, with duplicate clicks coalesced. Different payloads use different keys. This recovery is scoped to the mounted booking form; it is not persisted in browser storage.
+- Monthly indicators are advisory. A daily refresh precedes a new submission, and the backend remains authoritative. Errors/offline show unconfirmed availability rather than a full month.
+
+Run the booking/calendar/hook Vitest tests before the complete frontend suite, then `pnpm run lint` and `pnpm run build`. Backend regression covers `MonthlyAppointmentAvailabilityIntegrationTest`, existing availability/conflict tests, cancellation and registered/guest idempotency tests in isolated MySQL/Valkey Testcontainers. SQL measurements assert two Hibernate reads and a covering indexed range scan. Browser checks should include PL/EN, both forms, widths 320/375/390/430/768/desktop, six-week months, loading/error states, keyboard focus and reduced motion. Do not use real Stripe payments or a non-test database for verification.
