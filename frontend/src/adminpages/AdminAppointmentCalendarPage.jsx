@@ -7,7 +7,7 @@ import dayGrid from "@fullcalendar/react/daygrid";
 import timeGrid from "@fullcalendar/react/timegrid";
 import classic from "@fullcalendar/react/themes/classic";
 import polish from "@fullcalendar/react/locales/pl";
-import { CalendarCheck, Check } from "lucide-react";
+import { CalendarCheck, Lock } from "lucide-react";
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
 import "@fullcalendar/react/themes/classic/palette.css";
@@ -19,6 +19,7 @@ import useSalonTime from "../hooks/useSalonTime";
 import { appointmentCalendarOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import AdminNavigation from "./AdminNavigation";
 import CalendarToolbar from "./CalendarToolbar";
+import { AppointmentList, CalendarLegend, VisitContent } from "./CalendarAppointmentPresentation";
 import {
   calendarEvents, calendarPeriod, calendarTitle, calendarViews, dateFromCalendar, hasSkippedTime,
   hoursForDate, monthCounts, normalizeCalendarLocation, stepCalendarDate, timelineBounds, timeLabel, timeMinutes,
@@ -27,66 +28,10 @@ import {
 const plugins = [classic, dayGrid, timeGrid];
 const locales = [polish];
 const emptyAppointments = [];
-const statusIcons = { NOWE: CalendarCheck, ZREALIZOWANE: Check };
+const calendarLayoutWidth = (width) => width < 576 ? 0 : width < 720 ? 576 : 720;
 const subscribeOnline = (callback) => onlineManager.subscribe(callback);
 const isOnline = () => onlineManager.isOnline();
 const namespace = "admin.appointmentCalendar.";
-
-function StatusIcon({ status }) {
-  const Icon = statusIcons[status];
-  return <Icon size={14} aria-hidden="true" />;
-}
-
-function VisitContent({ appointment, month, t }) {
-  const time = appointment.start.slice(11, 16);
-  const end = appointment.end.slice(11, 16);
-  const name = appointment.customerDisplayName ?? t(namespace + "customer");
-  const status = t(namespace + appointment.appointmentStatus);
-  return (
-    <div className="appointment-calendar-visit">
-      <span className="appointment-calendar-visit-first">
-        <span className="appointment-calendar-visit-time">{time}<span className="appointment-calendar-visit-end">–{end}</span></span>
-        <span className="appointment-calendar-visit-name">{name}</span>
-        <StatusIcon status={appointment.appointmentStatus} />
-      </span>
-      {!month && <span className="appointment-calendar-visit-service">{appointment.serviceName} · {status}</span>}
-    </div>
-  );
-}
-
-function CalendarLegend({ t }) {
-  return (
-    <ul className="appointment-calendar-legend" aria-label={t(namespace + "legend")}>
-      {Object.keys(statusIcons).map((status) => (
-        <li key={status} className={"appointment-calendar-status-" + status}>
-          <StatusIcon status={status} /> {t(namespace + status)}
-        </li>
-      ))}
-      <li><span className="appointment-calendar-buffer-key" aria-hidden="true" /> {t(namespace + "buffer")}</li>
-    </ul>
-  );
-}
-
-function AppointmentList({ appointments, locale, timeZone, t }) {
-  const formatter = new Intl.DateTimeFormat(locale, { timeZone: "UTC", dateStyle: "medium", timeStyle: "short", hourCycle: "h23" });
-  const format = (local) => formatter.format(new Date(local + "Z"));
-  return (
-    <details className="appointment-calendar-list">
-      <summary>{t(namespace + "list")}</summary>
-      <ul>
-        {appointments.map((visit) => (
-          <li key={visit.id}>
-            <strong>{format(visit.start)} – {format(visit.end)}</strong>
-            {" · "}{visit.customerDisplayName ?? t(namespace + "customer")}
-            {" · "}{visit.serviceName}{" · "}{t(namespace + visit.appointmentStatus)}
-            {visit.blockedUntil !== visit.end && <> · {t(namespace + "bufferUntil", { time: format(visit.blockedUntil) })}</>}
-            {hasSkippedTime(visit, timeZone) && <> · {t(namespace + "clockChange")}</>}
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
 
 function CalendarSchedule({ width, user }) {
   const { t, i18n } = useTranslation();
@@ -97,7 +42,7 @@ function CalendarSchedule({ width, user }) {
   const [params, setParams] = useSearchParams();
   const { view, date } = normalizeCalendarLocation(params, today, width);
   const period = useMemo(() => calendarPeriod(date, view), [date, view]);
-  const compactMonth = width < 480;
+  const compactMonth = width < 576;
   const [accessDenied, setAccessDenied] = useState(false);
   const queryClient = useQueryClient();
   const query = useQuery(appointmentCalendarOptions(user, period, accessDenied));
@@ -208,46 +153,66 @@ function CalendarSchedule({ width, user }) {
               initialView={calendarViews[initialLocation.view]} initialDate={initialLocation.date}
               timeZone={timeZone} headerToolbar={false}
               firstDay={1} fixedWeekCount={false} showNonCurrentDates allDaySlot={false}
-              height="auto" aspectRatio={2.2} stickyHeaderDates
+              height="auto" aspectRatio={2.2}
               slotMinTime={bounds ? timeLabel(bounds.min) : "00:00"}
               slotMaxTime={bounds ? timeLabel(bounds.max) : "24:00"}
-              slotDuration="00:15" slotHeaderInterval="01:00" slotMinHeight={23} slotLaneClass="appointment-calendar-slot"
+              slotDuration="00:15" slotHeaderInterval="01:00" slotMinHeight={30}
+              slotHeaderClass="appointment-calendar-axis" slotHeaderInnerClass="appointment-calendar-axis-label"
+              slotLaneClass="appointment-calendar-slot"
               slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
-              scrollTimeReset={false} eventMinHeight={0} eventShortHeight={25} slotEventOverlap={false}
+              scrollTimeReset={false} eventMinHeight={0} slotEventOverlap={false}
               nowIndicator nowIndicatorSnap={false} businessHours={businessHours}
-              dayMaxEvents={3} eventOrder="start,id" eventOrderStrict nextDayThreshold="00:00"
+              nowIndicatorLineClass="appointment-calendar-now-line" nowIndicatorHeaderClass="appointment-calendar-now-marker"
+              dayMaxEvents={3} eventDisplay={view === "month" ? "block" : "auto"} eventOrder="start,id" eventOrderStrict nextDayThreshold="00:00"
               navLinks navLinkDayClick={goToDay}
               navLinkHint={label("openDay", { date: "$0" })}
-              moreLinkText={(count) => label("more", { count })}
+              moreLinkClass="appointment-calendar-more" moreLinkText={(count) => label("more", { count })}
               moreLinkClick={({ date: day }) => { goToDay(day); return calendarViews.day; }}
               events={events}
               dayCellClass={({ date: day }) => hoursForDate(schedule, dateFromCalendar(day))?.closed ? "appointment-calendar-closed" : ""}
               dayLaneClass={({ date: day }) => hoursForDate(schedule, dateFromCalendar(day))?.closed ? "appointment-calendar-closed" : ""}
-              dayHeaderContent={({ date: day, text }) => {
+              dayHeaderContent={({ date: day, text, isToday, dayNumberText }) => {
                 const closed = hoursForDate(schedule, dateFromCalendar(day))?.closed;
                 const closedText = closed ? label("closed") : "";
-                return <span ref={(node) => {
+                return <span className="appointment-calendar-day-header" ref={(node) => {
                   const link = node?.closest('[role="link"]');
-                  if (link) link.setAttribute("aria-label", node.textContent);
-                }}>{text}{closed && <>{" "}<small>{closedText}</small></>}</span>;
+                  if (link) link.setAttribute("aria-label", [text, closedText].filter(Boolean).join(" "));
+                }}>
+                  <span className="appointment-calendar-header-date">
+                    {isToday && dayNumberText && text.endsWith(dayNumberText)
+                      ? <>{text.slice(0, -dayNumberText.length)}<span className="appointment-calendar-today">{dayNumberText}</span></>
+                      : <span className={isToday ? "appointment-calendar-today" : undefined}>{text}</span>}
+                  </span>
+                  {closed && <span className="appointment-calendar-closed-label">
+                    <Lock size={12} aria-hidden="true" /> <span className="appointment-calendar-closed-text">{closedText}</span>
+                  </span>}
+                </span>;
               }}
-              dayCellTopContent={({ date: day, text }) => {
+              dayCellTopContent={({ date: day, text, isToday }) => {
                 const localDay = dateFromCalendar(day);
-                return <>
-                  {text}
-                  {compactMonth && counts[localDay] > 0 && <span className="appointment-calendar-count" aria-label={label("count", { count: counts[localDay] })}>{counts[localDay]}</span>}
-                  {hoursForDate(schedule, localDay)?.closed && (
-                    <small className="appointment-calendar-closed-label"><span aria-hidden="true">–</span><span className="visually-hidden">{label("closed")}</span></small>
-                  )}
-                </>;
+                const count = compactMonth ? counts[localDay] : 0;
+                const closed = hoursForDate(schedule, localDay)?.closed;
+                return <span className="appointment-calendar-date-cell" data-compact={compactMonth} ref={(node) => {
+                  const link = node?.closest('[role="link"]');
+                  if (!link || (!count && !closed)) return;
+                  const fullDate = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: "long" }).format(day);
+                  link.setAttribute("aria-label", [node.textContent.trim(), fullDate,
+                    count ? label("count", { count }) : ""].filter(Boolean).join(" · "));
+                }}>
+                  <span className={isToday ? "appointment-calendar-today" : "appointment-calendar-date-number"}>{text}</span>
+                  {count > 0 && <>{" "}<span className="appointment-calendar-count" aria-label={label("count", { count })}>{count}</span></>}
+                  {closed && <span className="appointment-calendar-closed-label">
+                    <Lock size={12} aria-hidden="true" /><span className="visually-hidden">{label("closed")}</span>
+                  </span>}
+                </span>;
               }}
               eventClass={({ event }) => event.extendedProps.appointment
                 ? "appointment-calendar-event appointment-calendar-status-" + event.extendedProps.appointment.appointmentStatus : ""}
-              backgroundEventClass="appointment-calendar-buffer"
+              eventInnerClass="appointment-calendar-event-main" backgroundEventClass="appointment-calendar-buffer"
               eventContent={({ event }) => event.extendedProps.appointment ? <VisitContent appointment={event.extendedProps.appointment} month={view === "month"} t={t} /> : null}
             />
           </div>
-          <CalendarLegend t={t} />
+          <CalendarLegend t={t} showBuffer={view !== "month"} />
           {appointments.length > 0 && <AppointmentList appointments={appointments} timeZone={timeZone} locale={locale} t={t} />}
         </>
       )}
@@ -265,11 +230,15 @@ export default function AdminAppointmentCalendarPage() {
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    setWidth(container.clientWidth);
+    let layout = calendarLayoutWidth(container.clientWidth);
+    setWidth(layout);
     let frame;
     const observer = new ResizeObserver(([entry]) => {
+      const next = calendarLayoutWidth(entry.contentRect.width);
+      if (next === layout) return;
+      layout = next;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setWidth(Math.floor(entry.contentRect.width)));
+      frame = requestAnimationFrame(() => setWidth(next));
     });
     observer.observe(container);
     return () => {

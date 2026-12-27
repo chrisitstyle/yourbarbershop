@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { appointmentCalendarOptions } from "../../hooks/appointmentCalendarQueries";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import AdminAppointmentCalendarPage from "../AdminAppointmentCalendarPage";
+import { VisitContent } from "../CalendarAppointmentPresentation";
 import { getAppointmentCalendar } from "../../api/appointmentCalendarService";
 
 vi.mock("../../api/appointmentCalendarService", () => ({ getAppointmentCalendar: vi.fn() }));
@@ -98,4 +99,41 @@ it("polls only the active range in a focused tab and stops when the observer lea
     focusManager.setFocused(undefined);
     vi.useRealTimers();
   }
+});
+
+const visit = {
+  id: "guest-order:1",
+  customerDisplayName: "Jan K.",
+  serviceName: "Precision haircut and beard styling",
+  start: "2026-12-28T09:00:00",
+  end: "2026-12-28T09:15:00",
+  blockedUntil: "2026-12-28T09:25:00",
+  appointmentStatus: "NOWE",
+};
+
+it("provides an accessible description independently of visually available card space", () => {
+  const translate = (key, values) => key.endsWith("bufferUntil") ? "Buffer until " + values.time : "Scheduled";
+  render(<VisitContent appointment={visit} month={false} t={translate} />);
+  const event = screen.getByRole("img", { name: /09:00.*09:15.*Jan K.*Precision haircut.*Scheduled.*09:25/ });
+  expect(event.querySelector(".appointment-calendar-visit-layout")).toHaveAttribute("aria-hidden", "true");
+});
+
+it("displays the appointment and its buffer together in time views", async () => {
+  getAppointmentCalendar.mockResolvedValue({ ...empty, appointments: [visit] });
+  const { container } = start("?view=day&date=2026-12-28");
+  expect(await screen.findByRole("img", { name: /Jan K.*NOWE/ })).toBeInTheDocument();
+  expect(container.querySelectorAll(".appointment-calendar-buffer")).toHaveLength(1);
+  expect(screen.getByText("list").closest("summary")).toHaveAccessibleName(/list count/);
+  expect(getAppointmentCalendar).toHaveBeenCalledTimes(1);
+});
+
+it("displays the mobile month count once per visit and omits the buffer legend", async () => {
+  getAppointmentCalendar.mockResolvedValue({ ...empty, appointments: [visit] });
+  const { container } = start("?view=month&date=2026-12-28");
+  const badge = await screen.findByLabelText("count");
+  expect(badge).toHaveTextContent("1");
+  expect(badge.closest('[role="link"]')).toHaveAccessibleName(/^28 1/);
+  expect(container.querySelector(".appointment-calendar-buffer-key")).not.toBeInTheDocument();
+  expect(container.querySelector(".appointment-calendar-buffer")).not.toBeInTheDocument();
+  expect(getAppointmentCalendar).toHaveBeenCalledTimes(1);
 });

@@ -1125,6 +1125,8 @@ Open **Appointment calendar** in the administrator panel at `/adminpanel/calenda
 
 `GET /admin/appointments/calendar?from=2026-12-28&to=2027-01-04` requires ADMIN and accepts up to 42 calendar days in a half-open range. It returns weekly opening hours and scheduled or completed visits, using the booked offer snapshot for service duration and buffer. Older visits can have the V15 defaults of 30 minutes and no buffer. Cancelled visits remain available in the existing administration tables.
 
+On narrow screens the week scrolls within the calendar with the hour labels pinned, and the month shows appointment counts. Expand the appointment list to read the complete information for compact cards. Hatched intervals indicate the booked buffer in day and week views.
+
 Flyway V17 adds a non-unique visit_date index to each reservation table so the calendar can use date range scans as appointment history grows.
 
 For local verification use the DEV profile with a disposable MySQL database and Valkey, then verify the calendar after placing and cancelling a fictional pay-at-salon reservation.
