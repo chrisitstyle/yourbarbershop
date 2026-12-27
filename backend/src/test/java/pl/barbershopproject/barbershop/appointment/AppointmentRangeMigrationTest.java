@@ -49,13 +49,13 @@ class AppointmentRangeMigrationTest {
                     """);
             jdbc.update("INSERT INTO appointment_slot(visit_date) SELECT visit_date FROM user_order UNION ALL SELECT visit_date FROM guest_order");
             long originalId = jdbc.queryForObject("SELECT id_appointment_slot FROM appointment_slot WHERE visit_date='2030-01-15 10:05'", Long.class);
-            Flyway.configure().dataSource(source).load().migrate();
+            Flyway.configure().dataSource(source).target("16").load().migrate();
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(15);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot_archive_v15", Integer.class)).isEqualTo(3);
             assertThat(jdbc.queryForObject("SELECT id_appointment_slot FROM appointment_slot WHERE visit_date='2030-01-15 10:05'", Long.class)).isEqualTo(originalId);
             assertThatThrownBy(() -> jdbc.update("INSERT INTO appointment_slot(visit_date,id_order) VALUES ('2030-01-15 12:00',99999)"))
                     .hasMessageContaining("fk_slot_order");
-            // Simulate an interrupted Flyway history write after the atomic rename.
+            // Simulate an interrupted V16 history write before any later migration runs.
             jdbc.update("DELETE FROM flyway_schema_history WHERE version='16'");
             Flyway.configure().dataSource(source).load().migrate();
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(15);
