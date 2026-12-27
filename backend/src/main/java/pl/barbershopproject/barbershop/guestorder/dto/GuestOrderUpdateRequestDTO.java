@@ -23,7 +23,6 @@ public record GuestOrderUpdateRequestDTO(
         String phonenumber,
 
         @Schema(description = "Updated email address", example = "jan.kowalski@example.com")
-        @NotBlank(message = "Adres email jest wymagany")
         @Email(message = "Adres email ma nieprawidłowy format")
         String email,
 

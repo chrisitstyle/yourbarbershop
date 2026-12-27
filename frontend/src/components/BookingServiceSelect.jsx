@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronUp, Clock, Tag } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "./styles/BookingServiceSelect.css";
 
-export default function BookingServiceSelect({ offers, value, onChange, disabled }) {
+export default function BookingServiceSelect({ offers, value, onChange, disabled, menuContainer }) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const trigger = useRef(null);
@@ -50,7 +50,7 @@ export default function BookingServiceSelect({ offers, value, onChange, disabled
           </span>
           <Select.Icon asChild><ChevronDown size={17} aria-hidden="true" /></Select.Icon>
         </Select.Trigger>
-        <Select.Portal>
+        <Select.Portal container={menuContainer}>
           <Select.Content className="booking-service-menu" position="popper" align="start"
             sideOffset={6} collisionPadding={{ top: 72, right: 8, bottom: 8, left: 8 }}
             aria-labelledby={id + "-label"}>

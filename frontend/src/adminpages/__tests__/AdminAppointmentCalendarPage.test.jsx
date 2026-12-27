@@ -1,17 +1,35 @@
 import { focusManager, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createInstance } from "i18next";
+import pl from "../../api/locales/pl.json";
+import en from "../../api/locales/en.json";
 import { vi } from "vitest";
 import { appointmentCalendarOptions } from "../../hooks/appointmentCalendarQueries";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import AdminAppointmentCalendarPage from "../AdminAppointmentCalendarPage";
 import { VisitContent } from "../CalendarAppointmentPresentation";
 import { getAppointmentCalendar, getAppointmentDetails } from "../../api/appointmentCalendarService";
+import { createAdminAppointment, getAdminAppointmentAvailability } from "../../api/adminAppointmentCreationService";
+
+vi.mock("../../api/adminAppointmentCreationService", () => ({
+  createAdminAppointment: vi.fn(),
+  getAdminAppointmentAvailability: vi.fn(),
+  appointmentAccessDenied: (error) => [401, 403].includes(error?.status),
+}));
+vi.mock("../../hooks/useOffers", () => ({
+  default: () => ({ offers: [{ idOffer: 1, kind: "Haircut", cost: 85, durationMinutes: 35, bufferMinutes: 10 }] }),
+}));
 
 vi.mock("../../api/appointmentCalendarService", () => ({ getAppointmentCalendar: vi.fn(), getAppointmentDetails: vi.fn() }));
 vi.mock("../../auth/AuthContextValue", () => ({ useAuth: () => ({ user: { id: 1, role: "ADMIN" } }) }));
+const translations = createInstance();
+await translations.init({ lng: "en", resources: { en: { translation: en }, pl: { translation: pl } } });
+
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ i18n: { resolvedLanguage: "en" }, t: (key) => key.split(".").at(-1) }),
+  useTranslation: () => ({ i18n: translations, t: (key, values) =>
+    ["admin.appointmentCreation.created", "admin.appointmentCreation.buffer"].includes(key)
+      ? translations.t(key, values) : key.split(".").at(-1) }),
 }));
 
 const empty = { timeZone: "Europe/Warsaw", openingHours: {}, appointments: [] };
@@ -201,4 +219,48 @@ it("opens a five-minute visit from the grouped list and cancels its pending deta
   await user.keyboard("{Escape}");
   await waitFor(() => expect(signal.aborted).toBe(true));
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+it.each([
+  ["pl", "Zarezerwowano wizytę na 5 stycznia 2099 o 09:55.", "Bufor: 10 min (do 10:40)"],
+  ["en", "Appointment booked for 5 January 2099 at 09:55.", "Buffer: 10 min (until 10:40)"],
+])("keeps a guest draft on refresh, recovers from conflict and confirms booking in %s", async (language, message, buffer) => {
+  await translations.changeLanguage(language);
+  getAdminAppointmentAvailability.mockResolvedValue({
+    slots: [{ time: "09:05", available: true }, { time: "09:55", available: true }],
+  });
+  const created = { ...visit, start: "2099-01-05T09:55:00" };
+  createAdminAppointment.mockRejectedValueOnce({ status: 409, response: { data: { code: "APPOINTMENT_SLOT_TAKEN" } } })
+    .mockResolvedValueOnce(created);
+  const user = userEvent.setup();
+  const { client } = start("?view=day&date=2099-01-05");
+  await user.click(screen.getByRole("button", { name: "title" }));
+  const dialog = await screen.findByRole("dialog");
+  const fields = within(dialog);
+  await user.click(fields.getByRole("radio", { name: "GUEST" }));
+  await user.type(fields.getByLabelText("firstName"), "Alicja");
+  await user.type(fields.getByLabelText("lastName"), "Kowal");
+  await user.type(fields.getByLabelText("phone"), "500600700");
+  expect(fields.getByRole("checkbox")).toBeDisabled();
+  fields.getByRole("combobox", { name: "selectService" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await fields.findByRole("option", { name: /Haircut/ }));
+  await fields.findByRole("option", { name: "09:05" });
+  await user.selectOptions(fields.getByLabelText("time"), "09:05");
+  await client.refetchQueries({ queryKey: ["adminAppointmentCalendar", 1, "ADMIN"] });
+  expect(fields.getByLabelText("firstName")).toHaveValue("Alicja");
+  await user.click(fields.getByRole("button", { name: "title" }));
+  expect(await fields.findByRole("alert")).toHaveTextContent("slotTaken");
+  expect(fields.getByLabelText("phone")).toHaveValue("500600700");
+  expect(createAdminAppointment.mock.calls[0][0]).toMatchObject({
+    sendConfirmation: false, customer: { type: "GUEST", email: null }, start: "2099-01-05T09:05:00",
+  });
+  await waitFor(() => expect(fields.getByRole("button", { name: "title" })).toBeEnabled());
+  await user.selectOptions(fields.getByLabelText("time"), "09:55");
+  expect(dialog.querySelector(".booking-summary")).toHaveTextContent(buffer);
+  getAppointmentCalendar.mockResolvedValue({ ...empty, appointments: [created] });
+  await user.click(fields.getByRole("button", { name: "title" }));
+  await waitFor(() => expect(dialog).not.toBeVisible());
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(createAdminAppointment.mock.calls[1][1]).not.toBe(createAdminAppointment.mock.calls[0][1]);
+  await waitFor(() => expect(document.querySelector(".appointment-calendar-event.appointment-calendar-created")).toBeInTheDocument());
 });

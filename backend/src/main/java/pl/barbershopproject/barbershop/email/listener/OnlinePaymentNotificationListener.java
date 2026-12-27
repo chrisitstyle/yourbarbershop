@@ -39,6 +39,7 @@ public class OnlinePaymentNotificationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleOnlinePaymentPending(
             OnlinePaymentPendingEvent event) {
+        if (event.email() == null || event.email().isBlank()) return;
         String paymentLink = paymentLinkGenerator.createLink(
                         event.paymentId());
 

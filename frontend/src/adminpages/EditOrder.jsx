@@ -359,9 +359,9 @@ const EditOrder = () => {
                       disabled={isFormDisabled}
                       aria-label={t("orders.selectTimeFull")}
                     >
-                      {[...new Array(2).keys()].map((half) => (
-                        <option key={half * 30} value={half * 30}>
-                          {String(half * 30).padStart(2, "0")}
+                      {[...new Set([0, 30, orderData.visitDate ? getVisitFields(orderData.visitDate).minute : 0])].sort((a, b) => a - b).map((minute) => (
+                        <option key={minute} value={minute}>
+                          {String(minute).padStart(2, "0")}
                         </option>
                       ))}
                     </select>

@@ -1,12 +1,15 @@
 package pl.barbershopproject.barbershop.guestorder;
 
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
+import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 
 /**
  * Resolves an {@code Idempotency-Key} and, when necessary, persists a guest order,
  * reserves its appointment slot and creates its payment within one transaction.
  */
-interface GuestOrderCreationTransaction {
+public interface GuestOrderCreationTransaction {
+
+    PaymentCreationResult bookForAdmin(GuestOrderCreationDTO request, String actorEmail, boolean sendConfirmation);
 
     /**
      * Resolves an existing idempotency request or creates a new guest order.

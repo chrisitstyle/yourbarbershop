@@ -5,9 +5,10 @@ import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import FullCalendar from "@fullcalendar/react";
 import dayGrid from "@fullcalendar/react/daygrid";
 import timeGrid from "@fullcalendar/react/timegrid";
+import interaction from "@fullcalendar/react/interaction";
 import classic from "@fullcalendar/react/themes/classic";
 import polish from "@fullcalendar/react/locales/pl";
-import { CalendarCheck, Lock } from "lucide-react";
+import { CalendarCheck, CircleCheck, Lock, Plus } from "lucide-react";
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
 import "@fullcalendar/react/themes/classic/palette.css";
@@ -15,20 +16,22 @@ import "./styles/AdminAppointmentCalendar.css";
 import "./styles/CalendarAppointmentDetails.css";
 
 import { useAuth } from "../auth/AuthContextValue";
-import { SALON_TIME_ZONE } from "../api/dataParser";
+import { getCurrentDateTime, SALON_TIME_ZONE } from "../api/dataParser";
+import { appointmentAccessDenied, getAdminAppointmentAvailability } from "../api/adminAppointmentCreationService";
 import useSalonTime from "../hooks/useSalonTime";
-import { appointmentCalendarOptions, appointmentDetailsOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
+import { appointmentCalendarKey, appointmentCalendarOptions, appointmentDetailsOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import AdminNavigation from "./AdminNavigation";
 import CalendarToolbar from "./CalendarToolbar";
 import CalendarFilters from "./CalendarFilters";
 import CalendarAppointmentDetailsSheet from "./CalendarAppointmentDetailsSheet";
+import CalendarAppointmentCreateSheet from "./CalendarAppointmentCreateSheet";
 import { AppointmentList, CalendarLegend, VisitContent } from "./CalendarAppointmentPresentation";
 import {
   calendarEvents, calendarPeriod, calendarTitle, calendarViews, dateFromCalendar, hasSkippedTime,
   hoursForDate, monthCounts, normalizeCalendarLocation, stepCalendarDate, timelineBounds, timeLabel, timeMinutes,
 } from "./utils/appointmentCalendar";
 
-const plugins = [classic, dayGrid, timeGrid];
+const plugins = [classic, dayGrid, timeGrid, interaction];
 const locales = [polish];
 const emptyAppointments = [];
 const initialSelection = { criteria: {}, revision: 0 };
@@ -52,6 +55,16 @@ function CalendarSchedule({ width, user }) {
   const queryClient = useQueryClient();
   const [selection, setSelection] = useState(initialSelection);
   const [selectedId, setSelectedId] = useState(null);
+  const [creationSeed, setCreationSeed] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState(null);
+  const [creationNotice, setCreationNotice] = useState("");
+  const [filterReset, setFilterReset] = useState(0);
+  const addButton = useRef(null);
+  const slotCheck = useRef(null);
+  const shownCreated = useRef(null);
+  const denyCreation = useCallback(() => setAccessDenied(true), []);
+  const creationLabel = (key, values) => t("admin.appointmentCreation." + key, values);
   const returnFocus = useRef(null);
   const revealCancelled = useRef(false);
   const applyFilters = useCallback((patch) => {
@@ -94,6 +107,8 @@ function CalendarSchedule({ width, user }) {
   const [initialLocation] = useState({ view, date });
   const scrolledLocation = useRef(null);
   const focusDate = useRef(false);
+
+  useEffect(() => () => slotCheck.current?.abort(), [date, view]);
 
   useEffect(() => {
     if (params.getAll("view").length === 1 && params.get("view") === view
@@ -154,6 +169,7 @@ function CalendarSchedule({ width, user }) {
   }
 
   function openAppointment(id, trigger) {
+    slotCheck.current?.abort();
     returnFocus.current = trigger;
     setSelectedId(id);
   }
@@ -163,6 +179,77 @@ function CalendarSchedule({ width, user }) {
     returnFocus.current = null;
     (trigger?.isConnected ? trigger : titleRef.current)?.focus({ preventScroll: true });
   }
+
+  function beginCreation(seed) {
+    slotCheck.current?.abort();
+    setCreationNotice("");
+    setCreationSeed(seed);
+    setCreating(true);
+  }
+
+  async function beginFromGrid(info) {
+    if (!online || creating || creationSeed || selectedId || info.jsEvent.button > 0) return;
+    if (info.jsEvent.target instanceof Element && info.jsEvent.target.closest(
+      ".appointment-calendar-event, .appointment-calendar-buffer, .appointment-calendar-more, button, a, [role='link'], [role='button']"
+    )) return;
+    if (view === "month") {
+      const clickedDay = info.dateStr.slice(0, 10);
+      if (clickedDay >= today) beginCreation({ date: clickedDay });
+      return;
+    }
+    if (info.allDay) return;
+    const local = getCurrentDateTime(info.date);
+    const clickedDay = local.slice(0, 10);
+    const time = local.slice(11, 16);
+    if (local <= now) return;
+
+    slotCheck.current?.abort();
+    const controller = new AbortController();
+    slotCheck.current = controller;
+    setCreationNotice("");
+    try {
+      const result = await getAdminAppointmentAvailability(clickedDay, null, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result.slots.some((slot) => slot.available && slot.time === time)) beginCreation({ date: clickedDay, time });
+      else setCreationNotice("unavailableTime");
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (appointmentAccessDenied(error)) denyCreation();
+      else setCreationNotice("availabilityError");
+    }
+  }
+
+  function appointmentCreated(appointment) {
+    const createdDate = appointment.start.slice(0, 10);
+    setCreated({ id: appointment.id, date: createdDate, time: appointment.start.slice(11, 16), at: Date.now() });
+    setCreating(false);
+    void queryClient.invalidateQueries({ queryKey: appointmentCalendarKey, refetchType: "none" });
+    const ordersKey = appointment.id.startsWith("guest-order:") ? "guestOrders" : "orders";
+    void queryClient.invalidateQueries({ queryKey: [ordersKey] });
+    if (calendarPeriod(createdDate, view).from === period.from) void query.refetch();
+    navigate(view, createdDate);
+  }
+
+  function showCreatedAppointment() {
+    applyFilters(null);
+    setFilterReset((value) => value + 1);
+    navigate("day", created.date, true);
+  }
+
+  const createdInRange = created && created.date >= period.from && created.date < period.to;
+  const createdHidden = createdInRange && selection.revision > 0 && query.dataUpdatedAt >= created.at
+    && !appointments.some((visit) => visit.id === created.id);
+  useEffect(() => {
+    if (!createdInRange || createdHidden || !appointments.some((visit) => visit.id === created.id)
+        || shownCreated.current === created.id) return;
+    const frame = requestAnimationFrame(() => {
+      const entry = gridRef.current?.querySelector(".appointment-calendar-created");
+      if (!entry || typeof entry.scrollIntoView !== "function") return;
+      shownCreated.current = created.id;
+      entry.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [appointments, created, createdHidden, createdInRange, view]);
 
   const title = calendarTitle(period, view, locale);
   const hasSkippedVisit = appointments.some((visit) => hasSkippedTime(visit, timeZone));
@@ -178,7 +265,25 @@ function CalendarSchedule({ width, user }) {
           if (selectedId) void details.refetch();
         }}
         refreshing={query.isFetching || Boolean(selectedId && details.isFetching)} refreshDisabled={forbidden || !online} />
-      {!forbidden && <CalendarFilters criteria={selection.criteria} serviceNames={data?.serviceNames}
+      {!forbidden && <div className="appointment-calendar-create-controls">
+        <button type="button" className="btn calendar-create-primary" ref={addButton} disabled={!online}
+          onClick={() => beginCreation({ date: date < today ? today : date })}>
+          <Plus size={16} aria-hidden="true" /> {creationLabel("title")}
+        </button>
+        {creationNotice && <p role="status">{creationLabel(creationNotice)}</p>}
+        {created && <p role="status" className="calendar-create-success">
+          <CircleCheck size={18} aria-hidden="true" />
+          <span>{creationLabel("created", {
+            date: new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(created.date + "T00:00:00Z")),
+            time: created.time,
+          })} {createdHidden && creationLabel("hiddenByFilters")}</span>
+          {(createdHidden || !createdInRange || (view === "month" && compactMonth)) &&
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={showCreatedAppointment}>
+              {creationLabel("showCreated")}
+            </button>}
+        </p>}
+      </div>}
+      {!forbidden && <CalendarFilters key={filterReset} criteria={selection.criteria} serviceNames={data?.serviceNames}
         onApply={applyFilters} locale={locale} />}
       <div className="appointment-calendar-message" aria-live="polite">
         {forbidden ? label("forbidden") : !online ? label("offline") : showError ? label("error")
@@ -200,7 +305,7 @@ function CalendarSchedule({ width, user }) {
               height="auto" aspectRatio={2.2}
               slotMinTime={bounds ? timeLabel(bounds.min) : "00:00"}
               slotMaxTime={bounds ? timeLabel(bounds.max) : "24:00"}
-              slotDuration="00:15" slotHeaderInterval="01:00" slotMinHeight={30}
+              slotDuration="00:15" snapDuration="00:05" dateClick={beginFromGrid} slotHeaderInterval="01:00" slotMinHeight={30}
               slotHeaderClass="appointment-calendar-axis" slotHeaderInnerClass="appointment-calendar-axis-label"
               slotLaneClass="appointment-calendar-slot"
               slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
@@ -244,7 +349,8 @@ function CalendarSchedule({ width, user }) {
                 const localDay = dateFromCalendar(day);
                 const count = compactMonth ? counts[localDay] : 0;
                 const closed = hoursForDate(schedule, localDay)?.closed;
-                return <span className="appointment-calendar-date-cell" data-compact={compactMonth} ref={(node) => {
+                return <span className={"appointment-calendar-date-cell"
+                  + (compactMonth && created?.date === localDay && !createdHidden ? " appointment-calendar-created" : "")} data-compact={compactMonth} ref={(node) => {
                   const link = node?.closest('[role="link"]');
                   if (!link || (!count && !closed)) return;
                   const fullDate = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: "long" }).format(day);
@@ -260,7 +366,8 @@ function CalendarSchedule({ width, user }) {
               }}
               eventClass={({ event }) => event.extendedProps.appointment
                 ? "appointment-calendar-event appointment-calendar-status-" + event.extendedProps.appointment.appointmentStatus
-                  + (event.allDay ? " appointment-calendar-cancelled-row-event" : "") : ""}
+                  + (event.allDay ? " appointment-calendar-cancelled-row-event" : "")
+                  + (event.extendedProps.appointment.id === created?.id ? " appointment-calendar-created" : "") : ""}
               eventInnerClass="appointment-calendar-event-main" backgroundEventClass="appointment-calendar-buffer"
               eventContent={({ event }) => event.extendedProps.appointment ? <VisitContent appointment={event.extendedProps.appointment} month={view === "month" || event.allDay} t={t} /> : null}
             />
@@ -270,6 +377,9 @@ function CalendarSchedule({ width, user }) {
             period={period} onOpen={openAppointment} />}
           <CalendarAppointmentDetailsSheet show={Boolean(selectedId)} query={details} locale={locale} online={online}
             onHide={() => setSelectedId(null)} onExited={restoreAppointmentFocus} />
+          {creationSeed && <CalendarAppointmentCreateSheet show={creating} seed={creationSeed} today={today} online={online}
+            userId={user?.id} onClose={() => setCreating(false)} onCreated={appointmentCreated} onDenied={denyCreation}
+            onExited={() => { setCreationSeed(null); addButton.current?.focus({ preventScroll: true }); }} />}
         </>
       )}
     </>

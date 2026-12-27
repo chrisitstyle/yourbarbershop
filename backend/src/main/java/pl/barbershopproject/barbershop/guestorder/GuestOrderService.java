@@ -221,7 +221,10 @@ public class GuestOrderService {
         guestOrder.setFirstname(request.firstname());
         guestOrder.setLastname(request.lastname());
         guestOrder.setPhonenumber(request.phonenumber());
-        guestOrder.setEmail(request.email());
+        if ((request.email() == null || request.email().isBlank()) && guestOrder.getEmail() != null) {
+            throw new IllegalArgumentException("The existing guest email cannot be removed");
+        }
+        guestOrder.setEmail(request.email() == null || request.email().isBlank() ? null : request.email());
         guestOrder.setVisitDate(request.visitDate());
         guestOrder.setOrderStatus(targetOrderStatus);
     }

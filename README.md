@@ -1132,6 +1132,11 @@ Calendar filters apply to all views and the grouped appointment list. The servic
 `POST /admin/appointments/calendar/search` accepts the same date bounds in JSON with optional search text and filters. Search text stays in the request body. Results contain compact appointments and the service options for the range. Opening an appointment fetches `GET /admin/appointments/calendar/{type}/{id}`, where the type is `order` or `guest-order`. The details panel displays the booked price, duration and buffer, and any contact and payment information on record. Both endpoints require ADMIN and return `Cache-Control: no-store`.
 
 
+Use **Add appointment** or select a free time in the day or week grid to book on behalf of a registered customer or guest. An empty date cell in the month grid prefills the date. Admin starts use five-minute increments. Customer starts still use fifteen minutes. Both use the same reservations for service time and buffer. The calendar collects cash-at-salon bookings. Guests need a phone number and can omit their email. A confirmation can be sent after commit when an address is available.
+
+The ADMIN-only creation endpoint is `POST /admin/appointments` with an `Idempotency-Key`. A key belongs to one administrator and one payload, including the customer type. `GET /admin/appointments/availability` and `POST /admin/appointments/customers/search` supply the form. Availability comes from the salon schedule and occupied time units, independently of calendar filters. Flyway V18 allows a null guest email, while public booking still requires one.
+
+
 Flyway V17 adds a non-unique visit_date index to each reservation table so the calendar can use date range scans as appointment history grows.
 
 For local verification use the DEV profile with a disposable MySQL database and Valkey, then verify the calendar after placing and cancelling a fictional pay-at-salon reservation.

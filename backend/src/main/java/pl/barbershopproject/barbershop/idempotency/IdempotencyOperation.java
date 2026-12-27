@@ -16,5 +16,7 @@ enum IdempotencyOperation {
     /**
      * Creation of an order by a guest user.
      */
-    GUEST_ORDER_CREATION
+    GUEST_ORDER_CREATION,
+
+    ADMIN_APPOINTMENT_CREATION
 }

@@ -92,6 +92,30 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
         idempotencyRequestRepository.save(request);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public long registerAdminAppointment(String key, String hash, long adminId) {
+        return start(IdempotencyOperation.ADMIN_APPOINTMENT_CREATION, key, hash, adminId).requestId();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Long lockAdminAppointment(long requestId) {
+        return idempotencyRequestRepository.findForUpdate(requestId)
+                .orElseThrow(() -> new IdempotencyRequestNotFoundException(requestId))
+                .getResourceId();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void completeAdminAppointment(long requestId, PaymentCheckoutRequest payment) {
+        var request = getRequiredRequest(requestId);
+        var now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
+        // A payment ID uniquely identifies the booking across both reservation tables.
+        request.markResourceCreated(payment.paymentId(), payment, now);
+        request.markCompleted(null, now);
+    }
+
     private IdempotencyRequestResult start(
             IdempotencyOperation operation,
             String idempotencyKey,

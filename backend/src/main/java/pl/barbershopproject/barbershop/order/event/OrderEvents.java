@@ -39,8 +39,24 @@ public class OrderEvents {
      * @param payment payment associated with the order
      */
     public void created(Order order, Payment payment) {
+        publishCreationAudit(order, order.getUser().getEmail());
+        if (payment.getPaymentMethod().isOnlinePayment()) {
+            publishOnlinePaymentPending(order, payment);
+            return;
+        }
+        publishConfirmation(order, payment);
+    }
+
+    public void createdByAdmin(Order order, Payment payment, String actorEmail, boolean sendConfirmation) {
+        publishCreationAudit(order, actorEmail);
+        if (sendConfirmation && order.getUser().getEmail() != null && !order.getUser().getEmail().isBlank()) {
+            publishConfirmation(order, payment);
+        }
+    }
+
+    private void publishCreationAudit(Order order, String actorEmail) {
         eventPublisher.publishEvent(new AuditEvent(
-                order.getUser().getEmail(),
+                actorEmail,
                 ActionType.ORDER_CREATED,
                 EntityType.ORDER,
                 String.valueOf(order.getIdOrder()),
@@ -48,12 +64,6 @@ public class OrderEvents {
                         order.getOffer().getKind(), order.getOffer().getCost(), order.getVisitDate())
         ));
 
-        if (payment.getPaymentMethod().isOnlinePayment()) {
-            publishOnlinePaymentPending(order, payment);
-            return;
-        }
-
-        publishConfirmation(order, payment);
     }
 
     /**
