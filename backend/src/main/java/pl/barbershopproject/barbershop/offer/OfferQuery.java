@@ -19,4 +19,6 @@ public interface OfferQuery {
      * @throws OfferNotFoundException if the offer does not exist
      */
     Offer getRequiredOffer(Long idOffer);
+
+    Offer getOfferForAdminBooking(Long idOffer);
 }

@@ -27,6 +27,7 @@ public class OrderNotificationListener {
     @Async // mail in other thread
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleOrderCreatedEvent(OrderCreatedEvent event) {
+        if (event.email() == null || event.email().isBlank()) return;
         String formattedDate = event.visitDate().format(POLISH_FORMATTER);
         String offerCost = String.valueOf(event.offerCost());
 

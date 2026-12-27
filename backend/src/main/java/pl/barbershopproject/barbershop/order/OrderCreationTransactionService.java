@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.order;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
@@ -80,9 +81,25 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
             OrderCreationDTO orderCreationDTO,
             User user
     ) {
-        Offer offer = offerQuery.getRequiredOffer(
-                orderCreationDTO.idOffer()
-        );
+        var booking = persist(orderCreationDTO, user, null, true);
+        idempotencyRequestManager.markResourceCreated(idempotencyRequestId,
+                booking.order().getIdOrder(), booking.payment().checkoutRequest());
+        return OrderCreationTransactionResult.resourceCreated(idempotencyRequestId,
+                booking.order().getIdOrder(), booking.payment().checkoutRequest());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentCreationResult bookForAdmin(OrderCreationDTO request, User customer, String actorEmail,
+                                              boolean sendConfirmation) {
+        return persist(request, customer, actorEmail, sendConfirmation).payment();
+    }
+
+    private record Booking(Order order, PaymentCreationResult payment) {}
+
+    private Booking persist(OrderCreationDTO orderCreationDTO, User user, String actorEmail, boolean sendConfirmation) {
+        Offer offer = actorEmail == null ? offerQuery.getRequiredOffer(orderCreationDTO.idOffer())
+                : offerQuery.getOfferForAdminBooking(orderCreationDTO.idOffer());
 
         Order order = OrderCreationDTOMapper.toEntity(
                 orderCreationDTO,
@@ -92,7 +109,8 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
         );
 
         Order savedOrder = orderRepository.save(order);
-        appointmentReservation.reserveSlot(savedOrder);
+        if (actorEmail == null) appointmentReservation.reserveSlot(savedOrder);
+        else appointmentReservation.reserveAdminSlot(savedOrder);
 
         PaymentCreationResult paymentCreationResult =
                 paymentCreator.createForOrder(
@@ -100,21 +118,8 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
                         orderCreationDTO.paymentMethod()
                 );
 
-        orderEvents.created(
-                savedOrder,
-                paymentCreationResult.payment()
-        );
-
-        idempotencyRequestManager.markResourceCreated(
-                idempotencyRequestId,
-                savedOrder.getIdOrder(),
-                paymentCreationResult.checkoutRequest()
-        );
-
-        return OrderCreationTransactionResult.resourceCreated(
-                idempotencyRequestId,
-                savedOrder.getIdOrder(),
-                paymentCreationResult.checkoutRequest()
-        );
+        if (actorEmail == null) orderEvents.created(savedOrder, paymentCreationResult.payment());
+        else orderEvents.createdByAdmin(savedOrder, paymentCreationResult.payment(), actorEmail, sendConfirmation);
+        return new Booking(savedOrder, paymentCreationResult);
     }
 }

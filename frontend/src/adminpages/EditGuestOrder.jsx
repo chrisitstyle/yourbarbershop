@@ -226,7 +226,7 @@ const EditGuestOrder = () => {
       firstname,
       lastname,
       phonenumber,
-      email,
+      email: email.trim() || null,
       idOffer: offerIdToSend,
       visitDate: formatSelectedDateTime(
         selectedDate,
@@ -363,7 +363,7 @@ const EditGuestOrder = () => {
                       className="form-control"
                       value={email}
                       onChange={handleEmailChange}
-                      required
+                      required={Boolean(guestOrderData.email)}
                       disabled={isFormDisabled}
                     />
                   </div>
@@ -465,9 +465,9 @@ const EditGuestOrder = () => {
                       disabled={isFormDisabled}
                       aria-label={t("orders.selectTimeFull")}
                     >
-                      {[...new Array(2).keys()].map((half) => (
-                        <option key={half * 30} value={half * 30}>
-                          {String(half * 30).padStart(2, "0")}
+                      {[...new Set([0, 30, guestOrderData.visitDate ? getVisitFields(guestOrderData.visitDate).minute : 0])].sort((a, b) => a - b).map((minute) => (
+                        <option key={minute} value={minute}>
+                          {String(minute).padStart(2, "0")}
                         </option>
                       ))}
                     </select>

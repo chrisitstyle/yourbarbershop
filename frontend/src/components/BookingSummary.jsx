@@ -1,10 +1,10 @@
 import { useId } from "react";
-import { CalendarDays, Clock, CreditCard, Scissors, Wallet } from "lucide-react";
+import { CalendarDays, ClipboardList, Clock, CreditCard, Hourglass, Scissors, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getPaymentMethods } from "../utils/paymentMethods";
 import "./styles/BookingSummary.css";
 
-export default function BookingSummary({ offer, visitDate, paymentMethod }) {
+export default function BookingSummary({ offer, visitDate, paymentMethod, showBuffer = false }) {
   const titleId = useId();
   const { t, i18n } = useTranslation();
   const { kind, cost, durationMinutes } = offer ?? {};
@@ -16,6 +16,9 @@ export default function BookingSummary({ offer, visitDate, paymentMethod }) {
   if (Number.isNaN(start.getTime()) || start.toISOString().slice(0, 19) !== visitDate) return null;
   const end = new Date(start.getTime());
   end.setUTCMinutes(end.getUTCMinutes() + durationMinutes);
+
+  const buffer = offer.bufferMinutes ?? 0;
+  const blockedUntil = new Date(end.getTime() + buffer * 60000);
 
   const isPolish = i18n.resolvedLanguage?.startsWith("pl");
   const locale = isPolish ? "pl-PL" : "en-US";
@@ -35,7 +38,9 @@ export default function BookingSummary({ offer, visitDate, paymentMethod }) {
 
   return (
     <section className="booking-summary" aria-labelledby={titleId}>
-      <h3 id={titleId} className="booking-summary__title">{t("orders.summary.title")}</h3>
+      <h3 id={titleId} className="booking-summary__title">
+        {showBuffer && <ClipboardList size={18} aria-hidden="true" />}{t("orders.summary.title")}
+      </h3>
       <dl className="booking-summary__details">
         <div>
           <dt className="visually-hidden">{t("orders.summary.service")}</dt>
@@ -58,6 +63,12 @@ export default function BookingSummary({ offer, visitDate, paymentMethod }) {
             </span>
           </dd>
         </div>
+        {showBuffer && <div>
+          <dt className="visually-hidden">{t("admin.appointmentCalendar.buffer")}</dt>
+          <dd><Hourglass aria-hidden="true" />
+            <span>{t("admin.appointmentCreation.buffer", { count: buffer, time: clock.format(blockedUntil) })}</span>
+          </dd>
+        </div>}
         {payment && <div>
           <dt className="visually-hidden">{t("orders.paymentMethod")}</dt>
           <dd><PaymentIcon aria-hidden="true" />{payment.label}</dd>

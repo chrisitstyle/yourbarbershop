@@ -1,0 +1,1 @@
+ALTER TABLE guest_order MODIFY COLUMN email VARCHAR(45) NULL;

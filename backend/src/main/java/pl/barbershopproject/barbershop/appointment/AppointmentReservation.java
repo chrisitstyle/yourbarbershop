@@ -11,6 +11,8 @@ public interface AppointmentReservation {
     /** The order must already have its generated ID and immutable service snapshot. */
     void reserveSlot(OrderUpdateTarget order);
 
+    void reserveAdminSlot(OrderUpdateTarget order);
+
     /** The order retains its original date and status but already carries the target snapshot. */
     void updateSlotReservation(OrderUpdateTarget order, LocalDateTime targetVisitDate,
                                OrderStatus targetStatus, boolean offerChanged);

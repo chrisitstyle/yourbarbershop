@@ -65,6 +65,12 @@ class OfferService implements OfferQuery {
                 .orElseThrow(() -> new OfferNotFoundException(idOffer));
     }
 
+    @Override
+    public Offer getOfferForAdminBooking(Long idOffer) {
+        return offerRepository.findForBooking(idOffer)
+                .orElseThrow(() -> new OfferNotFoundException(idOffer));
+    }
+
     @Transactional
     @CacheEvict(value = "offers", allEntries = true)
     public Offer updateOffer(UpdateOfferDTO updatedOffer, Long idOffer) {

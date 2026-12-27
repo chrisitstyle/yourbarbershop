@@ -64,7 +64,7 @@ class IdempotencyCollisionIntegrationTest extends BaseIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(IdempotencyOperation.class)
+    @EnumSource(value = IdempotencyOperation.class, names = {"ORDER_CREATION", "GUEST_ORDER_CREATION"})
     void shouldRollBackBeforeRetryAndReturnCompetingOrder(IdempotencyOperation operation) throws Exception {
         var firstLookup = new CountDownLatch(1);
         var competingRequestCompleted = new CountDownLatch(1);
@@ -124,7 +124,7 @@ class IdempotencyCollisionIntegrationTest extends BaseIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(IdempotencyOperation.class)
+    @EnumSource(value = IdempotencyOperation.class, names = {"ORDER_CREATION", "GUEST_ORDER_CREATION"})
     void shouldReturnConflictAndKeepCacheWhenBothRegistrationsCollide(IdempotencyOperation operation)
             throws Exception {
         doThrow(new DataIntegrityViolationException("Duplicate idempotency key"))

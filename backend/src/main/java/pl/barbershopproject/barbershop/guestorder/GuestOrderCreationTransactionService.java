@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.guestorder;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
@@ -68,8 +69,24 @@ class GuestOrderCreationTransactionService
             Long idempotencyRequestId,
             GuestOrderCreationDTO guestOrderCreationDTO
     ) {
-        Offer offer = offerQuery.getRequiredOffer(
-                guestOrderCreationDTO.idOffer());
+        var booking = persist(guestOrderCreationDTO, null, true);
+        idempotencyRequestManager.markResourceCreated(idempotencyRequestId,
+                booking.order().getIdGuestOrder(), booking.payment().checkoutRequest());
+        return GuestOrderCreationTransactionResult.resourceCreated(idempotencyRequestId,
+                booking.order().getIdGuestOrder(), booking.payment().checkoutRequest());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentCreationResult bookForAdmin(GuestOrderCreationDTO request, String actorEmail, boolean sendConfirmation) {
+        return persist(request, actorEmail, sendConfirmation).payment();
+    }
+
+    private record Booking(GuestOrder order, PaymentCreationResult payment) {}
+
+    private Booking persist(GuestOrderCreationDTO guestOrderCreationDTO, String actorEmail, boolean sendConfirmation) {
+        Offer offer = actorEmail == null ? offerQuery.getRequiredOffer(guestOrderCreationDTO.idOffer())
+                : offerQuery.getOfferForAdminBooking(guestOrderCreationDTO.idOffer());
 
         GuestOrder guestOrder = GuestOrderCreationDTOMapper.toEntity(
                 guestOrderCreationDTO,
@@ -78,27 +95,15 @@ class GuestOrderCreationTransactionService
         );
 
         GuestOrder savedGuestOrder = guestOrderRepository.save(guestOrder);
-        appointmentReservation.reserveSlot(savedGuestOrder);
+        if (actorEmail == null) appointmentReservation.reserveSlot(savedGuestOrder);
+        else appointmentReservation.reserveAdminSlot(savedGuestOrder);
 
         PaymentCreationResult paymentCreationResult = paymentCreator.createForGuestOrder(
                         savedGuestOrder,
                         guestOrderCreationDTO.paymentMethod());
 
-        guestOrderEvents.created(
-                savedGuestOrder,
-                paymentCreationResult.payment()
-        );
-
-        idempotencyRequestManager.markResourceCreated(
-                idempotencyRequestId,
-                savedGuestOrder.getIdGuestOrder(),
-                paymentCreationResult.checkoutRequest()
-        );
-
-        return GuestOrderCreationTransactionResult.resourceCreated(
-                idempotencyRequestId,
-                savedGuestOrder.getIdGuestOrder(),
-                paymentCreationResult.checkoutRequest()
-        );
+        if (actorEmail == null) guestOrderEvents.created(savedGuestOrder, paymentCreationResult.payment());
+        else guestOrderEvents.createdByAdmin(savedGuestOrder, paymentCreationResult.payment(), actorEmail, sendConfirmation);
+        return new Booking(savedGuestOrder, paymentCreationResult);
     }
 }

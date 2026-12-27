@@ -1,13 +1,16 @@
 package pl.barbershopproject.barbershop.order;
 
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
+import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 import pl.barbershopproject.barbershop.user.User;
 
 /**
  * Resolves an {@code Idempotency-Key} and, when necessary, persists an order,
  * reserves its appointment slot and creates its payment within one transaction.
  */
-interface OrderCreationTransaction {
+public interface OrderCreationTransaction {
+
+    PaymentCreationResult bookForAdmin(OrderCreationDTO request, User customer, String actorEmail, boolean sendConfirmation);
 
     /**
      * Resolves an existing idempotency request or creates a new authenticated order.
