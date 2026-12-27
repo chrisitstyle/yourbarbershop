@@ -31,6 +31,7 @@ const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 
 // admin panel loaded only for admins
 const AdminPanel = lazy(() => import("./adminpages/AdminPanel.jsx"));
+const AdminAppointmentCalendarPage = lazy(() => import("./adminpages/AdminAppointmentCalendarPage.jsx"));
 const EditOffer = lazy(() => import("./adminpages/EditOffer.jsx"));
 const EditUser = lazy(() => import("./adminpages/EditUser.jsx"));
 const EditOrder = lazy(() => import("./adminpages/EditOrder.jsx"));
@@ -123,6 +124,7 @@ function App() {
 
                 <Route element={<AdminRoute />}>
                   <Route path="/adminpanel" element={<AdminPanel />} />
+                  <Route path="/adminpanel/calendar" element={<AdminAppointmentCalendarPage />} />
                   <Route
                     path="/adminpanel/editoffer/:id"
                     element={<EditOffer />}

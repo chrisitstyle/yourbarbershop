@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import {
   clearAccessToken,
   onSessionExpired,
@@ -12,6 +12,8 @@ import {
   verifyEmailLoginCode,
 } from "../api/authService.js";
 import { AuthContext } from "./AuthContextValue.js";
+import { queryClient } from "../queryClient";
+import { clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 
 const buildUserFromAuthResponse = (authResponse) => ({
   id: authResponse.id,
@@ -22,8 +24,14 @@ export const AuthProvider = ({ children }) => {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const calendarIdentity = useRef(null);
 
   const applyAuthResponse = useCallback((authResponse) => {
+    const identity = authResponse.id + ":" + authResponse.role;
+    if (identity !== calendarIdentity.current) {
+      clearAppointmentCalendar(queryClient);
+      calendarIdentity.current = identity;
+    }
     setAccessToken(authResponse.accessToken);
     setUser(buildUserFromAuthResponse(authResponse));
     setIsLoggedIn(true);
@@ -31,6 +39,8 @@ export const AuthProvider = ({ children }) => {
 
   const clearAuthState = useCallback(() => {
     clearAccessToken();
+    calendarIdentity.current = null;
+    clearAppointmentCalendar(queryClient);
     setUser(null);
     setIsLoggedIn(false);
     localStorage.removeItem("token");

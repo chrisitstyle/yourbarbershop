@@ -32,6 +32,10 @@ export default defineConfig({
               return undefined;
             }
             // Leave DayPicker in the lazy booking route, outside the eager React vendor chunk.
+            if (id.includes("/@fullcalendar/") || id.includes("/@full-ui/")
+              || /\/(?:temporal-polyfill|temporal-spec|temporal-utils)\//.test(id)) {
+              return undefined;
+            }
             if (id.includes("/react-day-picker/") || id.includes("/@daypicker/react/")) {
               return undefined;
             }
@@ -81,6 +85,6 @@ export default defineConfig({
     },
   },
   plugins: [react()],
-  // use relative base path for deployment flexibility
-  base: "./",
+  // BrowserRouter routes are rooted at /, including nested direct links.
+  base: "/",
 });

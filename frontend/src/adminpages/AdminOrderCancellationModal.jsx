@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import { isOnlinePayment } from "../utils/paymentMethods";
 
 import { useEffect, useRef, useState } from "react";
@@ -67,6 +69,7 @@ const AdminOrderCancellationModal = ({
   onCancellationAttemptFinished,
 }) => {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
 
   const [isSubmittingCancellation, setIsSubmittingCancellation] =
     useState(false);
@@ -146,7 +149,7 @@ const AdminOrderCancellationModal = ({
    */
   const notifyCancellationAttemptFinished = async () => {
     try {
-      await onCancellationAttemptFinished?.();
+      await Promise.all([onCancellationAttemptFinished?.(), invalidateAppointmentCalendar(queryClient)]);
     } catch (error) {
       console.error("Failed to refresh reservation data:", error);
     }

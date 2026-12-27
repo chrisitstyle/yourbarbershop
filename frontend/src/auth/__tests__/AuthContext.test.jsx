@@ -1,3 +1,4 @@
+import { queryClient } from "../../queryClient";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useContext } from "react";
@@ -133,4 +134,28 @@ describe("AuthContext", () => {
     expect(localStorage.removeItem).toHaveBeenCalledWith("token");
     expect(localStorage.removeItem).toHaveBeenCalledWith("user");
   });
+});
+
+it("aborts pending calendar queries and purges cached ranges when the user or role changes", async () => {
+  authService.refreshSession.mockResolvedValueOnce({ id: 35, role: "ADMIN", accessToken: "fixture" });
+  authService.loginUser.mockResolvedValueOnce({ id: 35, role: "USER", accessToken: "fixture-2" });
+  const { result } = renderHook(() => useContext(AuthContext), { wrapper: AuthProvider });
+  await waitFor(() => expect(result.current.user?.role).toBe("ADMIN"));
+  const old = ["adminAppointmentCalendar", 35, "ADMIN", "2026-12-28", "2026-12-29"];
+  const cached = ["adminAppointmentCalendar", 35, "ADMIN", "2026-12-29", "2026-12-30"];
+  let finish;
+  let signal;
+  const response = queryClient.fetchQuery({
+    queryKey: old,
+    queryFn: (context) => {
+      signal = context.signal;
+      return new Promise((resolve) => { finish = resolve; });
+    },
+  }).catch((error) => error);
+  queryClient.setQueryData(cached, { appointments: [] });
+  await act(() => result.current.login("fixture@example.invalid", "fixture"));
+  expect(signal.aborted).toBe(true);
+  finish({ appointments: [{ id: "late" }] });
+  await response;
+  expect(queryClient.getQueriesData({ queryKey: ["adminAppointmentCalendar"] })).toHaveLength(0);
 });
