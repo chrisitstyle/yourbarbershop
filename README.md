@@ -1127,6 +1127,11 @@ Open **Appointment calendar** in the administrator panel at `/adminpanel/calenda
 
 On narrow screens the week scrolls within the calendar with the hour labels pinned, and the month shows appointment counts. Expand the appointment list to read the complete information for compact cards. Hatched intervals indicate the booked buffer in day and week views.
 
+Calendar filters apply to all views and the grouped appointment list. The service filter uses the names stored at booking within the current date range. Show cancelled appointments to include them in the results. They appear in a separate row above the timed grid and never block availability.
+
+`POST /admin/appointments/calendar/search` accepts the same date bounds in JSON with optional search text and filters. Search text stays in the request body. Results contain compact appointments and the service options for the range. Opening an appointment fetches `GET /admin/appointments/calendar/{type}/{id}`, where the type is `order` or `guest-order`. The details panel displays the booked price, duration and buffer, and any contact and payment information on record. Both endpoints require ADMIN and return `Cache-Control: no-store`.
+
+
 Flyway V17 adds a non-unique visit_date index to each reservation table so the calendar can use date range scans as appointment history grows.
 
 For local verification use the DEV profile with a disposable MySQL database and Valkey, then verify the calendar after placing and cancelling a fictional pay-at-salon reservation.

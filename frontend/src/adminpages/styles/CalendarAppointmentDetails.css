@@ -1,0 +1,162 @@
+.appointment-calendar-filters { margin-top: .75rem; }
+.appointment-calendar-filter-bar { display: flex; flex-wrap: wrap; gap: .45rem; }
+.appointment-calendar-filter-bar .btn { display: inline-flex; gap: .35rem; align-items: center; min-height: 40px; }
+.appointment-calendar-search {
+  display: flex; align-items: center; gap: .5rem; min-width: 0;
+  flex: 1 1 15rem; max-width: 30rem; min-height: 40px;
+  padding-inline: .65rem; border: 1px solid var(--bs-border-color);
+  border-radius: .48rem; background: var(--bs-body-bg);
+}
+.appointment-calendar-search svg { flex: none; color: var(--bs-secondary-color); }
+.appointment-calendar-search input {
+  flex: 1; min-width: 0; border: 0; background: transparent; color: inherit; outline: none;
+}
+.appointment-calendar-search:focus-within { outline: 2px solid var(--calendar-link); outline-offset: 2px; }
+.appointment-calendar-search input:focus-visible { outline: none; }
+.appointment-calendar-filter-fields:not([hidden]) {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .65rem; padding: .8rem; margin-top: .5rem; border: 1px solid var(--bs-border-color);
+  border-radius: .6rem; background: var(--bs-tertiary-bg);
+}
+.appointment-calendar-filter-fields label { min-width: 0; font-size: .85rem; }
+.appointment-calendar-filter-fields select { margin-top: .25rem; }
+.appointment-calendar-cancelled-toggle { display: flex; align-items: center; gap: .5rem; }
+.appointment-calendar-cancelled-toggle input { margin-top: 0; }
+.appointment-calendar-cancelled-toggle input:checked {
+  background-color: var(--calendar-link); border-color: var(--calendar-link);
+}
+.appointment-calendar-cancelled-toggle input:focus-visible {
+  outline: 2px solid var(--calendar-link); outline-offset: 2px; box-shadow: none;
+}
+.appointment-calendar-filter-bar .btn { --bs-btn-color: var(--bs-body-color); }
+.appointment-calendar-filter-toggle[aria-expanded="true"] {
+  --bs-btn-color: var(--calendar-accent-ink);
+  --bs-btn-bg: var(--calendar-accent);
+  --bs-btn-border-color: var(--calendar-accent);
+  --bs-btn-hover-color: var(--calendar-accent-ink);
+  --bs-btn-hover-bg: var(--calendar-accent);
+  --bs-btn-hover-border-color: var(--calendar-accent);
+  --bs-btn-active-color: var(--calendar-accent-ink);
+  --bs-btn-active-bg: var(--calendar-accent);
+  --bs-btn-active-border-color: var(--calendar-accent);
+}
+.appointment-calendar-filter-toggle .appointment-calendar-list-count {
+  min-inline-size: 1.25rem;
+  padding-inline: .28rem;
+  background: var(--calendar-accent);
+  color: var(--calendar-accent-ink);
+}
+.appointment-calendar-filter-toggle[aria-expanded="true"] .appointment-calendar-list-count {
+  background: color-mix(in srgb, var(--calendar-accent) 78%, var(--calendar-accent-ink));
+}
+@container calendar-workspace (width < 36rem) {
+  .appointment-calendar-search { flex-basis: 9rem; }
+  .appointment-calendar-filter-reset span { display: none; }
+}
+
+.appointment-calendar-status-ANULOWANE {
+  --calendar-status: #64748b;
+  --calendar-tint: #f1f5f9;
+  --calendar-status-text: #475569;
+}
+[data-bs-theme="dark"] .appointment-calendar-status-ANULOWANE {
+  --calendar-status: #94a3b8;
+  --calendar-tint: #222b38;
+  --calendar-status-text: #cbd5e1;
+}
+.appointment-calendar-grid .appointment-calendar-event[role="button"] { cursor: pointer; }
+.appointment-calendar-grid .appointment-calendar-event[role="button"]:hover {
+  background: color-mix(in srgb, var(--calendar-tint), var(--calendar-status) 12%);
+}
+.appointment-calendar-grid .appointment-calendar-event[role="button"]:focus-visible {
+  outline: 2px solid var(--calendar-link); outline-offset: -2px;
+}
+.appointment-calendar-grid .appointment-calendar-event.appointment-calendar-cancelled-row-event {
+  container-type: normal;
+  border-style: dashed;
+  margin-block: 1px;
+}
+.appointment-calendar-grid .appointment-calendar-cancelled-row-event .appointment-calendar-visit-layout {
+  min-block-size: 24px;
+}
+.appointment-calendar-extra-visits {
+  --fc-classic-background: var(--bs-body-bg);
+  --fc-classic-foreground: var(--bs-body-color);
+  --fc-classic-muted: var(--bs-tertiary-bg);
+  --fc-classic-border: var(--bs-border-color);
+  --fc-classic-strong-border: var(--bs-border-color);
+  border-color: var(--bs-border-color);
+  --fc-classic-popover-radius: .55rem;
+}
+.appointment-calendar-extra-visits .appointment-calendar-cancelled-row-event {
+  border: 1px solid color-mix(in srgb, var(--calendar-status) 28%, transparent);
+  border-inline-start: 2px solid color-mix(in srgb, var(--calendar-status) 65%, transparent);
+  background: var(--calendar-tint);
+  color: var(--calendar-status-text);
+  min-block-size: 24px;
+  margin-block: 0 3px;
+}
+.calendar-list-groups { max-block-size: 28rem; overflow: auto; }
+.calendar-list-groups h3 {
+  margin: 0; padding: .5rem .3rem; background: var(--bs-tertiary-bg); font-size: .86rem; font-weight: 650;
+}
+.appointment-calendar-list .calendar-list-groups ul { max-block-size: none; overflow: visible; }
+.appointment-calendar-list .calendar-list-groups li { padding: 0; }
+.calendar-list-visit {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .75rem;
+  inline-size: 100%; padding: .55rem; border: 0; min-height: 40px;
+  color: inherit; background: transparent; text-align: start;
+}
+.calendar-list-visit:hover { background: var(--bs-tertiary-bg); }
+
+.calendar-details-sheet { --bs-offcanvas-width: 460px; --sheet-accent: #815516; }
+[data-bs-theme="dark"] .calendar-details-sheet { --sheet-accent: #ebbd7a; }
+@media (max-width: 575px) { .calendar-details-sheet { --bs-offcanvas-width: 100vw; } }
+.calendar-details-sheet .offcanvas-header { border-block-end: 1px solid var(--bs-border-color); }
+.calendar-details-sheet h2 { font-size: 1.28rem; font-weight: 650; }
+.calendar-sheet-section { padding: 0 .1rem 1rem; margin-bottom: 1rem; border-block-end: 1px solid var(--bs-border-color); }
+.calendar-sheet-section:last-child { border-block-end: 0; }
+.calendar-sheet-section h3 { display: flex; gap: .5rem; align-items: center; font-size: 1rem; font-weight: 650; }
+.calendar-sheet-section h3 svg { color: var(--sheet-accent); flex: none; }
+.calendar-sheet-section p { margin-bottom: .35rem; overflow-wrap: anywhere; }
+.calendar-sheet-name { font-weight: 650; }
+.calendar-sheet-label, .calendar-sheet-section dt { color: var(--bs-secondary-color); font-size: .83rem; }
+.calendar-sheet-contact {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem;
+  align-items: center; min-height: 40px; margin-top: .5rem;
+}
+.calendar-sheet-contact span, .calendar-sheet-contact a { display: block; overflow-wrap: anywhere; }
+.calendar-sheet-contact a { color: var(--sheet-accent); }
+.calendar-sheet-contact button {
+  min-width: 36px;
+  min-height: 36px;
+  --bs-btn-color: var(--sheet-accent);
+  --bs-btn-hover-color: var(--sheet-accent);
+  --bs-btn-hover-bg: var(--bs-tertiary-bg);
+  --bs-btn-hover-border-color: var(--sheet-accent);
+}
+.calendar-sheet-meta-badge {
+  display: inline-block;
+  padding: .12rem .5rem;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: .83rem;
+  line-height: 1.35;
+}
+.calendar-sheet-feedback { margin-top: .3rem; color: var(--bs-secondary-color); font-size: .83rem; }
+.calendar-sheet-status {
+  display: inline-flex; padding: .2rem .55rem; border: 1px solid var(--calendar-status);
+  border-radius: 999px; background: var(--calendar-tint); color: var(--calendar-status-text); font-size: .83rem;
+}
+.calendar-sheet-section dl { margin-bottom: 0; }
+.calendar-sheet-section dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .7rem; }
+.calendar-sheet-section dt { font-weight: 550; }
+.calendar-sheet-section dd { margin-bottom: .35rem; overflow-wrap: anywhere; }
+.calendar-sheet-error { margin-bottom: 1rem; }
+.calendar-details-skeleton > div { margin-block: 1rem 1.7rem; }
+.calendar-details-skeleton i {
+  display: block; width: 75%; height: .75rem; margin-block: .7rem;
+  border-radius: .35rem; background: var(--bs-secondary-bg);
+}
+.calendar-details-skeleton i:first-child { width: 42%; height: 1rem; }
+.calendar-details-sheet :focus-visible { outline: 2px solid var(--sheet-accent); outline-offset: 2px; }
