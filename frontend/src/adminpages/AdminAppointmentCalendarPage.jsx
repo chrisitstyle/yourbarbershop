@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,13 +12,16 @@ import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
 import "@fullcalendar/react/themes/classic/palette.css";
 import "./styles/AdminAppointmentCalendar.css";
+import "./styles/CalendarAppointmentDetails.css";
 
 import { useAuth } from "../auth/AuthContextValue";
 import { SALON_TIME_ZONE } from "../api/dataParser";
 import useSalonTime from "../hooks/useSalonTime";
-import { appointmentCalendarOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
+import { appointmentCalendarOptions, appointmentDetailsOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import AdminNavigation from "./AdminNavigation";
 import CalendarToolbar from "./CalendarToolbar";
+import CalendarFilters from "./CalendarFilters";
+import CalendarAppointmentDetailsSheet from "./CalendarAppointmentDetailsSheet";
 import { AppointmentList, CalendarLegend, VisitContent } from "./CalendarAppointmentPresentation";
 import {
   calendarEvents, calendarPeriod, calendarTitle, calendarViews, dateFromCalendar, hasSkippedTime,
@@ -28,6 +31,8 @@ import {
 const plugins = [classic, dayGrid, timeGrid];
 const locales = [polish];
 const emptyAppointments = [];
+const initialSelection = { criteria: {}, revision: 0 };
+let filterRevision = 0;
 const calendarLayoutWidth = (width) => width < 576 ? 0 : width < 720 ? 576 : 720;
 const subscribeOnline = (callback) => onlineManager.subscribe(callback);
 const isOnline = () => onlineManager.isOnline();
@@ -45,17 +50,34 @@ function CalendarSchedule({ width, user }) {
   const compactMonth = width < 576;
   const [accessDenied, setAccessDenied] = useState(false);
   const queryClient = useQueryClient();
-  const query = useQuery(appointmentCalendarOptions(user, period, accessDenied));
-  const forbidden = accessDenied || query.error?.status === 403 || query.error?.status === 401;
+  const [selection, setSelection] = useState(initialSelection);
+  const [selectedId, setSelectedId] = useState(null);
+  const returnFocus = useRef(null);
+  const revealCancelled = useRef(false);
+  const applyFilters = useCallback((patch) => {
+    if (!patch || "includeCancelled" in patch) revealCancelled.current = Boolean(patch?.includeCancelled);
+    const revision = ++filterRevision;
+    setSelection((previous) => {
+      const criteria = patch ? Object.fromEntries(
+        Object.entries({ ...previous.criteria, ...patch }).filter(([, value]) => Boolean(value)),
+      ) : {};
+      if (JSON.stringify(criteria) === JSON.stringify(previous.criteria)) return previous;
+      return Object.keys(criteria).length ? { criteria, revision } : initialSelection;
+    });
+  }, []);
+  const query = useQuery(appointmentCalendarOptions(user, period, accessDenied, selection));
+  const details = useQuery(appointmentDetailsOptions(user, selectedId, accessDenied));
+  const forbidden = accessDenied || [query.error?.status, details.error?.status].some((status) => status === 401 || status === 403);
   const online = useSyncExternalStore(subscribeOnline, isOnline, isOnline);
   const data = forbidden ? undefined : query.data;
   const appointments = data?.appointments ?? emptyAppointments;
+  const showCancelledRow = view !== "month" && appointments.some((visit) => visit.appointmentStatus === "ANULOWANE");
   const timeZone = data?.timeZone ?? SALON_TIME_ZONE;
   const schedule = data?.openingHours;
   const counts = useMemo(() => view === "month" && compactMonth ? monthCounts(period, appointments) : {},
     [view, compactMonth, period, appointments]);
-  const events = useMemo(() => calendarEvents(appointments, view, compactMonth, timeZone),
-    [appointments, view, compactMonth, timeZone]);
+  const events = useMemo(() => calendarEvents(appointments, view, compactMonth, timeZone, period),
+    [appointments, view, compactMonth, timeZone, period]);
   const businessHours = useMemo(() => {
     if (!schedule) return false;
     const days = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -112,6 +134,12 @@ function CalendarSchedule({ width, user }) {
     grid.scrollTop += slot.getBoundingClientRect().top - grid.getBoundingClientRect().top - headerHeight;
   }, [data, bounds, date, now, today, view]);
 
+  useLayoutEffect(() => {
+    if (!data || !showCancelledRow || !revealCancelled.current) return;
+    revealCancelled.current = false;
+    gridRef.current.scrollTop = 0;
+  }, [data, showCancelledRow]);
+
   function navigate(nextView, nextDate, focus = false) {
     if (nextView === view && nextDate === date) return;
     focusDate.current = focus;
@@ -125,6 +153,17 @@ function CalendarSchedule({ width, user }) {
     navigate("day", dateFromCalendar(day), true);
   }
 
+  function openAppointment(id, trigger) {
+    returnFocus.current = trigger;
+    setSelectedId(id);
+  }
+
+  function restoreAppointmentFocus() {
+    const trigger = returnFocus.current;
+    returnFocus.current = null;
+    (trigger?.isConnected ? trigger : titleRef.current)?.focus({ preventScroll: true });
+  }
+
   const title = calendarTitle(period, view, locale);
   const hasSkippedVisit = appointments.some((visit) => hasSkippedTime(visit, timeZone));
   const showError = query.isError && online && !forbidden;
@@ -134,11 +173,16 @@ function CalendarSchedule({ width, user }) {
       <CalendarToolbar view={view} title={title} titleRef={titleRef}
         onNavigate={(step) => navigate(view, stepCalendarDate(date, view, step))}
         onToday={() => navigate(view, today)} onView={(nextView) => navigate(nextView, date)}
-        onRefresh={forbidden || !online ? undefined : () => void query.refetch()}
-        refreshing={query.isFetching} refreshDisabled={forbidden || !online} />
+        onRefresh={forbidden || !online ? undefined : () => {
+          void query.refetch();
+          if (selectedId) void details.refetch();
+        }}
+        refreshing={query.isFetching || Boolean(selectedId && details.isFetching)} refreshDisabled={forbidden || !online} />
+      {!forbidden && <CalendarFilters criteria={selection.criteria} serviceNames={data?.serviceNames}
+        onApply={applyFilters} locale={locale} />}
       <div className="appointment-calendar-message" aria-live="polite">
         {forbidden ? label("forbidden") : !online ? label("offline") : showError ? label("error")
-          : query.isPending ? label("loading") : appointments.length === 0 ? label("empty") : null}
+          : query.isPending ? label("loading") : appointments.length === 0 ? label(selection.revision ? "noResults" : "empty") : null}
         {data && (!online || showError) && " " + label("lastUpdated", {
           time: new Intl.DateTimeFormat(locale, { timeZone, dateStyle: "short", timeStyle: "short" }).format(query.dataUpdatedAt),
         })}
@@ -152,7 +196,7 @@ function CalendarSchedule({ width, user }) {
             <FullCalendar ref={calendar} plugins={plugins} locales={locales} locale={locale === "pl" ? "pl" : "en"}
               initialView={calendarViews[initialLocation.view]} initialDate={initialLocation.date}
               timeZone={timeZone} headerToolbar={false}
-              firstDay={1} fixedWeekCount={false} showNonCurrentDates allDaySlot={false}
+              firstDay={1} fixedWeekCount={false} showNonCurrentDates allDaySlot={showCancelledRow} allDayText={label("cancelledRow")}
               height="auto" aspectRatio={2.2}
               slotMinTime={bounds ? timeLabel(bounds.min) : "00:00"}
               slotMaxTime={bounds ? timeLabel(bounds.max) : "24:00"}
@@ -163,11 +207,19 @@ function CalendarSchedule({ width, user }) {
               scrollTimeReset={false} eventMinHeight={0} slotEventOverlap={false}
               nowIndicator nowIndicatorSnap={false} businessHours={businessHours}
               nowIndicatorLineClass="appointment-calendar-now-line" nowIndicatorHeaderClass="appointment-calendar-now-marker"
-              dayMaxEvents={3} eventDisplay={view === "month" ? "block" : "auto"} eventOrder="start,id" eventOrderStrict nextDayThreshold="00:00"
+              dayMaxEvents={3} eventDisplay={view === "month" ? "block" : "auto"} eventOrder="visitStart,start,id" eventOrderStrict nextDayThreshold="00:00"
               navLinks navLinkDayClick={goToDay}
               navLinkHint={label("openDay", { date: "$0" })}
-              moreLinkClass="appointment-calendar-more" moreLinkText={(count) => label("more", { count })}
-              moreLinkClick={({ date: day }) => { goToDay(day); return calendarViews.day; }}
+              popoverClass="appointment-calendar-extra-visits" moreLinkClass="appointment-calendar-more" moreLinkText={(count) => label("more", { count })}
+              moreLinkClick={({ date: day }) => {
+                if (view !== "month") return "popover";
+                goToDay(day);
+                return calendarViews.day;
+              }}
+              eventClick={({ event, el }) => {
+                const appointment = event.extendedProps.appointment;
+                if (appointment) openAppointment(appointment.id, el);
+              }}
               events={events}
               dayCellClass={({ date: day }) => hoursForDate(schedule, dateFromCalendar(day))?.closed ? "appointment-calendar-closed" : ""}
               dayLaneClass={({ date: day }) => hoursForDate(schedule, dateFromCalendar(day))?.closed ? "appointment-calendar-closed" : ""}
@@ -207,13 +259,17 @@ function CalendarSchedule({ width, user }) {
                 </span>;
               }}
               eventClass={({ event }) => event.extendedProps.appointment
-                ? "appointment-calendar-event appointment-calendar-status-" + event.extendedProps.appointment.appointmentStatus : ""}
+                ? "appointment-calendar-event appointment-calendar-status-" + event.extendedProps.appointment.appointmentStatus
+                  + (event.allDay ? " appointment-calendar-cancelled-row-event" : "") : ""}
               eventInnerClass="appointment-calendar-event-main" backgroundEventClass="appointment-calendar-buffer"
-              eventContent={({ event }) => event.extendedProps.appointment ? <VisitContent appointment={event.extendedProps.appointment} month={view === "month"} t={t} /> : null}
+              eventContent={({ event }) => event.extendedProps.appointment ? <VisitContent appointment={event.extendedProps.appointment} month={view === "month" || event.allDay} t={t} /> : null}
             />
           </div>
-          <CalendarLegend t={t} showBuffer={view !== "month"} />
-          {appointments.length > 0 && <AppointmentList appointments={appointments} timeZone={timeZone} locale={locale} t={t} />}
+          <CalendarLegend t={t} showBuffer={view !== "month"} showCancelled={selection.criteria.includeCancelled} />
+          {appointments.length > 0 && <AppointmentList appointments={appointments} timeZone={timeZone} locale={locale} t={t}
+            period={period} onOpen={openAppointment} />}
+          <CalendarAppointmentDetailsSheet show={Boolean(selectedId)} query={details} locale={locale} online={online}
+            onHide={() => setSelectedId(null)} onExited={restoreAppointmentFocus} />
         </>
       )}
     </>

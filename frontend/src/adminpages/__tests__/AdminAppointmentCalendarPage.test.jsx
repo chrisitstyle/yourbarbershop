@@ -1,14 +1,14 @@
 import { focusManager, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { appointmentCalendarOptions } from "../../hooks/appointmentCalendarQueries";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import AdminAppointmentCalendarPage from "../AdminAppointmentCalendarPage";
 import { VisitContent } from "../CalendarAppointmentPresentation";
-import { getAppointmentCalendar } from "../../api/appointmentCalendarService";
+import { getAppointmentCalendar, getAppointmentDetails } from "../../api/appointmentCalendarService";
 
-vi.mock("../../api/appointmentCalendarService", () => ({ getAppointmentCalendar: vi.fn() }));
+vi.mock("../../api/appointmentCalendarService", () => ({ getAppointmentCalendar: vi.fn(), getAppointmentDetails: vi.fn() }));
 vi.mock("../../auth/AuthContextValue", () => ({ useAuth: () => ({ user: { id: 1, role: "ADMIN" } }) }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ i18n: { resolvedLanguage: "en" }, t: (key) => key.split(".").at(-1) }),
@@ -39,6 +39,7 @@ function start(search) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addListener() {}, removeListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   getAppointmentCalendar.mockResolvedValue(empty);
 });
@@ -136,4 +137,68 @@ it("displays the mobile month count once per visit and omits the buffer legend",
   expect(container.querySelector(".appointment-calendar-buffer-key")).not.toBeInTheDocument();
   expect(container.querySelector(".appointment-calendar-buffer")).not.toBeInTheDocument();
   expect(getAppointmentCalendar).toHaveBeenCalledTimes(1);
+});
+
+it("debounces customer search without storing contact data in the location or cache key", async () => {
+  const user = userEvent.setup();
+  const { client } = start("?view=day&date=2026-12-28");
+  await waitFor(() => expect(getAppointmentCalendar).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole("button", { name: "filters" })).toHaveAttribute("aria-expanded", "false");
+  await user.type(screen.getByRole("searchbox"), "jan@example.com");
+  expect(getAppointmentCalendar).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(getAppointmentCalendar).toHaveBeenCalledTimes(2));
+  expect(getAppointmentCalendar.mock.lastCall[2]).toEqual({ query: "jan@example.com" });
+  expect(screen.getByText("?view=day&date=2026-12-28")).toBeInTheDocument();
+  expect(JSON.stringify(client.getQueryCache().getAll().map(({ queryKey }) => queryKey))).not.toContain("jan@example.com");
+});
+
+it("loads details only on opening a visit and restores focus on Escape", async () => {
+  const user = userEvent.setup();
+  getAppointmentCalendar.mockResolvedValue({ ...empty, appointments: [visit] });
+  getAppointmentDetails.mockResolvedValue({
+    ...visit, customer: { firstName: "Jan", lastName: "Kowal", email: "jan@example.com", phone: "500600700" },
+    customerType: "GUEST", bookedPrice: 49, currency: "PLN", durationMinutes: 15, bufferMinutes: 10,
+  });
+  start("?view=day&date=2026-12-28");
+  const trigger = await within(screen.getByRole("region", { name: /December/ })).findByRole("button", { name: /Jan K.*NOWE/ });
+  expect(getAppointmentDetails).not.toHaveBeenCalled();
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const dialog = await screen.findByRole("dialog", { name: "details" });
+  expect(await screen.findByRole("link", { name: "jan@example.com" })).toHaveAttribute("href", "mailto:jan@example.com");
+  expect(dialog).toHaveTextContent("Jan Kowal");
+  expect(getAppointmentDetails).toHaveBeenCalledTimes(1);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("shows cancelled visits above the time grid without a buffer", async () => {
+  const cancelled = { ...visit, appointmentStatus: "ANULOWANE" };
+  getAppointmentCalendar.mockImplementation((_, _signal, filters) =>
+    Promise.resolve({ ...empty, appointments: filters.includeCancelled ? [cancelled] : [] }));
+  const user = userEvent.setup();
+  const { container } = start("?view=week&date=2026-12-28");
+  await user.click(screen.getByRole("button", { name: "filters" }));
+  await user.click(screen.getByRole("checkbox", { name: "includeCancelled" }));
+  expect(await screen.findByText("cancelledRow")).toBeInTheDocument();
+  expect(container.querySelector(".appointment-calendar-cancelled-row-event")).toBeInTheDocument();
+  expect(container.querySelector(".appointment-calendar-buffer")).not.toBeInTheDocument();
+});
+it("opens a five-minute visit from the grouped list and cancels its pending details request", async () => {
+  const short = { ...visit, end: "2026-12-28T09:05:00", blockedUntil: "2026-12-28T09:05:00" };
+  getAppointmentCalendar.mockResolvedValue({ ...empty, appointments: [short] });
+  getAppointmentDetails.mockImplementation(() => new Promise(() => {}));
+  const user = userEvent.setup();
+  start("?view=day&date=2026-12-28");
+  const list = (await screen.findByText("list")).closest("details");
+  await user.click(list.querySelector("summary"));
+  expect(within(list).getByRole("heading", { name: /Monday/ })).toBeVisible();
+  const trigger = within(list).getByRole("button", { name: /09:05.*Jan K/ });
+  await user.click(trigger);
+  expect(await screen.findByText("detailsLoading")).toBeInTheDocument();
+  const [id, signal] = getAppointmentDetails.mock.lastCall;
+  expect(id).toBe(short.id);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(signal.aborted).toBe(true));
+  await waitFor(() => expect(trigger).toHaveFocus());
 });

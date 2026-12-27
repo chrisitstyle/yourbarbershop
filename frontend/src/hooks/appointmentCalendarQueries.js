@@ -1,19 +1,42 @@
-import { getAppointmentCalendar } from "../api/appointmentCalendarService";
+import { getAppointmentCalendar, getAppointmentDetails } from "../api/appointmentCalendarService";
 
 export const appointmentCalendarKey = ["adminAppointmentCalendar"];
 
-export function appointmentCalendarOptions(user, range, accessDenied) {
+const denied = (error) => error?.status === 401 || error?.status === 403;
+const refreshOptions = {
+  staleTime: 30_000,
+  refetchInterval: (query) => denied(query.state.error) || query.state.error?.status === 404 ? false : 60_000,
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
+  refetchOnReconnect: true,
+  retry: (count, error) => count < 1 && (!error.status || error.status >= 500),
+};
+
+export function appointmentCalendarOptions(user, range, accessDenied, selection) {
+  const revision = selection?.revision;
   return {
-    queryKey: accessDenied ? ["appointmentCalendarAccessDenied"] : [...appointmentCalendarKey, user?.id, user?.role, range.from, range.to],
-    queryFn: ({ signal }) => getAppointmentCalendar(range, signal),
+    ...refreshOptions,
+    queryKey: accessDenied
+      ? ["appointmentCalendarAccessDenied"]
+      : [...appointmentCalendarKey, user?.id, user?.role, range.from, range.to, ...(revision ? [revision] : [])],
+    queryFn: ({ signal }) => selection
+      ? getAppointmentCalendar(range, signal, selection.criteria)
+      : getAppointmentCalendar(range, signal),
     enabled: user?.role === "ADMIN" && !accessDenied,
-    staleTime: 30_000,
     gcTime: 300_000,
-    refetchInterval: (query) => query.state.error?.status === 401 || query.state.error?.status === 403 ? false : 60_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
-    retry: (count, error) => count < 1 && (!error.status || error.status >= 500),
+  };
+}
+
+export function appointmentDetailsOptions(user, id, accessDenied) {
+  return {
+    ...refreshOptions,
+    queryKey: id && !accessDenied
+      ? [...appointmentCalendarKey, "details", user?.id, user?.role, id]
+      : ["appointmentCalendarDetailsClosed"],
+    queryFn: ({ signal }) => getAppointmentDetails(id, signal),
+    enabled: Boolean(id) && user?.role === "ADMIN" && !accessDenied,
+    gcTime: 0,
+    staleTime: 0,
   };
 }
 

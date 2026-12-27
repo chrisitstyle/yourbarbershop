@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -20,12 +21,15 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class AdminAppointmentCalendarIntegrationTest extends BaseIntegrationTest {
     private static final String PATH = "/admin/appointments/calendar";
+    private static final String RANGE = "\"from\":\"2026-12-28\",\"to\":\"2026-12-29\"";
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private WebApplicationContext context;
@@ -48,6 +52,62 @@ class AdminAppointmentCalendarIntegrationTest extends BaseIntegrationTest {
     void deniesCustomerAccess() throws Exception {
         mvc.perform(get(PATH).param("from", "2026-12-28").param("to", "2026-12-29"))
                 .andExpect(status().isForbidden());
+        mvc.perform(post(PATH + "/search").contentType(MediaType.APPLICATION_JSON).content("{" + RANGE + "}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(PATH + "/guest-order/42001")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deniesAnonymousSearchAndDetails() throws Exception {
+        mvc.perform(post(PATH + "/search").contentType(MediaType.APPLICATION_JSON).content("{" + RANGE + "}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(PATH + "/order/42001")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void searchesWithinTheRangeAndKeepsContactDataOutOfTheResponse() throws Exception {
+        insertGuest(42011, "2026-12-28 10:00:00", 35, 10, "NOWE");
+        insertGuest(42012, "2026-12-28 11:00:00", 35, 10, "ANULOWANE");
+        insertGuest(42013, "2026-12-27 23:20:00", 35, 10, "ANULOWANE");
+        jdbc.update("UPDATE guest_order SET firstname='Łukasz', phonenumber='+48 500-600-700' WHERE id_guest_order=42011");
+        mvc.perform(post(PATH + "/search").contentType(MediaType.APPLICATION_JSON)
+                        .content("{" + RANGE + ",\"query\":\"lukasz kow\",\"serviceName\":\"Cut\",\"paymentMethod\":\"MISSING\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.appointments.length()").value(1))
+                .andExpect(jsonPath("$.appointments[0].id").value("guest-order:42011"))
+                .andExpect(jsonPath("$.serviceNames[0]").value("Cut"))
+                .andExpect(content().string(not(containsString("calendar@example.com"))))
+                .andExpect(content().string(not(containsString("500-600-700"))));
+        verify(jdbcClient, times(1)).sql(contains("UNION ALL"));
+        mvc.perform(post(PATH + "/search").contentType(MediaType.APPLICATION_JSON)
+                        .content("{" + RANGE + ",\"query\":\"500 600 700\",\"includeCancelled\":true,\"appointmentStatus\":\"ANULOWANE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.appointments.length()").value(1))
+                .andExpect(jsonPath("$.appointments[0].id").value("guest-order:42012"))
+                .andExpect(jsonPath("$.appointments[0].blockedUntil").value("2026-12-28T11:35:00"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void validatesSearchWithoutEchoingTheQueryAndReadsOnlyRequestedDetails() throws Exception {
+        insertGuest(42021, "2026-12-28 11:00:00", 35, 10, "ANULOWANE");
+        String query = "sensitive".repeat(16);
+        mvc.perform(post(PATH + "/search").contentType(MediaType.APPLICATION_JSON)
+                        .content("{" + RANGE + ",\"query\":\"" + query + "\"}"))
+                .andExpect(status().isBadRequest()).andExpect(content().string(not(containsString(query))));
+        mvc.perform(get(PATH + "/guest-order/42021"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.customerType").value("GUEST"))
+                .andExpect(jsonPath("$.customer.email").value("calendar@example.com"))
+                .andExpect(jsonPath("$.durationMinutes").value(35))
+                .andExpect(jsonPath("$.bufferMinutes").value(10))
+                .andExpect(jsonPath("$.bookedPrice").value(49))
+                .andExpect(jsonPath("$.appointmentStatus").value("ANULOWANE"))
+                .andExpect(jsonPath("$.paymentStatus").doesNotExist());
+        mvc.perform(get(PATH + "/order/42021")).andExpect(status().isNotFound());
     }
 
     @ParameterizedTest

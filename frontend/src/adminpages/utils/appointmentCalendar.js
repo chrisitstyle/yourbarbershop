@@ -76,6 +76,7 @@ export function timelineBounds(period, schedule, appointments) {
   for (let date = period.from; date < period.to; date = stepCalendarDate(date, "day", 1)) {
     includeHours(hoursForDate(schedule, date));
     for (const appointment of appointments) {
+      if (appointment.appointmentStatus === "ANULOWANE") continue;
       const start = appointment.start;
       const end = appointment.blockedUntil;
       if (start.slice(0, 10) > date || end <= date + "T00:00:00") continue;
@@ -99,18 +100,30 @@ export function hasSkippedTime(appointment, timeZone = SALON_TIME_ZONE) {
   });
 }
 
-export function calendarEvents(appointments, view, compactMonth, timeZone) {
+export function calendarEvents(appointments, view, compactMonth, timeZone, period) {
   if (view === "month" && compactMonth) return [];
   return appointments.flatMap((appointment) => {
+    if (appointment.appointmentStatus === "ANULOWANE" && view !== "month") {
+      const markers = [];
+      const startDay = appointment.start.slice(0, 10);
+      let day = period && period.from > startDay ? period.from : startDay;
+      while ((!period || day < period.to) && day + "T00:00:00" < appointment.end) {
+        markers.push({ id: appointment.id + ":" + day, start: day, allDay: true,
+          interactive: true, title: appointment.customerDisplayName ?? "",
+          extendedProps: { appointment, visitStart: appointment.start } });
+        day = stepCalendarDate(day, "day", 1);
+      }
+      return markers;
+    }
     if (view !== "month" && hasSkippedTime(appointment, timeZone)) return [];
     const visit = { id: appointment.id, start: appointment.start, end: appointment.end,
-      title: appointment.customerDisplayName ?? "", extendedProps: { appointment } };
-    if (view === "month" || appointment.blockedUntil === appointment.end) return [visit];
+      title: appointment.customerDisplayName ?? "", interactive: true, extendedProps: { appointment, visitStart: appointment.start } };
+    if (appointment.appointmentStatus === "ANULOWANE" || view === "month" || appointment.blockedUntil === appointment.end) return [visit];
     return [visit, {
       id: appointment.id + ":buffer",
       start: appointment.end,
       end: appointment.blockedUntil,
-      display: "background",
+      display: "background", interactive: false,
       className: "appointment-calendar-buffer",
     }];
   });
