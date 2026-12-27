@@ -3,15 +3,17 @@ import userService from "../api/userService.js";
 import offerService from "../api/offerService.js";
 import orderService from "../api/orderService.js";
 import guestOrderService from "../api/guestOrderService.js";
+import { invalidateAppointmentCalendar } from "./appointmentCalendarQueries";
 
 // Keep invalidation non-blocking so callers can update the view immediately
-function useAdminListMutation(mutationFn, queryKey, errorMessage, onSuccess) {
+function useAdminListMutation(mutationFn, queryKey, errorMessage, onSuccess, affectsCalendar = false) {
   const queryClient = useQueryClient();
 
   const { mutateAsync } = useMutation({
     mutationFn,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey });
+      if (affectsCalendar) void invalidateAppointmentCalendar(queryClient);
       onSuccess?.();
     },
     onError: (error) => console.error(errorMessage, error),
@@ -47,6 +49,8 @@ export function useUserMutations(onAdded) {
     (id) => userService.deleteUser(id),
     ["users"],
     "Failed to delete user:",
+    undefined,
+    true,
   );
 
   return { addUser, deleteUser };
@@ -57,11 +61,15 @@ export function useOrderMutations() {
     (id) => orderService.deleteOrder(id),
     ["orders"],
     "Failed to delete order:",
+    undefined,
+    true,
   );
   const deleteGuestOrder = useAdminListMutation(
     (id) => guestOrderService.deleteGuestOrder(id),
     ["guestOrders"],
     "Failed to delete guest order:",
+    undefined,
+    true,
   );
 
   return { deleteOrder, deleteGuestOrder };

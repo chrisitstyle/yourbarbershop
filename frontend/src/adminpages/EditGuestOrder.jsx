@@ -1,3 +1,4 @@
+import { invalidateAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -170,6 +171,7 @@ const EditGuestOrder = () => {
       queryClient.invalidateQueries({
         queryKey: ["guestOrders"],
       });
+      void invalidateAppointmentCalendar(queryClient);
 
       toast.success(
         t("admin.messages.editSuccess", "Pomyślnie zapisano zmiany."),

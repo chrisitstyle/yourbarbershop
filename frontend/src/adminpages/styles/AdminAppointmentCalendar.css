@@ -1,0 +1,213 @@
+.appointment-calendar-page {
+  padding: 1.5rem clamp(.75rem, 3vw, 2.5rem);
+  min-width: 0;
+  --calendar-accent: var(--app-accent, #d0a15e);
+  --calendar-border: var(--bs-border-color);
+  --calendar-muted: var(--bs-secondary-color);
+  --calendar-surface: var(--bs-body-bg);
+}
+
+.appointment-calendar-page h1 {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  font-size: clamp(1.35rem, 2.6vw, 2rem);
+  margin: 0 0 1rem;
+}
+
+.appointment-calendar-page h1 svg { color: var(--calendar-accent); }
+
+.appointment-calendar-toolbar {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  gap: .65rem;
+}
+
+.appointment-calendar-toolbar h2 {
+  margin: 0;
+  font-size: clamp(.95rem, 1.5vw, 1.2rem);
+  text-align: center;
+}
+
+.appointment-calendar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+}
+
+.appointment-calendar-controls:last-child { justify-content: flex-end; }
+
+.appointment-calendar-controls button,
+.appointment-calendar-message button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 36px;
+  min-width: 36px;
+  padding: .3rem .6rem;
+  border: 1px solid var(--calendar-border);
+  border-radius: .4rem;
+  background: var(--calendar-surface);
+  color: var(--bs-body-color);
+  font-size: .875rem;
+}
+
+.appointment-calendar-controls button:hover,
+.appointment-calendar-message button:hover { border-color: var(--calendar-accent); }
+
+.appointment-calendar-controls button[aria-pressed="true"] {
+  color: #20170d;
+  background: var(--calendar-accent);
+  border-color: var(--calendar-accent);
+}
+
+.appointment-calendar-page :focus-visible {
+  outline: 2px solid var(--bs-emphasis-color);
+  outline-offset: 2px;
+}
+
+.appointment-calendar-message {
+  min-height: 1.6rem;
+  margin: .25rem 0;
+  font-size: .875rem;
+  color: var(--calendar-muted);
+}
+
+.appointment-calendar-message button { margin-inline-start: .5rem; }
+
+.appointment-calendar-grid {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--calendar-border);
+  border-radius: .55rem;
+  background: var(--calendar-surface);
+}
+
+.appointment-calendar-grid[data-loading="true"] { opacity: .63; }
+.appointment-calendar-grid small { display: block; font-size: .7rem; }
+.appointment-calendar-grid[data-calendar-view="month"] td { vertical-align: top; }
+
+.appointment-calendar-status-NOWE { --calendar-status: #245c9f; --calendar-tint: #e7f1ff; }
+.appointment-calendar-status-ZREALIZOWANE { --calendar-status: #236742; --calendar-tint: #e4f4eb; }
+[data-bs-theme="dark"] .appointment-calendar-status-NOWE { --calendar-status: #8dbfff; --calendar-tint: #1c344f; }
+[data-bs-theme="dark"] .appointment-calendar-status-ZREALIZOWANE { --calendar-status: #84d8a8; --calendar-tint: #1c3d32; }
+
+.appointment-calendar-event {
+  border: 0 !important;
+  border-inline-start: 3px solid var(--calendar-status) !important;
+  border-radius: 5px !important;
+  background: var(--calendar-tint) !important;
+  color: var(--bs-body-color) !important;
+  overflow: hidden;
+}
+
+.appointment-calendar-visit {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 .22rem;
+  line-height: 1.2;
+  font-size: .75rem;
+  width: 100%;
+  container-type: inline-size;
+}
+
+.appointment-calendar-visit-first { display: flex; align-items: center; gap: .25rem; min-width: 0; }
+.appointment-calendar-visit-time { font-variant-numeric: tabular-nums; flex: none; }
+.appointment-calendar-visit-name, .appointment-calendar-visit-service {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appointment-calendar-visit-first svg { flex: none; color: var(--calendar-status); }
+.appointment-calendar-grid[data-calendar-view="month"] .appointment-calendar-visit-end { display: none; }
+
+@container (max-width: 115px) {
+  .appointment-calendar-visit-end { display: none; }
+}
+
+.appointment-calendar-buffer, .appointment-calendar-buffer-key {
+  background: color-mix(in srgb, #64748b 38%, transparent) !important;
+  border-block-start: 1px dashed #64748b !important;
+}
+.appointment-calendar-buffer-key { display: inline-block; width: .9rem; height: .7rem; }
+
+.appointment-calendar-closed {
+  background-color: color-mix(in srgb, var(--bs-secondary-bg) 55%, transparent);
+}
+.appointment-calendar-closed-label { color: var(--calendar-muted); }
+
+.appointment-calendar-count {
+  display: block;
+  border-radius: .3rem;
+  padding-inline: .2rem;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-emphasis-color);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.appointment-calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  padding: 0;
+  margin: .75rem 0;
+  list-style: none;
+  font-size: .875rem;
+}
+.appointment-calendar-legend li { display: inline-flex; gap: .3rem; align-items: center; }
+.appointment-calendar-legend svg { color: var(--calendar-status); }
+
+.appointment-calendar-list { margin-block: .6rem; }
+.appointment-calendar-list summary { width: fit-content; padding: .2rem; }
+.appointment-calendar-list li { margin-block: .3rem; overflow-wrap: anywhere; }
+.appointment-calendar-refreshing { animation: appointment-calendar-spin 1.1s linear infinite; }
+
+@keyframes appointment-calendar-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 900px) {
+  .appointment-calendar-toolbar { grid-template-columns: 1fr; }
+  .appointment-calendar-toolbar h2 { text-align: start; }
+  .appointment-calendar-controls:last-child { justify-content: flex-start; }
+  .appointment-calendar-controls button { min-height: 42px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appointment-calendar-refreshing { animation: none; }
+}
+
+.appointment-calendar-grid {
+  --fc-classic-background: var(--calendar-surface);
+  --fc-classic-foreground: var(--bs-body-color);
+  --fc-classic-border: var(--calendar-border);
+  --fc-classic-strong-border: var(--bs-secondary-color);
+  --fc-classic-muted-foreground: var(--calendar-muted);
+  --fc-classic-faint-foreground: var(--calendar-muted);
+  --fc-classic-today: color-mix(in srgb, var(--calendar-accent) 15%, transparent);
+  --fc-classic-now: var(--calendar-accent);
+  --fc-classic-faint: var(--bs-tertiary-bg);
+  --fc-classic-muted: var(--bs-secondary-bg);
+  --fc-classic-background-event-opacity: 100%;
+}
+
+.appointment-calendar-page .admin-menu-button {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.appointment-calendar-grid[data-calendar-view="week"] > :first-child { min-width: 700px; }
+
+.appointment-calendar-grid { --fc-classic-event-contrast: var(--bs-body-color); }
+.appointment-calendar-visit { color: var(--bs-body-color); }
+
+.appointment-calendar-grid:not([data-calendar-view="month"]) {
+  max-height: 640px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.appointment-calendar-grid:focus-visible { outline-offset: -2px; }

@@ -9,6 +9,8 @@ import {
   faMoneyBillTransfer,
 } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
+import { NavLink } from "react-router-dom";
+import { CalendarDays } from "lucide-react";
 
 const menus = [
   {
@@ -91,6 +93,10 @@ const AdminNavigation = ({ activeView, openMenu, onMenuChange, onSelect }) => {
       className="d-flex flex-wrap justify-content-center gap-3 mb-4"
       ref={menuBarRef}
     >
+      <NavLink to="/adminpanel/calendar" className={({ isActive }) => "admin-menu-button" + (isActive ? " active" : "")}>
+        <CalendarDays size={16} className="me-2" aria-hidden="true" />
+        {t("admin.appointmentCalendar.title")}
+      </NavLink>
       {menus.map((menu, menuIndex) => {
         const isActive = menu.actions.some(
           (action) => action.view === activeView,

@@ -1,3 +1,4 @@
+import { appointmentCalendarKey } from "./appointmentCalendarQueries";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getIncident, listIncidents } from "../api/adminIncidentService";
 import { ADMIN_REFUND_HISTORY_QUERY_KEY } from "./useAdminRefunds";
@@ -39,7 +40,7 @@ export function useIncidentAction(kind, id, submit) {
     onSettled: async () => {
       const keys = [detailKey(kind, id), ["paymentIncidents"], ["auditLogs"]];
       if (kind === "late") keys.push(ADMIN_REFUND_HISTORY_QUERY_KEY, ["adminRefundDetails"]);
-      else keys.push(["orders"], ["guestOrders"]);
+      else keys.push(["orders"], ["guestOrders"], appointmentCalendarKey);
       await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
     },
   });

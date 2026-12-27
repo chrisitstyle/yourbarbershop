@@ -1,3 +1,4 @@
+import { invalidateAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -43,6 +44,7 @@ const EditUser = () => {
     onSuccess: () => {
       // invalidate users query cache so tables automatically update
       queryClient.invalidateQueries({ queryKey: ["users"] });
+      void invalidateAppointmentCalendar(queryClient);
       toast.success(t("admin.messages.editSuccess"));
       navigate("/adminpanel");
     },

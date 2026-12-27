@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router-dom";
 import {
   useOfferMutations,
   useOrderMutations,
@@ -19,7 +20,8 @@ import AdminRefundHistory from "./AdminRefundHistory.jsx";
 
 const AdminPanel = () => {
   const { t } = useTranslation();
-  const [activeView, setActiveView] = useState(null);
+  const { state } = useLocation();
+  const [activeView, setActiveView] = useState(state?.adminView ?? null);
   const [linkedIncident, setLinkedIncident] = useState(null);
   const [openMenu, setOpenMenu] = useState(null);
 
