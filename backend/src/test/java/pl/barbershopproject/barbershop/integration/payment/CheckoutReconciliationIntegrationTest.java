@@ -10,12 +10,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -31,6 +33,8 @@ import pl.barbershopproject.barbershop.payment.link.PaymentLinkService;
 import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
 import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutService;
 import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookService;
+import pl.barbershopproject.barbershop.security.UserPrincipal;
+import pl.barbershopproject.barbershop.user.Role;
 
 import java.math.BigDecimal;
 import java.net.http.HttpTimeoutException;
@@ -43,6 +47,8 @@ import java.util.concurrent.TimeUnit;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
 @Sql("/sql/payment/checkout-session-propagation-setup.sql")
 class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
@@ -129,6 +135,52 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
                 : "SELECT order_status FROM guest_order WHERE id_guest_order=900001", String.class)).isEqualTo("ANULOWANE");
         assertThat(slots()).isZero();
         assertThatThrownBy(() -> links.resolveForPayment(ID)).isInstanceOf(PaymentLinkUnavailableException.class);
+    }
+
+    @Test
+    void expiryAtTheDeadlineRacingWithAMoveReleasesTheHoldInBothPublicCalendars() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(SecurityMockMvcConfigurers.springSecurity()).build();
+        long adminId = jdbc.queryForObject("SELECT id_user FROM `user` WHERE email='admin@test.com'", Long.class);
+        var admin = new UserPrincipal(adminId, "admin@test.com", "", Role.ADMIN);
+        var auth = UsernamePasswordAuthenticationToken.authenticated(admin, null, admin.getAuthorities());
+        Payment pending = payment();
+        pending.setCheckoutHoldUntil(clock.instant());
+        pending.setCheckoutNextCheckAt(clock.instant());
+        payments.saveAndFlush(pending);
+        assertThat(payment().getCheckoutHoldUntil()).isEqualTo(clock.instant());
+        assertThat(slots()).isEqualTo(6);
+        // A 30-minute hold at noon excludes 11:45, 12:00 and 12:15 on the public grid.
+        assertPublicAvailability(mvc, false, 40);
+
+        race(scheduler::reconcileDuePayments, () -> assertDoesNotThrow(() ->
+                mvc.perform(MockMvcRequestBuilders.post("/admin/appointments/guest-order/{id}/reschedule", ID)
+                                .with(authentication(auth)).header("Idempotency-Key", "move-during-expiry")
+                                .contentType("application/json").content("""
+                                        {"newStart":"2026-08-04T14:00:00","expectedVersion":0,"sendNotification":false}
+                                        """))
+                        .andExpect(MockMvcResultMatchers.status().isConflict())));
+
+        assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM guest_order WHERE id_guest_order=? AND version=1
+                AND order_status='ANULOWANE' AND visit_date='2026-08-04 12:00:00'
+                """, Integer.class, ID)).isOne();
+        assertThat(slots()).isZero();
+        assertPublicAvailability(mvc, true, 43);
+        api.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    private void assertPublicAvailability(MockMvc mvc, boolean noonAvailable, int startCount) throws Exception {
+        String offerId = jdbc.queryForObject("SELECT id_offer FROM offer WHERE kind='dreadlocks'", String.class);
+        mvc.perform(MockMvcRequestBuilders.get("/appointments/availability")
+                        .param("offerId", offerId).param("date", "2026-08-04"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.slots[12].time").value("12:00"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.slots[12].available").value(noonAvailable));
+        mvc.perform(MockMvcRequestBuilders.get("/appointments/availability/monthly")
+                        .param("offerId", offerId).param("month", "2026-08"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.days[3].availableStartCount").value(startCount));
     }
 
     @Test

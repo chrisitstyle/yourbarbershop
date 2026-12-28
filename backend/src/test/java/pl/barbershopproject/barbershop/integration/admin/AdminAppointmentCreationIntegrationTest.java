@@ -1,8 +1,11 @@
 package pl.barbershopproject.barbershop.integration.admin;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import pl.barbershopproject.barbershop.config.JwtService;
 
@@ -25,15 +28,20 @@ import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.temporal.TemporalAdjusters;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
@@ -43,6 +51,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
@@ -68,7 +77,7 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         offerId = jdbc.queryForObject("SELECT id_offer FROM offer WHERE kind = 'dreadlocks'", Long.class);
         adminId = userId("admin@test.com");
         customerId = userId("johndoe@example.com");
-        monday = LocalDate.now(BUSINESS_ZONE).plusWeeks(1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
+        monday = LocalDate.now(clock.withZone(BUSINESS_ZONE)).plusWeeks(1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
         jdbc.update("UPDATE offer SET duration_minutes = 35, buffer_minutes = 10 WHERE id_offer = ?", offerId);
     }
 
@@ -79,10 +88,7 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(get(stream)).andExpect(status().isUnauthorized());
         mvc.perform(get(stream).with(customer())).andExpect(status().isForbidden());
 
-        var admin = new UserPrincipal(adminId, "admin@test.com", "", Role.ADMIN);
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + stream))
-                .header("Authorization", "Bearer " + jwt.generateAccessToken(admin))
-                .header("Accept", "text/event-stream").build();
+        var request = calendarStream(port, jwt);
         try (var client = HttpClient.newHttpClient();
              var lines = client.send(request, HttpResponse.BodyHandlers.ofLines()).body()) {
             var reader = lines.iterator();
@@ -99,6 +105,13 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
             assertThat(nextChange(reader)).contains("RESCHEDULED", "\"version\":1", "09:05:00", "09:10:00", "09:55:00");
             assertThat(nextChange(reader)).contains("CREATED", "order:", "11:00:00");
         }
+    }
+
+    private HttpRequest calendarStream(int port, JwtService jwt) {
+        var admin = new UserPrincipal(adminId, "admin@test.com", "", Role.ADMIN);
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + PATH + "/calendar/stream"))
+                .header("Authorization", "Bearer " + jwt.generateAccessToken(admin))
+                .header("Accept", "text/event-stream").build();
     }
 
     private String nextChange(java.util.Iterator<String> reader) {
@@ -262,6 +275,212 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(move(other, "release", "12:00", 0).with(admin())).andExpect(status().isOk());
         for (int i=0; i<2; i++) mvc.perform(move(path, "rollback", "10:20", 0).with(admin())).andExpect(status().isOk());
         verify(email, after(500).times(1)).sendHtmlEmail(eq("johndoe@example.com"), eq("Zmiana terminu wizyty"), anyString(), anyString());
+    }
+
+    @Test
+    void fiveMinutePreviewWithoutAnOfferDoesNotPromiseRoomForTheWholeService() throws Exception {
+        mvc.perform(get(PATH + "/availability").param("date", monday.toString()).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[131].time").value("19:55"))
+                .andExpect(jsonPath("$.slots[131].available").value(true));
+        mvc.perform(get(PATH + "/availability").param("date", monday.toString())
+                        .param("offerId", Long.toString(offerId)).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[123].time").value("19:15"))
+                .andExpect(jsonPath("$.slots[123].available").value(true))
+                .andExpect(jsonPath("$.slots[124].time").value("19:20"))
+                .andExpect(jsonPath("$.slots[124].available").value(false))
+                .andExpect(jsonPath("$.slots[131].available").value(false));
+
+        mvc.perform(create("buffer-overrun", payload("19:20", GUEST, false)).with(admin()))
+                .andExpect(status().isBadRequest());
+        assertThat(units()).isEmpty();
+        mvc.perform(create("exact-close", payload("19:15", GUEST, false)).with(admin()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.blockedUntil").value(monday + "T20:00:00"));
+        assertThat(units()).hasSize(9);
+    }
+
+    @Test
+    void moveAndCancellationKeepTheOtherOwnersUnitsEvenWhenNumericIdsMatch() throws Exception {
+        String path = booked("09:05", registered());
+        booked("10:00", GUEST);
+        List<Unit> before = units();
+        assertThat(before).hasSize(18);
+        long id = before.getFirst().orderId();
+        List<Unit> guestUnits = before.subList(9, 18);
+        assertThat(guestUnits).allMatch(unit -> unit.orderId() == null && unit.guestId() == id);
+        assertPublicStart("09:15", false);
+
+        mvc.perform(get(path + "/availability").param("date", monday.toString()).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.starts", not(hasItem(monday + "T09:05:00"))))
+                .andExpect(jsonPath("$.starts", hasItem(monday + "T09:15:00")))
+                .andExpect(jsonPath("$.starts", not(hasItem(monday + "T09:20:00"))));
+        mvc.perform(move(path, "buffer-only", "09:20", 0).with(admin()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
+        assertThat(units()).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT version FROM user_order", Long.class)).isZero();
+
+        mvc.perform(move(path, "adjacent", "09:15", 0).with(admin())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockedUntil").value(monday + "T10:00:00"))
+                .andExpect(jsonPath("$.version").value(1));
+        List<Unit> after = units();
+        assertThat(after).hasSize(18);
+        assertThat(after.subList(0, 7)).isEqualTo(before.subList(2, 9));
+        assertThat(after.subList(9, 18)).isEqualTo(guestUnits);
+        for (int i = 0; i < 9; i++) {
+            Unit unit = after.get(i);
+            assertThat(unit.orderId()).isEqualTo(id);
+            assertThat(unit.guestId()).isNull();
+            assertThat(unit.start()).isEqualTo(monday.atTime(9, 15).plusMinutes(5L * i));
+        }
+        assertThat(jdbc.queryForObject("SELECT visit_date FROM user_order", LocalDateTime.class))
+                .isEqualTo(monday.atTime(9, 15));
+        mvc.perform(post("/admin/orders/{id}/cancel", id).param("expectedVersion", "1").with(admin()))
+                .andExpect(status().isOk());
+        assertThat(units()).isEqualTo(guestUnits);
+        assertPublicStart("09:15", true);
+        assertPublicStart("09:30", false);
+        mvc.perform(get(PATH + "/calendar/order/{id}", id).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.appointmentStatus").value("ANULOWANE"))
+                .andExpect(jsonPath("$.canReschedule").value(false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void editRollsBackAConflictingExtensionThenKeepsTheOriginalFiveMinuteStart(boolean guest) throws Exception {
+        booked("09:05", guest ? GUEST : registered());
+        booked("10:00", guest ? registered() : GUEST);
+        List<Unit> original = units();
+        long id = guest ? original.getFirst().guestId() : original.getFirst().orderId();
+        String path = guest ? "/guestorders/{id}" : "/orders/{id}";
+        String details = guest ? "/calendar/guest-order/{id}" : "/calendar/order/{id}";
+        String contact = guest ? "\"firstname\":\"Alicja\",\"lastname\":\"Kowal\",\"phonenumber\":\"500600700\"," : "";
+        jdbc.update("INSERT INTO offer(kind,cost,duration_minutes,buffer_minutes) VALUES ('Extended',45,50,10)");
+        long replacement = jdbc.queryForObject("SELECT id_offer FROM offer WHERE kind='Extended'", Long.class);
+        String edit = """
+                {%s"idOffer":%d,"visitDate":"%sT09:05:00","expectedVersion":0}
+                """.formatted(contact, replacement, monday);
+        mvc.perform(put(path, id).contentType(MediaType.APPLICATION_JSON).content(edit).with(admin()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
+        assertThat(units()).isEqualTo(original);
+        String payment = guest ? "SELECT amount FROM payment WHERE id_guest_order=?" : "SELECT amount FROM payment WHERE id_order=?";
+        assertThat(jdbc.queryForObject(payment, java.math.BigDecimal.class, id)).isEqualByComparingTo("25.50");
+        jdbc.update("UPDATE offer SET buffer_minutes=5 WHERE id_offer=?", replacement);
+        mvc.perform(put(path, id).contentType(MediaType.APPLICATION_JSON).content(edit).with(admin()))
+                .andExpect(status().isOk());
+        List<Unit> edited = units();
+        assertThat(edited).hasSize(20);
+        assertThat(edited.subList(0, 9)).isEqualTo(original.subList(0, 9));
+        assertThat(edited.subList(11, 20)).isEqualTo(original.subList(9, 18));
+        assertThat(jdbc.queryForObject(payment, java.math.BigDecimal.class, id)).isEqualByComparingTo("45");
+        mvc.perform(get(PATH + details, id).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.start").value(monday + "T09:05:00"))
+                .andExpect(jsonPath("$.serviceName").value("Extended"))
+                .andExpect(jsonPath("$.bookedPrice").value(45)).andExpect(jsonPath("$.bufferMinutes").value(5));
+    }
+
+    @Test
+    void anotherAdminCannotReplayCreationOrReschedulingAfterTheVisitHasMoved() throws Exception {
+        jdbc.update("UPDATE `user` SET role='ADMIN' WHERE id_user=?", customerId);
+        var otherAdmin = as(customerId, "johndoe@example.com", Role.ADMIN);
+        String path = booked("09:05", GUEST);
+        mvc.perform(move(path, "move-owner", "11:05", 0).with(admin())).andExpect(status().isOk());
+        List<Unit> moved = units();
+
+        mvc.perform(create("booking-0905", payload("09:05", GUEST, false)).with(otherAdmin))
+                .andExpect(status().isConflict());
+        mvc.perform(move(path, "move-owner", "11:05", 0).with(otherAdmin)).andExpect(status().isConflict());
+        assertThat(units()).isEqualTo(moved);
+        assertThat(jdbc.queryForObject("SELECT version FROM guest_order", Long.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment", Long.class)).isOne();
+    }
+
+    @Test
+    @Timeout(45)
+    void concurrentMoveAndCancellationCommitOnlyOneVersion(@LocalServerPort int port, @Autowired JwtService jwt)
+            throws Exception {
+        String path = booked("09:05", GUEST);
+        long id = units().getFirst().guestId();
+        var start = new CountDownLatch(1);
+        try (var client = HttpClient.newHttpClient();
+             var lines = client.send(calendarStream(port, jwt), HttpResponse.BodyHandlers.ofLines()).body();
+             var workers = Executors.newFixedThreadPool(2)) {
+            var reader = lines.iterator();
+            assertThat(reader.next()).isEqualTo("event:ready");
+            var movement = workers.submit(() -> {
+                start.await();
+                return mvc.perform(move(path, "move-first", "12:05", 0).with(admin())).andReturn().getResponse().getStatus();
+            });
+            var cancellation = workers.submit(() -> {
+                start.await();
+                return mvc.perform(post("/admin/guest-orders/{id}/cancel", id)
+                        .param("expectedVersion", "0").with(admin())).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            int moveStatus = movement.get(20, TimeUnit.SECONDS);
+            int cancelStatus = cancellation.get(20, TimeUnit.SECONDS);
+            assertThat(List.of(moveStatus, cancelStatus)).containsExactlyInAnyOrder(200, 409);
+            assertThat(jdbc.queryForObject("SELECT version FROM guest_order", Long.class)).isOne();
+            assertThat(jdbc.queryForObject("SELECT payment_status FROM payment", String.class)).isEqualTo("NIE_WYMAGANA");
+            if (moveStatus == 200) {
+                assertThat(jdbc.queryForObject("SELECT order_status FROM guest_order", String.class)).isEqualTo("NOWE");
+                List<Unit> moved = units();
+                assertThat(moved).hasSize(9).allMatch(unit -> unit.guestId() == id);
+                assertThat(moved.getFirst().start()).isEqualTo(monday.atTime(12, 5));
+            } else {
+                assertThat(jdbc.queryForObject("SELECT order_status FROM guest_order", String.class)).isEqualTo("ANULOWANE");
+                assertThat(units()).isEmpty();
+            }
+            // A subsequent creation delimits the stream without a sleep or a negative timeout assertion.
+            booked("15:00", registered());
+            assertThat(nextChange(reader)).contains("guest-order:" + id, "\"version\":1",
+                    moveStatus == 200 ? "RESCHEDULED" : "CANCELLED");
+            assertThat(nextChange(reader)).contains("CREATED", "15:00:00");
+        }
+    }
+
+    /** R01 diagnostic. A foreign unit is injected directly, outside normal booking invariants. */
+    @Test
+    @Tag("diagnostic")
+    void foreignUnitInsideACorruptSnapshotCannotBeTakenByAMove(@Autowired ObjectMapper json) throws Exception {
+        String path = booked("09:05", registered());
+        booked("11:00", GUEST);
+        long guestId = units().getLast().guestId();
+        assertThat(jdbc.update("UPDATE appointment_slot SET id_order=NULL,id_guest_order=? WHERE visit_date=?",
+                guestId, monday.atTime(9, 25))).isOne();
+        List<Unit> before = units();
+
+        byte[] preview = mvc.perform(get(path + "/availability").param("date", monday.toString()).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.starts").isArray())
+                .andReturn().getResponse().getContentAsByteArray();
+        boolean advertised = json.readTree(preview).get("starts").valueStream()
+                .anyMatch(start -> start.asString().equals(monday + "T09:15:00"));
+        // Report the discrepancy without requiring a future implementation to advertise a conflict.
+        System.out.println("R01 advertised conflicting start: " + advertised);
+        mvc.perform(move(path, "corrupt-owner", "09:15", 0).with(admin()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
+        assertThat(units()).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT version FROM user_order", Long.class)).isZero();
+    }
+
+    private record Unit(long id, LocalDateTime start, Long orderId, Long guestId) {}
+
+    private List<Unit> units() {
+        return jdbc.query("""
+                SELECT id_appointment_slot, visit_date, id_order, id_guest_order
+                FROM appointment_slot ORDER BY visit_date
+                """, (rs, row) -> new Unit(rs.getLong(1), rs.getObject(2, LocalDateTime.class),
+                rs.getObject(3, Long.class), rs.getObject(4, Long.class)));
+    }
+
+    private void assertPublicStart(String time, boolean available) throws Exception {
+        mvc.perform(get("/appointments/availability").param("date", monday.toString())
+                        .param("offerId", Long.toString(offerId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[?(@.time == '" + time + "')].available",
+                        org.hamcrest.Matchers.contains(available)));
     }
 
     @Test

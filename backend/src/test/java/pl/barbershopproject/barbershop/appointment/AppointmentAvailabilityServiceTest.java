@@ -42,6 +42,26 @@ class AppointmentAvailabilityServiceTest {
                     .durationMinutes(35).bufferMinutes(10).build())).build();
 
     @Test
+    void openingAtFivePastTheHourRoundsOnlyCustomerStartsUpToTheNextQuarter() {
+        var schedule = new SalonOpeningHoursService(new SalonOpeningHoursProperties(Map.of(
+                MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 5), of(9, 50)))));
+        var offers = mock(OfferQuery.class);
+        when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
+        var availability = new AppointmentAvailabilityService(mock(AppointmentSlotRepository.class), jdbc,
+                schedule, offers, Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC));
+        var monday = LocalDate.of(2026, 12, 28);
+
+        var customer = availability.availability(1L, monday);
+        var admin = availability.adminAvailability(1L, monday, false);
+
+        assertThat(customer.slots()).extracting(AppointmentAvailability.Slot::time)
+                .containsExactly("09:15", "09:30", "09:45");
+        assertThat(customer.slots()).noneMatch(AppointmentAvailability.Slot::available);
+        assertThat(admin.slots()).filteredOn(AppointmentAvailability.Slot::available)
+                .containsExactly(new AppointmentAvailability.Slot("09:05", true));
+    }
+
+    @Test
     void requiresStart() {
         assertThatThrownBy(() -> service.reserveSlot(order)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Termin wizyty jest wymagany");

@@ -31,6 +31,17 @@ class AppointmentSlotRepositoryIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void occupiedBetweenIncludesOnlyUnitsInTheHalfOpenRange() {
+        var start = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
+        for (int offset : new int[]{-5, 0, 5, 10}) {
+            jdbc.update("INSERT INTO appointment_slot(visit_date,id_order) VALUES (?,123)", start.plusMinutes(offset));
+        }
+
+        assertThat(appointmentSlotRepository.occupiedBetween(start, start.plusMinutes(10)))
+                .containsExactlyInAnyOrder(start, start.plusMinutes(5));
+    }
+
+    @Test
     void shouldDeleteSlotByVisitDate() {
         LocalDateTime visitDate = LocalDateTime.of(2026, Month.APRIL, 20, 12, 0);
 
