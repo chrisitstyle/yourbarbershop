@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.orderupdate;
 
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
+import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
@@ -13,7 +14,9 @@ import java.time.LocalDateTime;
  */
 public interface OrderUpdateTarget {
 
-    /** Returns the historical service duration and technical buffer used to reserve time. */
+    /**
+     * Returns the historical service duration and technical buffer used to reserve time.
+     */
     BookedOffer getBookedOffer();
 
     /**
@@ -48,7 +51,7 @@ public interface OrderUpdateTarget {
 
     long getVersion();
 
-    pl.barbershopproject.barbershop.payment.Payment getPayment();
+    Payment getPayment();
 
     /**
      * Returns the current order status.
