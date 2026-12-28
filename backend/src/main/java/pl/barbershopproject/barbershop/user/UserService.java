@@ -6,16 +6,20 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
+import pl.barbershopproject.barbershop.order.OrderRepository;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
 import pl.barbershopproject.barbershop.user.dto.*;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
+import pl.barbershopproject.barbershop.user.exception.UserDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.user.mapper.UserCreationDTOMapper;
 import pl.barbershopproject.barbershop.user.mapper.UserDTOMapper;
@@ -32,6 +36,8 @@ public class UserService {
 
     private final CurrentUserProvider currentUserProvider;
     private final UserRepository userRepository;
+    private final OrderRepository orderRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
     private final AuditDetailsFactory auditDetails;
@@ -105,7 +111,16 @@ public class UserService {
         return UserDTOMapper.toDTO(savedUser);
     }
 
-    @Transactional
+    /**
+     * Deletes another account only if it has no orders or password reset tokens.
+     * The deletion and its audit event share the same transaction.
+     *
+     * @param idUser account selected by the administrator
+     * @throws SelfDeletionException if the administrator selected their own account
+     * @throws UserNotFoundException if the account does not exist
+     * @throws UserDeletionNotAllowedException if dependent records prevent deletion
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteUserById(Long idUser) {
         AuthenticatedUser authUser = currentUserProvider.getCurrentUser();
 
@@ -113,11 +128,18 @@ public class UserService {
             throw new SelfDeletionException("Nie można usunąć własnego konta");
         }
 
-        if (!userRepository.existsById(idUser)) {
-            throw new UserNotFoundException();
+        // InnoDB foreign-key checks need a shared lock on this parent row. Once we hold
+        // its write lock, READ_COMMITTED sees earlier inserts and new ones must wait.
+        User target = userRepository.findForUpdateByIdUser(idUser)
+                .orElseThrow(UserNotFoundException::new);
+        if (orderRepository.existsByUser_IdUser(idUser)) {
+            throw new UserDeletionNotAllowedException("Nie można usunąć użytkownika z historią zamówień");
+        }
+        if (passwordResetTokenRepository.existsByUser_IdUser(idUser)) {
+            throw new UserDeletionNotAllowedException("Nie można usunąć użytkownika z tokenem resetowania hasła");
         }
 
-        userRepository.deleteById(idUser);
+        userRepository.delete(target);
 
         eventPublisher.publishEvent(new AuditEvent(
                 SecurityUtils.getActorEmailSafely(),

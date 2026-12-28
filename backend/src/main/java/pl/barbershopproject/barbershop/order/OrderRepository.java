@@ -14,6 +14,9 @@ import java.util.Optional;
 @Repository
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+    /** Checks for any registered order, including cancelled and completed appointments. */
+    boolean existsByUser_IdUser(Long userId);
+
     /**
      * Fetches matching orders with the to-one associations needed for DTO mapping.
      * The left join keeps orders without a payment and avoids a lookup per order.

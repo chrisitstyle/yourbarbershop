@@ -35,6 +35,7 @@ import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundEx
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
+import pl.barbershopproject.barbershop.user.exception.UserDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 
 import java.time.Clock;
@@ -137,6 +138,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({
             AppointmentSlotTakenException.class,
+        UserDeletionNotAllowedException.class,
             IdempotencyConflictException.class,
             OrderOfferChangeNotAllowedException.class,
             OrderModificationNotAllowedException.class,

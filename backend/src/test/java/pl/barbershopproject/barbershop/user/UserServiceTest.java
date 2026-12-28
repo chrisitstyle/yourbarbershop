@@ -13,6 +13,8 @@ import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
+import pl.barbershopproject.barbershop.order.OrderRepository;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
 import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
@@ -21,6 +23,7 @@ import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
+import pl.barbershopproject.barbershop.user.exception.UserDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
@@ -42,6 +45,10 @@ class UserServiceTest {
     @Mock
     private UserRepository userRepository;
     @Mock
+    private OrderRepository orderRepository;
+    @Mock
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+    @Mock
     private PasswordEncoder passwordEncoder;
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -55,8 +62,8 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        userService = new UserService(currentUserProvider, userRepository, passwordEncoder, eventPublisher,
-                new AuditDetailsFactory(json));
+        userService = new UserService(currentUserProvider, userRepository, orderRepository,
+                passwordResetTokenRepository, passwordEncoder, eventPublisher, new AuditDetailsFactory(json));
         userCreationDTO = UserTestEntities.createUserCreationDTO();
 
         user = UserTestEntities.createUser();
@@ -220,7 +227,20 @@ class UserServiceTest {
                 () -> userService.deleteUserById(1L)
         );
 
+        verifyNoInteractions(userRepository, orderRepository, passwordResetTokenRepository);
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void refusesDeletionWithoutPublishingAnEventWhenTheAccountHasOrders() {
+        mockCurrentUser(UserTestEntities.createAdminUser());
+        when(userRepository.findForUpdateByIdUser(1L)).thenReturn(Optional.of(user));
+        when(orderRepository.existsByUser_IdUser(1L)).thenReturn(true);
+
+        assertThrows(UserDeletionNotAllowedException.class, () -> userService.deleteUserById(1L));
+
+        verify(userRepository, never()).delete(any(User.class));
+        verifyNoInteractions(eventPublisher, passwordResetTokenRepository);
     }
 
     @Test
@@ -228,11 +248,12 @@ class UserServiceTest {
         User adminUser = UserTestEntities.createAdminUser();
         mockCurrentUser(adminUser);
 
-        when(userRepository.existsById(2L)).thenReturn(true);
+        user.setIdUser(2L);
+        when(userRepository.findForUpdateByIdUser(2L)).thenReturn(Optional.of(user));
 
         userService.deleteUserById(2L);
 
-        verify(userRepository).deleteById(2L);
+        verify(userRepository).delete(user);
         verify(eventPublisher, times(1)).publishEvent(any(AuditEvent.class));
     }
 

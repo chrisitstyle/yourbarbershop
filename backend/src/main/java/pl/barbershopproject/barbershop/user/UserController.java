@@ -77,11 +77,13 @@ public class UserController {
         return userService.updateUser(updatedUser, idUser);
     }
 
-    @Operation(summary = "Delete user account from the system")
+    /** Deletes an account without order history, subject to the existing account restrictions. */
+    @Operation(summary = "Delete a user account without order history")
     @ApiResponse(responseCode = "204", description = "User account successfully deleted")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Attempted self-deletion or missing admin permissions")
     @ApiResponse(responseCode = "404", description = "User not found with the provided ID")
+    @ApiResponse(responseCode = "409", description = "The account has orders or a password reset token")
     @DeleteMapping("/{idUser}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteUserById(@PathVariable Long idUser) {
