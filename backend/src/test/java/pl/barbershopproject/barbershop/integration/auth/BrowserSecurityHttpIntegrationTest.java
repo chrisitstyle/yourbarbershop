@@ -120,6 +120,24 @@ class BrowserSecurityHttpIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void bookingEndpointsDocumentTheHorizonAsABadRequest() throws Exception {
+        var response = send(request("/v3/api-docs"));
+        assertThat(response.statusCode()).isEqualTo(200);
+        var paths = json.readTree(response.body()).path("paths");
+        for (String endpoint : java.util.List.of(
+                "get /appointments/availability", "get /appointments/availability/monthly",
+                "post /orders", "post /guestorders", "put /orders/{idOrder}", "put /guestorders/{idGuestOrder}",
+                "get /admin/appointments/availability", "post /admin/appointments",
+                "get /admin/appointments/{type}/{id}/reschedule/availability",
+                "post /admin/appointments/{type}/{id}/reschedule")) {
+            String[] parts = endpoint.split(" ");
+            var badRequest = paths.path(parts[1]).path(parts[0]).path("responses").path("400");
+            assertThat(badRequest.path("description").asString()).as(endpoint)
+                    .contains("December 31", "next year", "Europe/Warsaw");
+        }
+    }
+
+    @Test
     void openApiAndSwaggerResourcesRemainPublicWhenEnabled() throws Exception {
         var docs = send(request("/v3/api-docs"));
         assertThat(docs.statusCode()).isEqualTo(200);

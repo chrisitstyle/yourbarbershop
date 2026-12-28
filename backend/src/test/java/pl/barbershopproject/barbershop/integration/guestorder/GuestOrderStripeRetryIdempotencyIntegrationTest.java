@@ -60,7 +60,7 @@ class GuestOrderStripeRetryIdempotencyIntegrationTest extends BaseIntegrationTes
     private static final String CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_guest_retry_123";
 
     private static final LocalDateTime VISIT_DATE = LocalDateTime
-            .of(2033, Month.JANUARY, 17, 12, 0);
+            .of(2026, Month.DECEMBER, 21, 12, 0);
 
     private static final WireMockServer stripeMock = new WireMockServer(options().dynamicPort());
 

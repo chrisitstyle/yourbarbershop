@@ -70,7 +70,7 @@ The application provides comprehensive management tools:
 
 ## Date and Time Handling
 
-- Appointment times (`visitDate`) are local to the salon in `Europe/Warsaw` (`TimeConfig.BUSINESS_ZONE`). Send and display them without an offset, for example `2026-12-15T11:30:00`. Creation requires a time strictly after the salon's current local time. Administrative edits retain their existing rules.
+- Appointment times (`visitDate`) are local to the salon in `Europe/Warsaw` (`TimeConfig.BUSINESS_ZONE`). Send and display them without an offset, for example `2026-12-15T11:30:00`. Creation requires a time strictly after the salon's current local time. New and rescheduled visits for customers, guests and administrators are allowed through December 31 of the next calendar year, inclusive. The horizon advances at midnight on January 1 in Warsaw. Existing appointments beyond it can still be viewed, edited without changing their start, or cancelled under the usual rules.
 - Use the injected UTC `Clock` for the current instant. Convert it to the salon zone for local comparisons and presentation. Payment deadlines, retry windows, refunds and token expiry use instants or elapsed durations. Payment emails display deadlines in Warsaw time.
 - Hibernate binds local appointment, order, payment and idempotency timestamps directly as `LocalDateTime` to MySQL `DATETIME` or `DATETIME(6)`. This preserves local fields even during a daylight saving gap in the server's default zone. Existing rows are read as stored. Verify their original time convention before any migration.
 - A local time alone cannot distinguish the two occurrences of a repeated hour. The future check compares local values and does not check whether a time exists during a clock change.
@@ -1066,7 +1066,9 @@ Pending payments keep the full interval until authoritative cancellation or expi
 
 ### Appointment availability API
 
-`GET /appointments/availability?offerId=3&date=2030-01-15` is public and uncached. It returns `offerId`,
+Public and administrator availability use the same booking horizon. An out-of-range day or month, new booking or changed start returns HTTP 400 with the inclusive cutoff in `ErrorDTO.message`. Nearest-start searches cover at most 90 days including the first day and stop at the horizon. For a half-open range, the exclusive end may be January 1 immediately after the final bookable December.
+
+`GET /appointments/availability?offerId=3&date=YYYY-MM-DD` is public and uncached. It returns `offerId`,
 `date`, `timeZone` (`Europe/Warsaw`), `intervalMinutes` (15), `closed`, and `slots` containing `time`
 and `available`. All starts within opening hours are listed; elapsed, occupied and overrunning intervals
 are unavailable. Closed days return an empty list. Invalid parameters or past dates return 400, an
@@ -1146,7 +1148,7 @@ The ADMIN-only creation endpoint is `POST /admin/appointments` with an `Idempote
 
 ADMIN can move a future scheduled appointment by dragging it or by opening its details. The compact month uses the day and list shortcuts. The salon clock is Europe/Warsaw. The service snapshot and payment are retained. Cash and on-site card require `NIE_WYMAGANA`, online payments require `OPLACONA`. A refund record blocks a move.
 
-- `GET /admin/appointments/{type}/{id}/reschedule/availability` takes `date` or a half-open `from` and `to` range of up to 42 days. The result includes available local starts, the version and snapshot durations. Optional `includeNext=true` searches 90 days. The current start is excluded.
+- `GET /admin/appointments/{type}/{id}/reschedule/availability` takes `date` or a half-open `from` and `to` range of up to 42 days. The result includes available local starts, the version and snapshot durations. Optional `includeNext=true` searches up to 90 days within the booking horizon. The current start is excluded.
 - `POST /admin/appointments/{type}/{id}/reschedule` requires `Idempotency-Key` and a JSON body with `newStart`, `expectedVersion` and `sendNotification`. Retry an uncertain result with the identical key and body. A version conflict requires a new review. Email is dispatched after commit when requested and an address exists.
 - Flyway V19 adds order versions and durable replay results. Update the admin frontend together with the backend. Existing order PUTs require `expectedVersion` in JSON and admin cancellation POSTs require the query parameter of that name. Read the version from the reservation originally shown to the administrator.
 

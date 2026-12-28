@@ -35,8 +35,9 @@ class AppointmentAvailabilityServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final SalonOpeningHoursService hours = new SalonOpeningHoursService(new SalonOpeningHoursProperties(
             Map.of(MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 0), of(20, 0)))));
-    private final AppointmentAvailabilityService service = new AppointmentAvailabilityService(null, jdbc, hours, null,
+    private final AppointmentBookingPolicy policy = new AppointmentBookingPolicy(
             Clock.fixed(Instant.parse("2026-12-21T09:00:00Z"), ZoneOffset.UTC));
+    private final AppointmentAvailabilityService service = new AppointmentAvailabilityService(null, jdbc, hours, null, policy);
     private final Order order = Order.builder().idOrder(1L).orderStatus(OrderStatus.NOWE)
             .bookedOffer(BookedOffer.from(Offer.builder().kind("Cut").cost(BigDecimal.TEN)
                     .durationMinutes(35).bufferMinutes(10).build())).build();
@@ -48,7 +49,7 @@ class AppointmentAvailabilityServiceTest {
         var offers = mock(OfferQuery.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
         var availability = new AppointmentAvailabilityService(mock(AppointmentSlotRepository.class), jdbc,
-                schedule, offers, Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC));
+                schedule, offers, new AppointmentBookingPolicy(Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC)));
         var monday = LocalDate.of(2026, 12, 28);
 
         var customer = availability.availability(1L, monday);
@@ -62,8 +63,32 @@ class AppointmentAvailabilityServiceTest {
     }
 
     @Test
+    void neitherGridCanClaimUnitsOutsideTheValidatedWindow() {
+        order.setVisitDate(LocalDateTime.of(2028, 1, 1, 12, 0));
+        var window = policy.currentWindow();
+        assertThatThrownBy(() -> service.reserveSlot(order, window))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("31.12.2027");
+        assertThatThrownBy(() -> service.reserveAdminSlot(order, window))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("31.12.2027");
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void sqlBoundsStillApplyWhenTheBusinessYearWouldPermitTheLastMysqlMonth() {
+        var offers = mock(OfferQuery.class);
+        var slots = mock(AppointmentSlotRepository.class);
+        when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(30).bufferMinutes(0).build());
+        var farFuture = new AppointmentBookingPolicy(Clock.fixed(Instant.parse("9998-01-01T10:00:00Z"), ZoneOffset.UTC));
+        var availability = new AppointmentAvailabilityService(slots, jdbc, hours, offers, farFuture);
+
+        assertThatThrownBy(() -> availability.monthlyAvailability(1L, YearMonth.of(9999, 12)))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(slots);
+    }
+
+    @Test
     void requiresStart() {
-        assertThatThrownBy(() -> service.reserveSlot(order)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> service.reserveSlot(order, policy.currentWindow())).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Termin wizyty jest wymagany");
         verifyNoInteractions(jdbc);
     }
@@ -72,7 +97,7 @@ class AppointmentAvailabilityServiceTest {
     @ValueSource(strings = {"10:00", "09:45", "10:05", "10:30:01", "10:30:00.000001", "19:30", "23:45"})
     void rejectsElapsedOffGridOrOverrunningIntervals(String time) {
         order.setVisitDate(LocalDateTime.parse("2026-12-21T" + time));
-        assertThatThrownBy(() -> service.reserveSlot(order)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.reserveSlot(order, policy.currentWindow())).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(jdbc);
     }
 
@@ -91,13 +116,13 @@ class AppointmentAvailabilityServiceTest {
         order.setVisitDate(LocalDateTime.parse("2026-12-21T19:15"));
         var failure = new DuplicateKeyException("PK", new SQLException("PRIMARY", "23000", 1062));
         doThrow(failure).when(jdbc).batchUpdate(anyString(), anyCollection(), eq(9), any());
-        assertThatThrownBy(() -> service.reserveSlot(order)).isSameAs(failure);
+        assertThatThrownBy(() -> service.reserveSlot(order, policy.currentWindow())).isSameAs(failure);
     }
     @ParameterizedTest
     @ValueSource(strings = {"2026-12-28T09:00", "2026-12-21T19:15"})
     void acceptsOpeningAndEndingExactlyAtClosing(String start) {
         order.setVisitDate(LocalDateTime.parse(start));
-        service.reserveSlot(order);
+        service.reserveSlot(order, policy.currentWindow());
         verify(jdbc).batchUpdate(anyString(), anyCollection(), eq(9), any());
     }
 
@@ -119,7 +144,7 @@ class AppointmentAvailabilityServiceTest {
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
         var availability = new AppointmentAvailabilityService(repository, jdbc,
                 new SalonOpeningHoursService(new SalonOpeningHoursProperties(days)), offers,
-                Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
+                new AppointmentBookingPolicy(Clock.fixed(Instant.parse(instant), ZoneOffset.UTC)));
         var today = LocalDate.parse(salonDate);
         var nearest = availability.monthlyAvailability(1L, YearMonth.from(today), true).nextAvailability();
         assertThat(nearest.searchedFrom()).isEqualTo(today);

@@ -36,10 +36,10 @@ class GuestOrderIdempotencyIntegrationTest extends BaseIntegrationTest {
             "guest.idempotency@example.com";
 
     private static final LocalDateTime VISIT_DATE =
-            LocalDateTime.of(2031, Month.JANUARY, 16, 12, 0);
+            LocalDateTime.of(2026, Month.DECEMBER, 17, 12, 0);
 
     private static final LocalDateTime CHANGED_VISIT_DATE =
-            LocalDateTime.of(2031, Month.JANUARY, 16, 13, 0);
+            LocalDateTime.of(2026, Month.DECEMBER, 17, 13, 0);
 
     private MockMvc mockMvc;
 

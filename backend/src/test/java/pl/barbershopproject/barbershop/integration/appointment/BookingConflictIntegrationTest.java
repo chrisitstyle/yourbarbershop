@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import pl.barbershopproject.barbershop.integration.SqlStatementRecorder;
 
@@ -43,7 +44,7 @@ import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntitie
 class BookingConflictIntegrationTest extends BaseIntegrationTest {
 
     private static final LocalDateTime FUTURE_VISIT_DATE =
-            LocalDateTime.of(2030, Month.JANUARY, 15, 10, 0);
+            LocalDateTime.of(2026, Month.DECEMBER, 15, 10, 0);
 
     private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
@@ -343,10 +344,64 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void lastBookableDayMatchesTheLastMonthAndStillRequiresTheBufferToFit() throws Exception {
+        long id = firstOfferId();
+        jdbc.update("UPDATE offer SET duration_minutes=35, buffer_minutes=10 WHERE id_offer=?", id);
+        mockMvc.perform(get(AVAILABILITY, id, "2027-12-31"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[?(@.available == true)]", org.hamcrest.Matchers.hasSize(42)))
+                .andExpect(jsonPath("$.slots[41].time").value("19:15"))
+                .andExpect(jsonPath("$.slots[41].available").value(true))
+                .andExpect(jsonPath("$.slots[42].available").value(false));
+        mockMvc.perform(get("/appointments/availability/monthly").param("offerId", Long.toString(id))
+                        .param("month", "2027-12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[30].availableStartCount").value(42));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void firstDayOutsideTheHorizonLeavesNoBookingAndTheLastDayCanStillBeBooked(boolean registered)
+            throws Exception {
+        long id = firstOfferId();
+        String key = idempotencyKey("horizon");
+        var start = LocalDateTime.parse("2028-01-01T12:00");
+        var body = registered ? createUserOrderRequest(id, start)
+                : createGuestOrderRequest("Guest", "Example", "guest@example.com", id, start);
+        var request = post(registered ? "/orders" : "/guestorders")
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON);
+        if (registered) {
+            request.header("Authorization", "Bearer " + createJwtTokenForUser("johndoe@example.com"));
+        }
+
+        for (String invalid : new String[]{"2028-01-01T12:00", "9999-12-31T12:00", "+10000-01-01T12:00"}) {
+            body.put("visitDate", invalid);
+            mockMvc.perform(request.content(objectMapper.writeValueAsBytes(body)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Rezerwacja jest możliwa maksymalnie do 31.12.2027."))
+                    .andExpect(jsonPath("$.status").value("BAD_REQUEST"));
+            assertThat(jdbc.queryForObject("""
+                    SELECT (SELECT COUNT(*) FROM user_order) + (SELECT COUNT(*) FROM guest_order)
+                         + (SELECT COUNT(*) FROM payment) + (SELECT COUNT(*) FROM appointment_slot)
+                         + (SELECT COUNT(*) FROM idempotency_request)
+                    """, Long.class)).isZero();
+        }
+
+        body.put("visitDate", "2027-12-31T12:00");
+        byte[] valid = objectMapper.writeValueAsBytes(body);
+        mockMvc.perform(request.content(valid)).andExpect(status().isCreated());
+        mockMvc.perform(request.content(valid)).andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment", Long.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Long.class)).isEqualTo(6);
+        mockMvc.perform(get(AVAILABILITY, id, "2027-12-31"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.slots[12].available").value(false));
+    }
+
+    @Test
     void publicAvailabilityUsesExactlyTwoReadsOnEmptyAndFullDays() throws Exception {
         long id = firstOfferId();
         jdbc.update("UPDATE offer SET duration_minutes=35,buffer_minutes=10 WHERE id_offer=?", id);
-        var empty = SqlStatementRecorder.measure(() -> mockMvc.perform(get(AVAILABILITY, id, "2030-01-15"))
+        var empty = SqlStatementRecorder.measure(() -> mockMvc.perform(get(AVAILABILITY, id, "2026-12-15"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.offerId").value(id))
                 .andExpect(jsonPath("$.timeZone").value("Europe/Warsaw"))
                 .andExpect(jsonPath("$.intervalMinutes").value(15))
@@ -361,10 +416,10 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
         assertThat(empty.statements()).hasSize(2);
         jdbc.update("""
                 INSERT INTO user_order(id_order,order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
-                VALUES (123,'2029-01-01','2030-01-15 09:00','Cut',20,'NOWE')
+                VALUES (123,'2026-01-01','2026-12-15 09:00','Cut',20,'NOWE')
                 """);
-        jdbc.update("INSERT INTO appointment_slot(visit_date,id_order) VALUES ('2030-01-15 09:40',123)");
-        mockMvc.perform(get(AVAILABILITY, id, "2030-01-15"))
+        jdbc.update("INSERT INTO appointment_slot(visit_date,id_order) VALUES ('2026-12-15 09:40',123)");
+        mockMvc.perform(get(AVAILABILITY, id, "2026-12-15"))
                 .andExpect(jsonPath("$.slots[0].available").value(false))
                 .andExpect(jsonPath("$.slots[1].available").value(false))
                 .andExpect(jsonPath("$.slots[2].available").value(false))
@@ -372,15 +427,15 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
         jdbc.update("""
                 INSERT INTO appointment_slot(visit_date,id_order)
                 WITH RECURSIVE offsets(n) AS (SELECT 0 UNION ALL SELECT n+5 FROM offsets WHERE n < 655)
-                SELECT TIMESTAMPADD(MINUTE,n,'2030-01-15 09:00:00'),123 FROM offsets WHERE n <> 40
+                SELECT TIMESTAMPADD(MINUTE,n,'2026-12-15 09:00:00'),123 FROM offsets WHERE n <> 40
                 """);
-        var full = SqlStatementRecorder.measure(() -> mockMvc.perform(get(AVAILABILITY, id, "2030-01-15"))
+        var full = SqlStatementRecorder.measure(() -> mockMvc.perform(get(AVAILABILITY, id, "2026-12-15"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.slots[?(@.available == true)]").isEmpty())
                 .andReturn());
         assertThat(full.statements()).isEqualTo(empty.statements());
         var plan = jdbc.queryForMap("""
                 EXPLAIN SELECT visit_date FROM appointment_slot WHERE visit_date >= ? AND visit_date < ?
-                """, "2030-01-15", "2030-01-16");
+                """, "2026-12-15", "2026-12-16");
         assertThat(plan.get("key")).isEqualTo("uq_appointment_slot_visit_date");
         assertThat(plan.get("Extra").toString()).contains("Using index");
     }
@@ -398,8 +453,8 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
         }
         mockMvc.perform(get(AVAILABILITY, id, "2026-01-15")).andExpect(status().isBadRequest());
         mockMvc.perform(get(AVAILABILITY, id, "bad")).andExpect(status().isBadRequest());
-        mockMvc.perform(get(AVAILABILITY, 0, "2030-01-15")).andExpect(status().isBadRequest());
-        mockMvc.perform(get(AVAILABILITY, Long.MAX_VALUE, "2030-01-15")).andExpect(status().isNotFound());
+        mockMvc.perform(get(AVAILABILITY, 0, "2026-12-15")).andExpect(status().isBadRequest());
+        mockMvc.perform(get(AVAILABILITY, Long.MAX_VALUE, "2026-12-15")).andExpect(status().isNotFound());
         mockMvc.perform(get("/appointments/availability")).andExpect(status().isBadRequest());
     }
 }

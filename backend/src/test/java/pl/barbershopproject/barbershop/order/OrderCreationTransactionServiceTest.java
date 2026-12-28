@@ -2,10 +2,13 @@ package pl.barbershopproject.barbershop.order;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
@@ -25,6 +28,7 @@ import pl.barbershopproject.barbershop.user.User;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -77,7 +81,7 @@ class OrderCreationTransactionServiceTest {
                         paymentCreator,
                         orderEvents,
                         idempotencyRequestManager,
-                        clock
+                        new AppointmentBookingPolicy(clock)
                 );
     }
 
@@ -171,7 +175,7 @@ class OrderCreationTransactionServiceTest {
                 .getRequiredOffer(orderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(any(Order.class));
+                .reserveSlot(any(Order.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         verify(paymentCreator).createForOrder(
                 savedOrder,
@@ -240,9 +244,13 @@ class OrderCreationTransactionServiceTest {
                 );
     }
 
-    @Test
-    void create_ShouldReturnCompletedResultWithoutCreatingAnotherOrder() {
-        OrderCreationDTO orderCreationDTO = createOrderCreationDTO();
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-10-17T17:00", "2030-01-15T12:00"})
+    void create_ShouldReturnCompletedResultWithoutCreatingAnotherOrder(String originalStart) {
+        // A completed request can refer to a visit booked before the horizon was introduced.
+        var original = createOrderCreationDTO();
+        var orderCreationDTO = new OrderCreationDTO(original.idOffer(),
+                LocalDateTime.parse(originalStart), original.paymentMethod());
         User user = createUser();
 
         PaymentCheckoutRequest checkoutRequest =
@@ -350,7 +358,7 @@ class OrderCreationTransactionServiceTest {
                 orderCreationDTO.visitDate()
         ))
                 .when(appointmentReservation)
-                .reserveSlot(any(Order.class));
+                .reserveSlot(any(Order.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         assertThatThrownBy(() -> orderCreationTransactionService.create(
                         orderCreationDTO,
@@ -364,7 +372,7 @@ class OrderCreationTransactionServiceTest {
                 .getRequiredOffer(orderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(any(Order.class));
+                .reserveSlot(any(Order.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         verify(orderRepository).save(any(Order.class));
         verifyNoInteractions(
@@ -415,7 +423,7 @@ class OrderCreationTransactionServiceTest {
                 );
 
         verify(appointmentReservation)
-                .reserveSlot(any(Order.class));
+                .reserveSlot(any(Order.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         verify(orderRepository)
                 .save(any(Order.class));

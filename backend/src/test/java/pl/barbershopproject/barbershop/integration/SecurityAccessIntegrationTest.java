@@ -40,7 +40,7 @@ class SecurityAccessIntegrationTest extends BaseIntegrationTest {
     private static final String ADMIN_EMAIL = "admin@test.com";
     private static final String USER_EMAIL = "johndoe@example.com";
     private static final LocalDateTime FUTURE_VISIT_DATE = LocalDateTime
-            .of(2030, Month.JANUARY, 16, 12, 0);
+            .of(2026, Month.DECEMBER, 16, 12, 0);
 
     private static final String ORDER_IDEMPOTENCY_KEY = "security-order-test-key";
     private static final String GUEST_ORDER_IDEMPOTENCY_KEY = "security-guest-order-test-key";

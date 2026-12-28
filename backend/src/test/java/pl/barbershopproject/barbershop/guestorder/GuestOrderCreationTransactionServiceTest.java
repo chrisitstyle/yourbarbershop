@@ -2,10 +2,13 @@ package pl.barbershopproject.barbershop.guestorder;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
@@ -23,6 +26,7 @@ import pl.barbershopproject.barbershop.payment.PaymentStatus;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -87,7 +91,7 @@ class GuestOrderCreationTransactionServiceTest {
                         paymentCreator,
                         guestOrderEvents,
                         idempotencyRequestManager,
-                        clock);
+                        new AppointmentBookingPolicy(clock));
     }
 
     @Test
@@ -197,7 +201,7 @@ class GuestOrderCreationTransactionServiceTest {
                 .getRequiredOffer(guestOrderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(any(GuestOrder.class));
+                .reserveSlot(any(GuestOrder.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         verify(paymentCreator).createForGuestOrder(
                 savedGuestOrder,
@@ -265,10 +269,14 @@ class GuestOrderCreationTransactionServiceTest {
                         any(), any(), any());
     }
 
-    @Test
-    void create_ShouldReturnCompletedResultWithoutCreatingAnotherGuestOrder() {
-        // given
-        GuestOrderCreationDTO guestOrderCreationDTO = createGuestOrderCreationDTO();
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-10-17T17:00", "2030-01-15T12:00"})
+    void create_ShouldReturnCompletedResultWithoutCreatingAnotherGuestOrder(String originalStart) {
+        // A completed request can refer to a visit booked before the horizon was introduced.
+        var original = createGuestOrderCreationDTO();
+        var guestOrderCreationDTO = new GuestOrderCreationDTO(original.firstname(), original.lastname(),
+                original.phonenumber(), original.email(), original.idOffer(),
+                LocalDateTime.parse(originalStart), original.paymentMethod());
 
         PaymentCheckoutRequest checkoutRequest =
                 createCheckoutRequest(guestOrderCreationDTO);
@@ -419,7 +427,7 @@ class GuestOrderCreationTransactionServiceTest {
                 guestOrderCreationDTO.visitDate()
         ))
                 .when(appointmentReservation)
-                .reserveSlot(any(GuestOrder.class));
+                .reserveSlot(any(GuestOrder.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         // when then
         assertThatThrownBy(() -> guestOrderCreationTransactionService.create(
@@ -433,7 +441,7 @@ class GuestOrderCreationTransactionServiceTest {
                 .getRequiredOffer(guestOrderCreationDTO.idOffer());
 
         verify(appointmentReservation)
-                .reserveSlot(any(GuestOrder.class));
+                .reserveSlot(any(GuestOrder.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         verify(guestOrderRepository).save(any(GuestOrder.class));
         verifyNoInteractions(
@@ -476,7 +484,7 @@ class GuestOrderCreationTransactionServiceTest {
                 .hasMessage("Nie udało się utworzyć płatności");
 
         verify(appointmentReservation)
-                .reserveSlot(any(GuestOrder.class));
+                .reserveSlot(any(GuestOrder.class), any(AppointmentBookingPolicy.BookingWindow.class));
 
         verify(guestOrderRepository)
                 .save(any(GuestOrder.class));

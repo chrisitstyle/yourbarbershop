@@ -27,9 +27,10 @@ class OrderController {
 
     private final OrderService orderService;
 
+    /** Creates a visit through December 31 of next year in Europe/Warsaw, inclusive, or replays a matching request. */
     @Operation(summary = "Create a new order/reservation by the user")
     @ApiResponse(responseCode = "201", description = "Order successfully created")
-    @ApiResponse(responseCode = "400", description = "Invalid request payload")
+    @ApiResponse(responseCode = "400", description = "Invalid payload or visit after December 31 of next year in Europe/Warsaw")
     @ApiResponse(responseCode = "401", description = "Unauthorized - User is not authenticated")
     @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
     @ApiResponse(responseCode = "409", description = "Conflict - Selected appointment slot is already taken")
@@ -81,9 +82,10 @@ class OrderController {
         return orderService.getSingleOrder(idOrder);
     }
 
+    /** Only a changed start must fall within the current horizon. Existing later starts may be retained. */
     @Operation(summary = "Update an existing order (e.g., by an administrator)")
     @ApiResponse(responseCode = "200", description = "Order successfully updated")
-    @ApiResponse(responseCode = "400", description = "Invalid request payload")
+    @ApiResponse(responseCode = "400", description = "Invalid payload or changed start after December 31 of next year in Europe/Warsaw")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to update this order")
     @ApiResponse(responseCode = "404", description = "Order or Offer not found")

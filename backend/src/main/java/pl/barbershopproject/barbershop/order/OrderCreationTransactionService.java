@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestResult;
@@ -17,8 +18,6 @@ import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 import pl.barbershopproject.barbershop.payment.PaymentCreator;
 import pl.barbershopproject.barbershop.user.User;
 
-import java.time.Clock;
-
 @Service
 @RequiredArgsConstructor
 class OrderCreationTransactionService implements OrderCreationTransaction {
@@ -29,10 +28,13 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
     private final PaymentCreator paymentCreator;
     private final OrderEvents orderEvents;
     private final IdempotencyRequestManager idempotencyRequestManager;
-    private final Clock clock;
+    private final AppointmentBookingPolicy bookingPolicy;
 
+    /**
+     * {@inheritDoc}
+     * @throws IllegalArgumentException if a new visit exceeds the salon's booking horizon
+     */
     @Override
-    // Resolves idempotency and persists the order, slot and payment atomically.
     @RetryOnDeadlock
     @Transactional
     public OrderCreationTransactionResult create(
@@ -88,6 +90,15 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
                 booking.order().getIdOrder(), booking.payment().checkoutRequest());
     }
 
+    /**
+     * Books a new administrator visit within the same inclusive horizon as a public booking.
+     * @param request service, local start and payment method
+     * @param customer registered customer
+     * @param actorEmail administrator responsible for the booking
+     * @param sendConfirmation whether to request confirmation after commit
+     * @return the payment created in the caller's transaction
+     * @throws IllegalArgumentException if the start exceeds the end of next year in salon time
+     */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentCreationResult bookForAdmin(OrderCreationDTO request, User customer, String actorEmail,
@@ -98,6 +109,9 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
     private record Booking(Order order, PaymentCreationResult payment) {}
 
     private Booking persist(OrderCreationDTO orderCreationDTO, User user, String actorEmail, boolean sendConfirmation) {
+        // Only new bookings reach this point. Completed idempotent requests replay without revalidation.
+        var window = bookingPolicy.currentWindow();
+        window.validateBookingDate(orderCreationDTO.visitDate().toLocalDate());
         Offer offer = actorEmail == null ? offerQuery.getRequiredOffer(orderCreationDTO.idOffer())
                 : offerQuery.getOfferForAdminBooking(orderCreationDTO.idOffer());
 
@@ -105,12 +119,12 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
                 orderCreationDTO,
                 user,
                 offer,
-                clock
+                window.now()
         );
 
         Order savedOrder = orderRepository.save(order);
-        if (actorEmail == null) appointmentReservation.reserveSlot(savedOrder);
-        else appointmentReservation.reserveAdminSlot(savedOrder);
+        if (actorEmail == null) appointmentReservation.reserveSlot(savedOrder, window);
+        else appointmentReservation.reserveAdminSlot(savedOrder, window);
 
         PaymentCreationResult paymentCreationResult =
                 paymentCreator.createForOrder(

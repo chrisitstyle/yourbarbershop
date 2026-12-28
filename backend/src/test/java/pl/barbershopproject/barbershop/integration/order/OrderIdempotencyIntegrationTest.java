@@ -42,16 +42,16 @@ class OrderIdempotencyIntegrationTest extends BaseIntegrationTest {
     private static final String OWNER_CONFLICT_IDEMPOTENCY_KEY =
             "order-idempotency-owner-conflict-test-key";
 
-    private static final LocalDateTime REPLAY_VISIT_DATE = LocalDateTime.of(2032, Month.JANUARY, 16, 12, 0);
+    private static final LocalDateTime REPLAY_VISIT_DATE = LocalDateTime.of(2026, Month.DECEMBER, 18, 12, 0);
 
     private static final LocalDateTime REQUEST_CONFLICT_VISIT_DATE =
-            LocalDateTime.of(2032, Month.JANUARY, 17, 12, 0);
+            LocalDateTime.of(2026, Month.DECEMBER, 19, 12, 0);
 
     private static final LocalDateTime CHANGED_VISIT_DATE =
-            LocalDateTime.of(2032, Month.JANUARY, 17, 13, 0);
+            LocalDateTime.of(2026, Month.DECEMBER, 19, 13, 0);
 
     private static final LocalDateTime OWNER_CONFLICT_VISIT_DATE =
-            LocalDateTime.of(2032, Month.JANUARY, 19, 12, 0);
+            LocalDateTime.of(2026, Month.DECEMBER, 21, 12, 0);
 
     private MockMvc mockMvc;
 

@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.admin;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -32,19 +34,32 @@ class AdminReschedulingController {
     record Request(@NotNull LocalDateTime newStart, @NotNull @PositiveOrZero Long expectedVersion,
                    boolean sendNotification) {}
 
+    /**
+     * Accepts either one date or a half-open range of up to 42 days.
+     * The exclusive end may be January 1 following the final bookable December.
+     * @return candidate starts and optionally the nearest start within 90 days and the booking horizon
+     */
+    @Operation(summary = "Preview replacement starts for an existing visit",
+            description = "Every requested day must be within the booking horizon. The range end is exclusive.")
+    @ApiResponse(responseCode = "200", description = "Replacement starts")
+    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/availability")
     public ResponseEntity<AppointmentAvailabilityService.MoveAvailability> availability(
             @PathVariable String type, @PathVariable @Positive long id,
             @RequestParam(required = false) LocalDate date, @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to, @RequestParam(defaultValue = "false") boolean includeNext) {
         if (date != null) {
-            if (from != null || to != null || date.getYear() > 9998) throw new IllegalArgumentException("Invalid range");
+            if (from != null || to != null || date.equals(LocalDate.MAX)) throw new IllegalArgumentException("Invalid range");
             from = date;
             to = date.plusDays(1);
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.availability(type, id, from, to, includeNext));
     }
 
+    /** Moves the visit through December 31 of next year in Europe/Warsaw, inclusive, or replays a completed move. */
+    @Operation(summary = "Reschedule a visit without changing its service or payment")
+    @ApiResponse(responseCode = "200", description = "Rescheduled visit or original replay result")
+    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
     @CacheEvict(value = {"orders", "guestOrders"}, allEntries = true)
     public ResponseEntity<AppointmentReschedulingService.Result> move(

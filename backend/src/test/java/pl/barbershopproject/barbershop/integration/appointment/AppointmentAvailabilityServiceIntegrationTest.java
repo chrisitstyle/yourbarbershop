@@ -3,9 +3,6 @@ package pl.barbershopproject.barbershop.integration.appointment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import pl.barbershopproject.barbershop.appointment.AppointmentSlotRepository;
-import pl.barbershopproject.barbershop.appointment.SalonOpeningHoursService;
-import pl.barbershopproject.barbershop.offer.OfferQuery;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -14,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
+import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
@@ -29,19 +27,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest {
-    private static final LocalDateTime START = LocalDateTime.parse("2030-01-15T10:00");
+    private static final LocalDateTime START = LocalDateTime.parse("2027-01-19T10:00");
     @Autowired AppointmentAvailabilityService service;
+    @Autowired AppointmentBookingPolicy bookingPolicy;
     @Autowired TransactionTemplate transactions;
     @Autowired JdbcTemplate jdbc;
-    @Autowired AppointmentSlotRepository slots;
-    @Autowired SalonOpeningHoursService hours;
-    @Autowired OfferQuery offers;
 
     private Order order(long id, LocalDateTime start, int duration, int buffer) {
         jdbc.update("""
                 INSERT INTO user_order(id_order,order_date,visit_date,booked_offer_name,booked_offer_price,
                     booked_offer_duration_minutes, booked_offer_buffer_minutes, order_status)
-                VALUES (?, '2029-01-01', ?, 'Haircut', 20, ?, ?, 'NOWE')
+                VALUES (?, '2026-01-01', ?, 'Haircut', 20, ?, ?, 'NOWE')
                 """, id, start, duration, buffer);
         return Order.builder().idOrder(id).visitDate(start).orderStatus(OrderStatus.NOWE)
                 .bookedOffer(snapshot(duration, buffer)).build();
@@ -60,16 +56,16 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
     @Test
     void identicalContainedBufferOnlyAndPartialCollisionsRollBackWhileAdjacentRangesFit() {
         var first = order(1, START, 30, 15);
-        transactions.executeWithoutResult(tx -> service.reserveSlot(first));
+        transactions.executeWithoutResult(tx -> service.reserveSlot(first, bookingPolicy.currentWindow()));
         assertThat(ids(1)).hasSize(9);
         for (int offset : new int[]{0, 15, 30, -15, -30}) {
             var conflicting = order(100 + offset, START.plusMinutes(offset), offset == -30 ? 90 : 30, 0);
-            assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> service.reserveSlot(conflicting)))
+            assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> service.reserveSlot(conflicting, bookingPolicy.currentWindow())))
                     .isInstanceOf(AppointmentSlotTakenException.class);
             assertThat(ids(conflicting.getIdOrder())).isEmpty();
         }
         var next = order(2, START.plusMinutes(45), 30, 0);
-        transactions.executeWithoutResult(tx -> service.reserveSlot(next));
+        transactions.executeWithoutResult(tx -> service.reserveSlot(next, bookingPolicy.currentWindow()));
         assertThat(ids(2)).hasSize(6);
         transactions.executeWithoutResult(tx -> service.releaseIfReserved(first));
         assertThat(ids(1)).isEmpty();
@@ -81,8 +77,8 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
         var first = order(1, START, 30, 0);
         var next = order(2, START.plusHours(1), 30, 0);
         transactions.executeWithoutResult(tx -> {
-            service.reserveSlot(first);
-            service.reserveSlot(next);
+            service.reserveSlot(first, bookingPolicy.currentWindow());
+            service.reserveSlot(next, bookingPolicy.currentWindow());
         });
         var before = ids(1);
         var moved = START.plusMinutes(15);
@@ -108,7 +104,7 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
     void cancellationReactivationAndDownstreamFailureAreAtomic() {
         var first = order(1, START, 180, 30);
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> {
-            service.reserveSlot(first);
+            service.reserveSlot(first, bookingPolicy.currentWindow());
             assertThat(ids(1)).hasSize(42);
             throw new IllegalStateException("payment creation failed");
         })).hasMessage("payment creation failed");
@@ -147,28 +143,27 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
             "2026-10-26T08:00:00Z,2026-10-26T09:00,false"
     })
     void bookingWritesUseWarsawClockAcrossBothDstTransitions(Instant instant, LocalDateTime start, boolean accepted) {
-        var timedService = new AppointmentAvailabilityService(slots, jdbc, hours, offers,
-                Clock.fixed(instant, ZoneOffset.UTC));
-        assertBookingWrite(timedService, start, 35, 10, accepted);
+        var policy = new AppointmentBookingPolicy(Clock.fixed(instant, ZoneOffset.UTC));
+        assertBookingWrite(policy.currentWindow(), start, 35, 10, accepted);
     }
 
     @ParameterizedTest
     @CsvSource({
-            "2030-01-15T09:00,35,10,true",
-            "2030-01-15T19:15,35,10,true",
-            "2030-01-15T19:15,40,10,false",
-            "2030-01-15T23:45,30,0,false"
+            "2027-01-19T09:00,35,10,true",
+            "2027-01-19T19:15,35,10,true",
+            "2027-01-19T19:15,40,10,false",
+            "2027-01-19T23:45,30,0,false"
     })
     void bookingWritesRespectOpeningClosingAndDayBoundary(LocalDateTime start, int duration, int buffer, boolean accepted) {
-        assertBookingWrite(service, start, duration, buffer, accepted);
+        assertBookingWrite(bookingPolicy.currentWindow(), start, duration, buffer, accepted);
     }
 
-    private void assertBookingWrite(AppointmentAvailabilityService reservation, LocalDateTime start,
+    private void assertBookingWrite(AppointmentBookingPolicy.BookingWindow bookingWindow, LocalDateTime start,
                                     int duration, int buffer, boolean accepted) {
         Runnable write = () -> transactions.executeWithoutResult(tx -> {
             var booking = order(1, start, duration, buffer);
             jdbc.update("UPDATE user_order SET order_date=? WHERE id_order=1", start.minusDays(1));
-            reservation.reserveSlot(booking);
+            service.reserveSlot(booking, bookingWindow);
         });
         if (accepted) {
             write.run();

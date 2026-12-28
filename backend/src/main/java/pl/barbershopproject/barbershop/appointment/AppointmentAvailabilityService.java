@@ -16,7 +16,6 @@ import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.sql.SQLException;
-import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -39,26 +38,31 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     private static final int INTERVAL = 15;
     private static final int LIMITED_CAPACITY = 2;
     private static final int NEXT_SEARCH_DAYS = 90;
-    private static final LocalDate LAST_SUPPORTED_DATE = LocalDate.of(9999, 12, 31);
     private static final String OWNER = " WHERE id_order = ? OR id_guest_order = ?";
     private final AppointmentSlotRepository slots;
     private final JdbcTemplate jdbc;
     private final SalonOpeningHoursService hours;
     private final OfferQuery offers;
-    private final Clock clock;
+    private final AppointmentBookingPolicy bookingPolicy;
 
-    /** Reads the offer once and all occupied units in one indexed query on open days. */
+    /**
+     * @param offerId service whose duration and buffer must fit
+     * @param date salon-local day, through the end of next year inclusive
+     * @return public quarter-hour starts with their availability
+     * @throws IllegalArgumentException for a past day or a day beyond the booking horizon
+     */
     @Transactional(readOnly = true)
     public AppointmentAvailability availability(long offerId, LocalDate date) {
-        LocalDateTime now = now();
+        var window = bookingPolicy.currentWindow();
+        window.validateBookingDate(date);
+        LocalDateTime now = window.now();
         if (date.isBefore(now.toLocalDate())) {
             throw new IllegalArgumentException("Data wizyty nie może być przeszła");
         }
         Offer offer = offers.getRequiredOffer(offerId);
         var day = hours.hoursFor(date);
-        Set<LocalDateTime> occupied = day.closed() ? Set.of() : new HashSet<>(
-                slots.occupiedBetween(date.atStartOfDay(), date.plusDays(1).atStartOfDay()));
-        var starts = startsFor(date, offer.getDurationMinutes() + offer.getBufferMinutes(), now, occupied);
+        Set<LocalDateTime> occupied = day.closed() ? Set.of() : occupiedUnits(date, date.plusDays(1));
+        List<AppointmentAvailability.Slot> starts = startsFor(date, offer.getDurationMinutes() + offer.getBufferMinutes(), now, occupied);
         return new AppointmentAvailability(offerId, date, BUSINESS_ZONE.getId(), INTERVAL, day.closed(), starts);
     }
 
@@ -66,24 +70,31 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                                     boolean closed, List<AppointmentAvailability.Slot> slots,
                                     MonthlyAppointmentAvailability.Start nearest) {}
 
+    /**
+     * @param offerId optional service, omitted for a single five-minute unit
+     * @param date first day in salon time, within the inclusive booking horizon
+     * @param includeNext search up to 90 days from this date, including the first day
+     * @return administrator starts and the optional nearest available start
+     * @throws IllegalArgumentException for an invalid day or a search without a service
+     */
     @Transactional(readOnly = true)
     public AdminAvailability adminAvailability(Long offerId, LocalDate date, boolean includeNext) {
-        LocalDateTime now = now();
-        if (date.isBefore(now.toLocalDate()) || !date.isBefore(LAST_SUPPORTED_DATE)
-                || (includeNext && (offerId == null || date.isAfter(LAST_SUPPORTED_DATE.minusDays(NEXT_SEARCH_DAYS))))) {
+        var window = bookingPolicy.currentWindow();
+        window.validateBookingDate(date);
+        LocalDateTime now = window.now();
+        if (date.isBefore(now.toLocalDate()) || (includeNext && offerId == null)) {
             throw new IllegalArgumentException("Invalid appointment availability date or offer");
         }
         Offer offer = offerId == null ? null : offers.getRequiredOffer(offerId);
         int minutes = offer == null ? UNIT : offer.getDurationMinutes() + offer.getBufferMinutes();
         var day = hours.hoursFor(date);
-        int days = includeNext ? NEXT_SEARCH_DAYS : 1;
-        Set<LocalDateTime> occupied = !includeNext && day.closed() ? Set.of() : new HashSet<>(
-                slots.occupiedBetween(date.atStartOfDay(), date.plusDays(days).atStartOfDay()));
-        var starts = candidateStarts(date, UNIT)
+        LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(date, window) : date.plusDays(1);
+        Set<LocalDateTime> occupied = !includeNext && day.closed() ? Set.of() : occupiedUnits(date, searchEndExclusive);
+        List<AppointmentAvailability.Slot> starts = candidateStarts(date, UNIT)
                 .map(start -> new AppointmentAvailability.Slot(start.toLocalTime().toString(),
                         isAvailable(start, minutes, now, occupied, UNIT)))
                 .toList();
-        var nearest = includeNext ? date.datesUntil(date.plusDays(days))
+        MonthlyAppointmentAvailability.Start nearest = includeNext ? date.datesUntil(searchEndExclusive)
                 .flatMap(dayDate -> candidateStarts(dayDate, UNIT))
                 .filter(start -> isAvailable(start, minutes, now, occupied, UNIT))
                 .findFirst()
@@ -98,11 +109,20 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         return monthlyAvailability(offerId, month, false);
     }
 
+    /**
+     * @param offerId selected service
+     * @param month salon month up to and including December of next year
+     * @param includeNext also search from today for up to 90 days, only for the current month
+     * @return daily counts and capacity statuses, with an optional nearest-start search
+     * @throws IllegalArgumentException for an unsupported month or search
+     */
     @Transactional(readOnly = true)
     public MonthlyAppointmentAvailability monthlyAvailability(long offerId, YearMonth month, boolean includeNext) {
-        LocalDateTime now = now();
+        var window = bookingPolicy.currentWindow();
+        window.validateBookingMonth(month);
+        LocalDateTime now = window.now();
         YearMonth currentMonth = YearMonth.from(now);
-        if (month.isBefore(currentMonth) || month.getYear() < 1 || month.getYear() > 9999) {
+        if (month.isBefore(currentMonth)) {
             throw new IllegalArgumentException("Invalid availability month");
         }
         if (includeNext && !month.equals(currentMonth)) {
@@ -111,12 +131,9 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         Offer offer = offers.getRequiredOffer(offerId);
         int minutes = offer.getDurationMinutes() + offer.getBufferMinutes();
         LocalDate today = now.toLocalDate();
-        LocalDate through = includeNext ? today.plusDays(NEXT_SEARCH_DAYS - 1) : month.atEndOfMonth();
-        if (through.isAfter(LAST_SUPPORTED_DATE)) through = LAST_SUPPORTED_DATE;
+        LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(today, window) : month.atEndOfMonth().plusDays(1);
         LocalDate firstDate = month.equals(currentMonth) ? today : month.atDay(1);
-        LocalDateTime end = through.equals(LAST_SUPPORTED_DATE)
-                ? through.atTime(23, 59, 59) : through.plusDays(1).atStartOfDay();
-        var occupied = new HashSet<>(slots.occupiedBetween(firstDate.atStartOfDay(), end));
+        Set<LocalDateTime> occupied = occupiedUnits(firstDate, searchEndExclusive);
         var days = new ArrayList<MonthlyAppointmentAvailability.Day>();
         MonthlyAppointmentAvailability.Start nearest = null;
         for (int number = 1; number <= month.lengthOfMonth(); number++) {
@@ -147,14 +164,26 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
             days.add(new MonthlyAppointmentAvailability.Day(date, status, count));
         }
         if (includeNext && nearest == null) {
-            nearest = month.atEndOfMonth().plusDays(1).datesUntil(through.plusDays(1))
+            nearest = month.atEndOfMonth().plusDays(1).datesUntil(searchEndExclusive)
                     .flatMap(date -> candidateStarts(date).filter(start -> isAvailable(start, minutes, now, occupied)))
                     .findFirst()
                     .map(start -> new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString()))
                     .orElse(null);
         }
-        var next = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(today, through, nearest) : null;
+        var next = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(today, searchEndExclusive.minusDays(1), nearest) : null;
         return new MonthlyAppointmentAvailability(offerId, month.toString(), BUSINESS_ZONE.getId(), days, next);
+    }
+
+    private Set<LocalDateTime> occupiedUnits(LocalDate from, LocalDate toExclusive) {
+        var range = new AppointmentDateRange(from, toExclusive);
+        return new HashSet<>(slots.occupiedBetween(range.from().atStartOfDay(), range.toExclusive().atStartOfDay()));
+    }
+
+    /** Both the 90th day and the last bookable day are eligible starts. */
+    private static LocalDate nearestSearchEnd(LocalDate from, AppointmentBookingPolicy.BookingWindow bookingWindow) {
+        LocalDate searchEndExclusive = from.plusDays(NEXT_SEARCH_DAYS);
+        LocalDate horizonEndExclusive = bookingWindow.lastBookableDate().plusDays(1);
+        return searchEndExclusive.isBefore(horizonEndExclusive) ? searchEndExclusive : horizonEndExclusive;
     }
 
     private List<AppointmentAvailability.Slot> startsFor(LocalDate date, int minutes, LocalDateTime now,
@@ -188,40 +217,52 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     }
 
     @Override
-    public void reserveSlot(OrderUpdateTarget order) {
-        var required = requiredUnits(order.getVisitDate(), order.getBookedOffer(), INTERVAL);
-        insert(Owner.of(order), required, order.getVisitDate());
+    public void reserveSlot(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow) {
+        reserve(order, bookingWindow, INTERVAL);
     }
 
     @Override
-    public void reserveAdminSlot(OrderUpdateTarget order) {
-        var required = requiredUnits(order.getVisitDate(), order.getBookedOffer(), UNIT);
-        insert(Owner.of(order), required, order.getVisitDate());
+    public void reserveAdminSlot(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow) {
+        reserve(order, bookingWindow, UNIT);
+    }
+
+    private void reserve(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow, int startGrid) {
+        LocalDateTime start = order.getVisitDate();
+        if (start == null) {
+            throw new IllegalArgumentException("Termin wizyty jest wymagany");
+        }
+        bookingWindow.validateBookingDate(start.toLocalDate());
+        var required = requiredUnits(start, order.getBookedOffer(), startGrid, bookingWindow.now());
+        insert(Owner.of(order), required, start);
     }
 
     /** The caller locks payment then order. Keep overlapping units and claim additions before deleting. */
     @Override
     public void updateSlotReservation(OrderUpdateTarget order, LocalDateTime targetVisitDate,
                                       OrderStatus targetStatus, boolean offerChanged) {
-        updateUnits(order, targetVisitDate, targetStatus, offerChanged, INTERVAL);
+        var window = bookingPolicy.currentWindow();
+        window.validateStartChange(order.getVisitDate(), targetVisitDate);
+        updateUnits(order, targetVisitDate, targetStatus, offerChanged, INTERVAL, window.now());
     }
 
     @Override
     public void updateAdminSlots(OrderUpdateTarget order, LocalDateTime targetVisitDate,
                                  OrderStatus targetStatus, boolean offerChanged) {
+        var window = bookingPolicy.currentWindow();
+        window.validateStartChange(order.getVisitDate(), targetVisitDate);
         if (!order.getVisitDate().equals(targetVisitDate)) {
             var payment = order.getPayment();
             boolean refund = Boolean.TRUE.equals(jdbc.queryForObject(
                     "SELECT EXISTS(SELECT 1 FROM payment_refund WHERE id_payment = ?)", Boolean.class, payment.getIdPayment()));
-            String reason = ReschedulingPolicy.restriction(order.getOrderStatus(), order.getVisitDate(), now(),
+            String reason = ReschedulingPolicy.restriction(order.getOrderStatus(), order.getVisitDate(), window.now(),
                     payment.getPaymentMethod(), payment.getPaymentStatus(), refund);
             if (reason != null) throw new ReschedulingPolicy.Conflict(reason);
         }
-        updateUnits(order, targetVisitDate, targetStatus, offerChanged, UNIT);
+        updateUnits(order, targetVisitDate, targetStatus, offerChanged, UNIT, window.now());
     }
 
     private void updateUnits(OrderUpdateTarget order, LocalDateTime targetVisitDate, OrderStatus targetStatus,
-                             boolean offerChanged, int startGrid) {
+                             boolean offerChanged, int startGrid, LocalDateTime now) {
         if (targetStatus == OrderStatus.ANULOWANE) {
             releaseIfReserved(order);
             return;
@@ -232,7 +273,7 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         }
         boolean retainedStart = order.getOrderStatus() != OrderStatus.ANULOWANE
                 && order.getVisitDate().equals(targetVisitDate);
-        var required = requiredUnits(targetVisitDate, order.getBookedOffer(), retainedStart ? UNIT : startGrid);
+        var required = requiredUnits(targetVisitDate, order.getBookedOffer(), retainedStart ? UNIT : startGrid, now);
         Owner owner = Owner.of(order);
         Set<LocalDateTime> obsolete = new HashSet<>(jdbc.query(
                 "SELECT visit_date FROM appointment_slot" + OWNER + " FOR UPDATE",
@@ -260,22 +301,32 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     public record MoveAvailability(String timeZone, int intervalMinutes, int durationMinutes, int bufferMinutes,
                                    long version, List<LocalDateTime> starts, LocalDateTime nearest) {}
 
+    /**
+     * @param visit existing visit, which may itself predate the horizon rule
+     * @param from first requested salon date
+     * @param to exclusive upper bound, at most one day past the last bookable date
+     * @param next also find the nearest start within 90 days and the booking horizon
+     * @return possible new starts on the administrator grid
+     * @throws IllegalArgumentException for an invalid range or a target day beyond the horizon
+     * @throws ReschedulingPolicy.Conflict if this visit cannot be moved
+     */
     @Transactional(readOnly = true)
     public MoveAvailability moveAvailability(AppointmentCalendarDetailsResponse visit, LocalDate from,
                                              LocalDate to, boolean next) {
         if (!visit.canReschedule()) throw new ReschedulingPolicy.Conflict(visit.restriction());
-        if (from == null || to == null || !from.isBefore(to) || to.isAfter(from.plusDays(42))
-                || from.getYear() < 1000 || from.getYear() > 9998) {
-            throw new IllegalArgumentException("Invalid range");
-        }
-        LocalDate limit = next ? from.plusDays(NEXT_SEARCH_DAYS) : to;
-        var now = now();
-        var occupied = new HashSet<>(slots.occupiedBetween(from.atStartOfDay(), limit.atStartOfDay()));
+        var window = bookingPolicy.currentWindow();
+        if (from != null) window.validateBookingDate(from);
+        var requested = new AppointmentDateRange(from, to);
+        requested.validateCalendarLength();
+        window.validateBookingDate(requested.toExclusive().minusDays(1));
+        LocalDate searchEndExclusive = next ? nearestSearchEnd(from, window) : to;
+        LocalDateTime now = window.now();
+        Set<LocalDateTime> occupied = occupiedUnits(from, searchEndExclusive);
         int minutes = visit.durationMinutes() + visit.bufferMinutes();
         occupied.removeAll(units(visit.start(), minutes));
         var starts = new ArrayList<LocalDateTime>();
         LocalDateTime nearest = null;
-        for (LocalDate day = from; day.isBefore(limit); day = day.plusDays(1)) {
+        for (LocalDate day = from; day.isBefore(searchEndExclusive); day = day.plusDays(1)) {
             var available = candidateStarts(day, UNIT)
                     .filter(time -> !time.equals(visit.start()) && isAvailable(time, minutes, now, occupied, UNIT))
                     .toList();
@@ -287,19 +338,12 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                 visit.version(), starts, nearest);
     }
 
-    private List<LocalDateTime> requiredUnits(LocalDateTime start, BookedOffer snapshot, int startGrid) {
-        if (start == null) {
-            throw new IllegalArgumentException("Termin wizyty jest wymagany");
-        }
+    private List<LocalDateTime> requiredUnits(LocalDateTime start, BookedOffer snapshot, int startGrid, LocalDateTime now) {
         int minutes = snapshot.getDurationMinutes() + snapshot.getBufferMinutes();
-        if (!fits(start, minutes, now(), startGrid)) {
+        if (!fits(start, minutes, now, startGrid)) {
             throw new IllegalArgumentException("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
         }
         return units(start, minutes);
-    }
-
-    private LocalDateTime now() {
-        return LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
     }
 
     private boolean fits(LocalDateTime start, int minutes, LocalDateTime now, int startGrid) {

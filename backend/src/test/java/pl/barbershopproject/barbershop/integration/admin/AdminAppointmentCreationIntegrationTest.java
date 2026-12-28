@@ -57,6 +57,8 @@ import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     private static final String PATH = "/admin/appointments";
+    private static final String HORIZON_MESSAGE = "Rezerwacja jest możliwa maksymalnie do 31.12.2027.";
+    private static final LocalDate LAST_DAY = LocalDate.of(2027, 12, 31);
     private static final String GUEST = """
             {"type":"GUEST","firstName":"Alicja","lastName":"Kowal","phone":"500600700","email":null}
             """;
@@ -95,6 +97,13 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
             assertThat(reader.next()).isEqualTo("event:ready");
             String path = booked("09:05", GUEST);
             booked("09:05", GUEST);
+            mvc.perform(create("outside-live", payload(LAST_DAY.plusDays(1), "12:05", registered(), true)).with(admin()))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+            mvc.perform(post(path).with(admin()).header("Idempotency-Key", "outside-move-live")
+                            .contentType(MediaType.APPLICATION_JSON).content("""
+                                    {"newStart":"2028-01-01T12:05:00","expectedVersion":0,"sendNotification":true}
+                                    """))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
             for (int i = 0; i < 2; i++) {
                 mvc.perform(move(path, "move-live", "09:10", 0).with(admin())).andExpect(status().isOk());
             }
@@ -275,6 +284,129 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(move(other, "release", "12:00", 0).with(admin())).andExpect(status().isOk());
         for (int i=0; i<2; i++) mvc.perform(move(path, "rollback", "10:20", 0).with(admin())).andExpect(status().isOk());
         verify(email, after(500).times(1)).sendHtmlEmail(eq("johndoe@example.com"), eq("Zmiana terminu wizyty"), anyString(), anyString());
+    }
+
+    @Test
+    void adminPreviewAndNearestSearchStopAtTheLastBookableDay() throws Exception {
+        mvc.perform(get(PATH + "/availability").param("date", LAST_DAY.toString()).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.intervalMinutes").value(5));
+        mvc.perform(get(PATH + "/availability").param("date", "2028-01-01").with(admin()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+        mvc.perform(get(PATH + "/availability").param("date", LAST_DAY.toString())
+                        .param("offerId", Long.toString(offerId)).param("includeNext", "true").with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nearest.date").value(LAST_DAY.toString()));
+
+        String path = booked("10:05", registered());
+        mvc.perform(get(path + "/availability").with(admin()).param("from", LAST_DAY.toString())
+                        .param("to", "2028-01-01").param("includeNext", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nearest").value("2027-12-31T09:00:00"))
+                .andExpect(jsonPath("$.starts", hasItem("2027-12-31T19:15:00")));
+        mvc.perform(get(path + "/availability").with(admin()).param("from", LAST_DAY.toString())
+                        .param("to", "2028-01-02"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+        for (String date : List.of("2028-01-01", "9999-12-31")) {
+            mvc.perform(get(path + "/availability").with(admin()).param("date", date))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+        }
+
+        // A fully occupied last day must not expose the following Saturday, even with includeNext.
+        jdbc.update("""
+                INSERT INTO appointment_slot(visit_date,id_order)
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+5 FROM n WHERE i < 655)
+                SELECT TIMESTAMPADD(MINUTE,i,'2027-12-31 09:00'),id_order FROM n CROSS JOIN user_order
+                """);
+        mvc.perform(get(PATH + "/availability").param("date", LAST_DAY.toString())
+                        .param("offerId", Long.toString(offerId)).param("includeNext", "true").with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nearest").isEmpty());
+        mvc.perform(get(path + "/availability").with(admin()).param("date", LAST_DAY.toString())
+                        .param("includeNext", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.starts").isEmpty())
+                .andExpect(jsonPath("$.nearest").isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void adminCreationEditsAndMovesRespectTheSameInclusiveBoundary(boolean guest) throws Exception {
+        String customer = guest ? GUEST : registered();
+        String invalid = payload(LAST_DAY.plusDays(1), "12:05", customer, true);
+        mvc.perform(create("outside", invalid).with(admin()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+        assertThat(jdbc.queryForObject("""
+                SELECT (SELECT COUNT(*) FROM user_order) + (SELECT COUNT(*) FROM guest_order)
+                     + (SELECT COUNT(*) FROM payment) + (SELECT COUNT(*) FROM appointment_slot)
+                """, Long.class)).isZero();
+        // Admin keys are registered in a separate transaction, even for an unsuccessful attempt.
+        mvc.perform(create("outside", payload("12:05", customer, false)).with(admin()))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(email);
+
+        String location = mvc.perform(create("last-day", payload(LAST_DAY, "09:05", customer, false)).with(admin()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        String movePath = location.replace("/calendar/", "/") + "/reschedule";
+        List<Unit> original = units();
+        long id = guest ? original.getFirst().guestId() : original.getFirst().orderId();
+        String editPath = guest ? "/guestorders/{id}" : "/orders/{id}";
+        String edit = guest ? """
+                {"firstname":"Alicja","lastname":"Kowal","phonenumber":"500600700",
+                 "idOffer":%d,"visitDate":"2028-01-01T12:15:00","expectedVersion":0}
+                """ : """
+                {"idOffer":%d,"visitDate":"2028-01-01T12:15:00","expectedVersion":0}
+                """;
+        mvc.perform(put(editPath, id).with(admin()).contentType(MediaType.APPLICATION_JSON).content(edit.formatted(offerId)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+        mvc.perform(post(movePath).with(admin()).header("Idempotency-Key", "outside-move")
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"newStart":"2028-01-01T12:05:00","expectedVersion":0,"sendNotification":true}
+                                """))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+        assertThat(units()).isEqualTo(original);
+        mvc.perform(get(location).with(admin())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.start").value("2027-12-31T09:05:00"))
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
+        assertThat(jdbc.queryForObject("SELECT amount FROM payment", java.math.BigDecimal.class))
+                .isEqualByComparingTo("25.50");
+        verifyNoInteractions(email);
+
+        mvc.perform(move(movePath, "move-back", "12:05", 0).with(admin())).andExpect(status().isOk());
+        mvc.perform(put(editPath, id).with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content(edit.formatted(offerId).replace("2028-01-01", "2027-12-31")
+                                .replace("\"expectedVersion\":0", "\"expectedVersion\":1")))
+                .andExpect(status().isOk());
+        assertThat(units()).hasSize(9);
+        assertThat(units().getFirst().start()).isEqualTo(LAST_DAY.atTime(12, 15));
+    }
+
+    @Test
+    void legacyVisitBeyondTheHorizonCanBeReadEditedWithoutMovingAndCancelled() throws Exception {
+        booked("10:05", GUEST);
+        long id = units().getFirst().guestId();
+        jdbc.update("UPDATE guest_order SET visit_date='2028-01-03 10:05' WHERE id_guest_order=?", id);
+        jdbc.update("UPDATE appointment_slot SET visit_date=TIMESTAMP('2028-01-03',TIME(visit_date)) WHERE id_guest_order=?", id);
+        List<Unit> legacyUnits = units();
+        String details = PATH + "/calendar/guest-order/" + id;
+        mvc.perform(get(PATH + "/calendar").with(admin()).param("from", "2028-01-03").param("to", "2028-01-04"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.appointments[0].id").value("guest-order:" + id));
+        mvc.perform(get(details).with(admin())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.start").value("2028-01-03T10:05:00"));
+
+        String edit = """
+                {"firstname":"Anna","lastname":"Kowal","phonenumber":"500600700","idOffer":%d,
+                 "visitDate":"2028-01-03T10:05:00","expectedVersion":0}
+                """.formatted(offerId);
+        mvc.perform(put("/guestorders/{id}", id).with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content(edit.replace("10:05", "10:10")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
+        mvc.perform(put("/guestorders/{id}", id).with(admin()).contentType(MediaType.APPLICATION_JSON).content(edit))
+                .andExpect(status().isOk());
+        assertThat(units()).isEqualTo(legacyUnits);
+        mvc.perform(get(details).with(admin())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.customer.firstName").value("Anna")).andExpect(jsonPath("$.version").value(1));
+        mvc.perform(post("/admin/guest-orders/{id}/cancel", id).param("expectedVersion", "1").with(admin()))
+                .andExpect(status().isOk());
+        assertThat(units()).isEmpty();
+        mvc.perform(get(details).with(admin())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.appointmentStatus").value("ANULOWANE"));
     }
 
     @Test
@@ -576,9 +708,13 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     }
 
     private String payload(String time, String customer, boolean confirmation) {
+        return payload(monday, time, customer, confirmation);
+    }
+
+    private String payload(LocalDate date, String time, String customer, boolean confirmation) {
         return """
                 {"offerId":%d,"start":"%sT%s:00","sendConfirmation":%b,"customer":%s}
-                """.formatted(offerId, monday, time, confirmation, customer);
+                """.formatted(offerId, date, time, confirmation, customer);
     }
 
     private MockHttpServletRequestBuilder create(String key, String body) {

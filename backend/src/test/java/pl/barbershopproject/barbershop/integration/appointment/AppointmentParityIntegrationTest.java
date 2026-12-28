@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -20,7 +21,10 @@ import pl.barbershopproject.barbershop.user.Role;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -38,6 +42,14 @@ class AppointmentParityIntegrationTest extends BaseIntegrationTest {
     private static final LocalDate DAY = LocalDate.of(2028, 2, 29);
     private static final LocalDateTime NOON = DAY.atTime(12, 0);
     private static final String EMAIL = "johndoe@example.com";
+
+    // The leap-day matrix must run with 2028 inside the salon's booking horizon.
+    @TestBean(name = "fixedClock", methodName = "leapDayReference")
+    private Clock leapDayClock;
+
+    static Clock leapDayReference() {
+        return Clock.fixed(Instant.parse("2027-01-15T12:00:00Z"), ZoneOffset.UTC);
+    }
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private WebApplicationContext context;
@@ -96,7 +108,7 @@ class AppointmentParityIntegrationTest extends BaseIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"2026-01-15T13:15", "2026-01-16T13:00", "2026-01-18T12:00",
+    @ValueSource(strings = {"2027-01-14T13:15", "2027-01-15T13:00", "2027-01-17T12:00",
             "2028-02-29T08:45", "2028-02-29T09:05", "2028-02-29T09:15:01", "2028-02-29T09:15:00.000001"})
     void invalidStartsNeverLeaveAnOrderPaymentSlotOrRequest(String start) throws Exception {
         book(start, "invalid-time").andExpect(status().isBadRequest());

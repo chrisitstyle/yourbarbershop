@@ -1,7 +1,6 @@
 package pl.barbershopproject.barbershop.integration.appointment;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -10,7 +9,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
@@ -23,11 +24,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.YearMonth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -36,6 +40,8 @@ class MonthlyAppointmentAvailabilityIntegrationTest extends BaseIntegrationTest 
     @Autowired private AppointmentAvailabilityService availability;
     @Autowired private OfferRepository offers;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ObjectMapper json;
+    @MockitoSpyBean(name = "fixedClock") private Clock salonClock;
     @Autowired private WebApplicationContext context;
     private MockMvc mvc;
     private long offerId;
@@ -51,6 +57,11 @@ class MonthlyAppointmentAvailabilityIntegrationTest extends BaseIntegrationTest 
     @ValueSource(strings = {"2026-01", "2026-03", "2026-10", "2026-12", "2027-01", "2028-02", "2030-09"})
     void monthMatchesDailyStartsAndUsesTwoIndexedReads(String value) throws Exception {
         YearMonth month = YearMonth.parse(value);
+        if (month.getYear() > 2027) {
+            // Keep the original leap-year and month-length fixtures within the rolling horizon.
+            Clock previousYear = Clock.fixed(month.atDay(1).minusYears(1).atStartOfDay(BUSINESS_ZONE).toInstant(), BUSINESS_ZONE);
+            doReturn(previousYear).when(salonClock).withZone(BUSINESS_ZONE);
+        }
         var measured = SqlStatementRecorder.measure(() -> availability.monthlyAvailability(offerId, month));
         assertThat(measured.statements()).hasSize(2);
         var summary = measured.result();
@@ -73,7 +84,7 @@ class MonthlyAppointmentAvailabilityIntegrationTest extends BaseIntegrationTest 
     @Test
     void publicEndpointExposesOnlyCalendarFieldsAndValidatesParameters() throws Exception {
         var measured = SqlStatementRecorder.measure(() -> mvc.perform(get("/appointments/availability/monthly")
-                        .param("offerId", Long.toString(offerId)).param("month", "2030-01"))
+                        .param("offerId", Long.toString(offerId)).param("month", "2026-12"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.days.length()").value(31))
                 .andExpect(jsonPath("$.timeZone").value("Europe/Warsaw"))
                 .andExpect(jsonPath("$.days[0].slots").doesNotExist())
@@ -83,9 +94,9 @@ class MonthlyAppointmentAvailabilityIntegrationTest extends BaseIntegrationTest 
             mvc.perform(get("/appointments/availability/monthly").param("offerId", "" + offerId)
                     .param("month", invalid)).andExpect(status().isBadRequest());
         }
-        mvc.perform(get("/appointments/availability/monthly").param("offerId", "0").param("month", "2030-01"))
+        mvc.perform(get("/appointments/availability/monthly").param("offerId", "0").param("month", "2026-12"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get("/appointments/availability/monthly").param("offerId", "9223372036854775807").param("month", "2030-01"))
+        mvc.perform(get("/appointments/availability/monthly").param("offerId", "9223372036854775807").param("month", "2026-12"))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/appointments/availability/monthly/other")).andExpect(status().isUnauthorized());
     }
@@ -93,53 +104,70 @@ class MonthlyAppointmentAvailabilityIntegrationTest extends BaseIntegrationTest 
     @Test
     void overlappingStartsAreNotIndependentAppointmentsAndBusyMonthStillUsesTwoReads() throws Exception {
         jdbc.update("UPDATE offer SET duration_minutes=180,buffer_minutes=30 WHERE id_offer=?", offerId);
-        var limited = availability.monthlyAvailability(offerId, YearMonth.of(2030, 1)).days().get(11);
+        var limited = availability.monthlyAvailability(offerId, YearMonth.of(2026, 12)).days().get(11);
         assertThat(limited.availableStartCount()).isEqualTo(19);
         assertThat(limited.status()).isEqualTo(Status.LIMITED);
         jdbc.update("""
                 INSERT INTO user_order(id_order,order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
-                VALUES (123,'2029-01-01','2030-01-15 09:00','Cut',20,'NOWE')
+                VALUES (123,'2026-01-01','2026-12-15 09:00','Cut',20,'NOWE')
                 """);
         jdbc.update("""
                 INSERT INTO appointment_slot(visit_date,id_order)
                 WITH RECURSIVE offsets(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM offsets WHERE n < 30)
-                SELECT TIMESTAMPADD(HOUR,h,TIMESTAMPADD(DAY,n,'2030-01-01 00:00:00')),123 FROM offsets
+                SELECT TIMESTAMPADD(HOUR,h,TIMESTAMPADD(DAY,n,'2026-12-01 00:00:00')),123 FROM offsets
                 CROSS JOIN (SELECT 10 h UNION ALL SELECT 13 UNION ALL SELECT 16 UNION ALL SELECT 19) busy
                 """);
-        var measured = SqlStatementRecorder.measure(() -> availability.monthlyAvailability(offerId, YearMonth.of(2030, 1)));
+        var measured = SqlStatementRecorder.measure(() -> availability.monthlyAvailability(offerId, YearMonth.of(2026, 12)));
         assertThat(measured.statements()).hasSize(2);
         assertThat(measured.result().days().get(14).status()).isEqualTo(Status.FULL);
         assertThat(measured.result().days()).noneMatch(day -> day.availableStartCount() > 0);
         jdbc.update("DELETE FROM appointment_slot WHERE id_order=123");
-        assertThat(availability.monthlyAvailability(offerId, YearMonth.of(2030, 1)).days().get(11).status())
+        assertThat(availability.monthlyAvailability(offerId, YearMonth.of(2026, 12)).days().get(11).status())
                 .isEqualTo(Status.LIMITED);
     }
 
     @Test
     void lastSupportedMonthIncludesItsLastDay() throws Exception {
         mvc.perform(get("/appointments/availability/monthly")
-                        .param("offerId", Long.toString(offerId)).param("month", "9999-12"))
+                        .param("offerId", Long.toString(offerId)).param("month", "2027-12"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.days[30].date").value("9999-12-31"))
+                .andExpect(jsonPath("$.days[30].date").value("2027-12-31"))
                 .andExpect(jsonPath("$.days[30].availableStartCount").value(42));
     }
 
-    /** B04. Exercise the server error dispatch as well as MySQL's actual DATETIME upper bound. */
-    @Test
-    @Tag("diagnostic")
+    /** Exercise the full server error dispatch and the same public error contract as MockMvc. */
+    @ParameterizedTest
+    @ValueSource(strings = {"9999-12-31", "2028-01-01", "+10000-01-01"})
     @WithMockUser(authorities = "ADMIN")
-    void lastCalendarDayMustNotCauseAServerError(@LocalServerPort int port) throws Exception {
-        var admin = mvc.perform(get("/admin/appointments/availability")
-                        .param("offerId", Long.toString(offerId)).param("date", "9999-12-31"))
-                .andReturn().getResponse();
-        var uri = URI.create("http://127.0.0.1:" + port + "/appointments/availability?offerId=" + offerId + "&date=9999-12-31");
+    void lastCalendarDayMustNotCauseAServerError(String date, @LocalServerPort int port) throws Exception {
+        String message = "Rezerwacja jest możliwa maksymalnie do 31.12.2027.";
+        mvc.perform(get("/admin/appointments/availability")
+                        .param("offerId", Long.toString(offerId)).param("date", date))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(message));
+
+        String path = "/appointments/availability?offerId=" + offerId + "&date=" + date.replace("+", "%2B");
+        var uri = URI.create("http://127.0.0.1:" + port + path);
         try (var client = HttpClient.newHttpClient()) {
             var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build();
-            int publicStatus = client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-            // Either a supported date or an explicit validation error is safe pending a shared cutoff decision.
-            assertThat(admin.getStatus()).as("B04 admin day").isIn(200, 400);
-            assertThat(publicStatus).as("B04 public day (admin HTTP %d)", admin.getStatus()).isIn(200, 400);
+            var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(response.statusCode()).isEqualTo(400);
+            var error = json.readTree(response.body());
+            assertThat(error.propertyNames()).containsExactlyInAnyOrder("message", "status", "timestamp");
+            assertThat(error.get("status").asString()).isEqualTo("BAD_REQUEST");
+            assertThat(error.get("message").asString()).isEqualTo(message);
+            assertThat(error.get("timestamp").asString()).isEqualTo("2026-01-16T13:00:00");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2028-01", "9999-12"})
+    void rejectsMonthsOutsideTheHorizonBeforeReadingOffersOrSlots(String month) throws Exception {
+        var measured = SqlStatementRecorder.measure(() -> mvc.perform(get("/appointments/availability/monthly")
+                        .param("offerId", Long.toString(offerId)).param("month", month))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.message").value("Rezerwacja jest możliwa maksymalnie do 31.12.2027."))
+                .andReturn());
+        assertThat(measured.statements()).isEmpty();
     }
 
     @ParameterizedTest

@@ -176,7 +176,7 @@ class UserDeletionIntegrityIntegrationTest extends BaseIntegrationTest {
     }
 
     private void bookForAdmin(User customer) {
-        var request = new OrderCreationDTO(offerId, LocalDateTime.of(2030, 1, 15, 10, 0), PaymentMethod.GOTOWKA);
+        var request = new OrderCreationDTO(offerId, LocalDateTime.of(2026, 12, 15, 10, 0), PaymentMethod.GOTOWKA);
         orderCreation.bookForAdmin(request, customer, "admin@test.com", false);
     }
 
@@ -207,7 +207,7 @@ class UserDeletionIntegrityIntegrationTest extends BaseIntegrationTest {
                         .header("Idempotency-Key", "user-deletion-booking")
                         .contentType("application/json")
                         .content("""
-                                {"idOffer":%d,"visitDate":"2030-01-15T10:00:00","paymentMethod":"GOTOWKA"}
+                                {"idOffer":%d,"visitDate":"2026-12-15T10:00:00","paymentMethod":"GOTOWKA"}
                                 """.formatted(offerId)))
                 .andExpect(status().isCreated());
     }

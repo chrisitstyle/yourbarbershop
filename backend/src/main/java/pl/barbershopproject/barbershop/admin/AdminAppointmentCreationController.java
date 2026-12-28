@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.admin;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -43,6 +45,10 @@ public class AdminAppointmentCreationController {
     private final IdempotencyRequestHasher hasher;
     private final IdempotencyRetryExecutor retry;
 
+    /** Creates a registered or guest visit through December 31 of next year in Europe/Warsaw, inclusive. */
+    @Operation(summary = "Book a customer or guest visit on the five-minute grid")
+    @ApiResponse(responseCode = "201", description = "Appointment created or replayed")
+    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
     @Caching(evict = {
             @CacheEvict(value = "orders", allEntries = true, condition = "#request.customer().type().name() == 'REGISTERED'"),
@@ -62,6 +68,16 @@ public class AdminAppointmentCreationController {
                 .cacheControl(CacheControl.noStore()).body(created);
     }
 
+    /**
+     * @param date requested salon day within the booking horizon
+     * @param offerId service to fit, or omitted to preview individual units
+     * @param includeNext find a start for this service within 90 days including the requested day
+     * @return the five-minute grid and optional nearest start, both bounded by the horizon
+     */
+    @Operation(summary = "Preview administrator starts",
+            description = "Nearest-start searches stop after 90 days or on the last bookable day, whichever comes first.")
+    @ApiResponse(responseCode = "200", description = "Administrator availability")
+    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/availability")
     public ResponseEntity<AppointmentAvailabilityService.AdminAvailability> availability(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
