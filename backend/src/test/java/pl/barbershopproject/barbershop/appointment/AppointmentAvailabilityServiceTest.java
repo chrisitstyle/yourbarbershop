@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.DayOfWeek;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.EnumMap;
 
@@ -60,6 +61,30 @@ class AppointmentAvailabilityServiceTest {
         assertThat(customer.slots()).noneMatch(AppointmentAvailability.Slot::available);
         assertThat(admin.slots()).filteredOn(AppointmentAvailability.Slot::available)
                 .containsExactly(new AppointmentAvailability.Slot("09:05", true));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"order:15, REGISTERED, 15,", "guest-order:15, GUEST, ,15"})
+    void movePreviewRespectsForeignUnitsEvenWhenOnlyTheBufferOverlaps(
+            String calendarId, AppointmentCalendarDetailsResponse.CustomerType type, Long orderId, Long guestOrderId) {
+        var monday = LocalDate.of(2026, 12, 28);
+        var slots = mock(AppointmentSlotRepository.class);
+        var availability = new AppointmentAvailabilityService(slots, jdbc, hours, null, policy);
+        var visit = mock(AppointmentCalendarDetailsResponse.class);
+        when(visit.id()).thenReturn(calendarId);
+        when(visit.customerType()).thenReturn(type);
+        when(visit.canReschedule()).thenReturn(true);
+        when(visit.start()).thenReturn(monday.atTime(9, 15));
+        when(visit.durationMinutes()).thenReturn(35);
+        when(visit.bufferMinutes()).thenReturn(10);
+        when(slots.occupiedStartsBetweenExcludingOwner(monday.atStartOfDay(), monday.plusDays(1).atStartOfDay(),
+                orderId, guestOrderId)).thenReturn(List.of(monday.atTime(9, 45)));
+
+        var preview = availability.moveAvailability(visit, monday, monday.plusDays(1), false);
+
+        // 09:00 ends exactly at the foreign unit. At 09:05 only the buffer would overlap it.
+        assertThat(preview.starts()).contains(monday.atTime(9, 0), monday.atTime(9, 50))
+                .doesNotContain(monday.atTime(9, 5), monday.atTime(9, 45));
     }
 
     @Test

@@ -2,6 +2,8 @@ package pl.barbershopproject.barbershop.integration.appointment;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import pl.barbershopproject.barbershop.appointment.AppointmentSlot;
 import pl.barbershopproject.barbershop.appointment.AppointmentSlotRepository;
@@ -39,6 +41,46 @@ class AppointmentSlotRepositoryIntegrationTest extends BaseIntegrationTest {
 
         assertThat(appointmentSlotRepository.occupiedBetween(start, start.plusMinutes(10)))
                 .containsExactlyInAnyOrder(start, start.plusMinutes(5));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"123,", ",123"})
+    void excludesOnlyTheMatchingOrderTypeAndIdWithinTheHalfOpenRange(Long orderId, Long guestOrderId) {
+        var from = LocalDateTime.of(2026, 4, 20, 12, 0);
+        LocalDateTime to = from.plusMinutes(30);
+        jdbc.update("""
+                INSERT INTO user_order(id_order,order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
+                VALUES (124,'2026-01-01','2026-04-20 13:00','Cut',20,'NOWE')
+                """);
+        jdbc.update("""
+                INSERT INTO guest_order(id_guest_order,firstname,lastname,phonenumber,order_date,visit_date,
+                                        booked_offer_name,booked_offer_price,order_status)
+                VALUES (123,'Jan','Kowal','500600700','2026-01-01','2026-04-20 12:00','Cut',20,'NOWE'),
+                       (124,'Anna','Kowal','500600701','2026-01-01','2026-04-20 14:00','Cut',20,'NOWE')
+                """);
+        assertThat(appointmentSlotRepository.occupiedStartsBetweenExcludingOwner(from, to, orderId, guestOrderId))
+                .isEmpty();
+
+        insertUnit(from.plusMinutes(5), orderId, guestOrderId);
+        insertUnit(from.plusMinutes(15), orderId, guestOrderId);
+        assertThat(appointmentSlotRepository.occupiedStartsBetweenExcludingOwner(from, to, orderId, guestOrderId))
+                .isEmpty();
+
+        // Swapping the keys gives the other order type with the same numeric ID, even between own units.
+        insertUnit(from.minusMinutes(5), 124L, null);
+        insertUnit(from, guestOrderId, orderId);
+        insertUnit(from.plusMinutes(10), guestOrderId, orderId);
+        insertUnit(from.plusMinutes(20), 124L, null);
+        insertUnit(from.plusMinutes(25), null, 124L);
+        insertUnit(to, null, 124L);
+        insertUnit(to.plusMinutes(5), 124L, null);
+        assertThat(appointmentSlotRepository.occupiedStartsBetweenExcludingOwner(from, to, orderId, guestOrderId))
+                .containsExactlyInAnyOrder(from, from.plusMinutes(10), from.plusMinutes(20), from.plusMinutes(25));
+    }
+
+    private void insertUnit(LocalDateTime start, Long orderId, Long guestOrderId) {
+        jdbc.update("INSERT INTO appointment_slot(visit_date,id_order,id_guest_order) VALUES (?,?,?)",
+                start, orderId, guestOrderId);
     }
 
     @Test

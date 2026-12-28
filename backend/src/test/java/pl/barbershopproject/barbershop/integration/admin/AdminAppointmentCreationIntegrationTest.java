@@ -1,10 +1,10 @@
 package pl.barbershopproject.barbershop.integration.admin;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import pl.barbershopproject.barbershop.config.JwtService;
@@ -23,12 +23,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
@@ -309,11 +310,12 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(HORIZON_MESSAGE));
         }
 
-        // A fully occupied last day must not expose the following Saturday, even with includeNext.
+        // Another appointment must block the last day, since the moved order's own units are reusable.
+        booked("11:00", GUEST);
         jdbc.update("""
-                INSERT INTO appointment_slot(visit_date,id_order)
+                INSERT INTO appointment_slot(visit_date,id_guest_order)
                 WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+5 FROM n WHERE i < 655)
-                SELECT TIMESTAMPADD(MINUTE,i,'2027-12-31 09:00'),id_order FROM n CROSS JOIN user_order
+                SELECT TIMESTAMPADD(MINUTE,i,'2027-12-31 09:00'),id_guest_order FROM n CROSS JOIN guest_order
                 """);
         mvc.perform(get(PATH + "/availability").param("date", LAST_DAY.toString())
                         .param("offerId", Long.toString(offerId)).param("includeNext", "true").with(admin()))
@@ -479,6 +481,40 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"true, -15", "false, -5", "true, 5", "false, 15"})
+    void overlappingMoveKeepsSharedRowsAndTheOtherOrderWithTheSameId(boolean guest, int shiftMinutes)
+            throws Exception {
+        String path = booked("10:00", guest ? GUEST : registered());
+        booked("11:00", guest ? registered() : GUEST);
+        List<Unit> before = units();
+        Unit owner = before.getFirst();
+        assertThat(guest ? owner.guestId() : owner.orderId())
+                .isNotNull().isEqualTo(guest ? before.getLast().orderId() : before.getLast().guestId());
+        LocalDateTime target = monday.atTime(10, 0).plusMinutes(shiftMinutes);
+        List<Unit> shared = before.stream()
+                .filter(unit -> !unit.start().isBefore(target) && unit.start().isBefore(target.plusMinutes(45)))
+                .toList();
+        assertThat(shared).hasSize(9 - Math.abs(shiftMinutes) / 5);
+
+        mvc.perform(get(path + "/availability").param("date", monday.toString()).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.starts", hasItem(target + ":00")))
+                .andExpect(jsonPath("$.starts", not(hasItem(monday + "T10:20:00"))));
+        mvc.perform(move(path, "overlap", target.toLocalTime().toString(), 0).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+
+        List<Unit> after = units();
+        assertThat(after).hasSize(18).containsAll(shared);
+        assertThat(after.subList(9, 18)).isEqualTo(before.subList(9, 18));
+        for (int i = 0; i < 9; i++) {
+            Unit unit = after.get(i);
+            assertThat(unit.start()).isEqualTo(target.plusMinutes(5L * i));
+            assertThat(unit.orderId()).isEqualTo(owner.orderId());
+            assertThat(unit.guestId()).isEqualTo(owner.guestId());
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void editRollsBackAConflictingExtensionThenKeepsTheOriginalFiveMinuteStart(boolean guest) throws Exception {
         booked("09:05", guest ? GUEST : registered());
@@ -573,10 +609,53 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         }
     }
 
-    /** R01 diagnostic. A foreign unit is injected directly, outside normal booking invariants. */
+    /** SQL deliberately places one of the guest's own units outside the original snapshot. */
     @Test
-    @Tag("diagnostic")
-    void foreignUnitInsideACorruptSnapshotCannotBeTakenByAMove(@Autowired ObjectMapper json) throws Exception {
+    void guestCanReuseAnOwnedUnitOnAnotherDayAndReleaseTheOldInterval() throws Exception {
+        String path = booked("09:05", GUEST);
+        long guestOrderId = units().getFirst().guestId();
+        LocalDate targetDate = monday.plusWeeks(1);
+        jdbc.update("INSERT INTO appointment_slot(visit_date,id_guest_order) VALUES (?,?)",
+                targetDate.atTime(9, 25), guestOrderId);
+        Unit shared = units().getLast();
+
+        mvc.perform(get(path + "/availability").param("date", targetDate.toString()).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.starts", hasItem(targetDate + "T09:15:00")));
+        mvc.perform(post(path).with(admin()).header("Idempotency-Key", "another-day")
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"newStart":"%sT09:15:00","expectedVersion":0,"sendNotification":false}
+                                """.formatted(targetDate)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+
+        assertThat(units()).hasSize(9).contains(shared)
+                .allMatch(unit -> unit.guestId() == guestOrderId && unit.start().toLocalDate().equals(targetDate));
+        assertPublicStart("09:15", true);
+    }
+
+    @Test
+    void movePreviewReadsDetailsAndOccupiedStartsOnce(@Autowired TransactionTemplate transactions) throws Exception {
+        String path = booked("09:05", registered());
+        booked("11:00", GUEST);
+        // Use one MySQL session to count both the JDBC details query and the JPA range query.
+        transactions.executeWithoutResult(transaction -> {
+            long before = selectCount();
+            assertDoesNotThrow(() -> mvc.perform(get(path + "/availability").param("date", monday.toString())
+                            .param("includeNext", "true").with(admin()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.starts", hasItem(monday + "T09:15:00")))
+                    .andExpect(jsonPath("$.nearest").value(monday + "T09:00:00")));
+            assertThat(selectCount() - before).isEqualTo(2);
+        });
+    }
+
+    private long selectCount() {
+        return jdbc.queryForObject("SHOW SESSION STATUS LIKE 'Com_select'", (rs, row) -> rs.getLong(2));
+    }
+
+    /** R01. SQL deliberately injects a foreign unit inside the snapshot, outside normal booking invariants. */
+    @Test
+    @Timeout(30)
+    void foreignUnitInsideACorruptSnapshotCannotBeTakenByAMove(@LocalServerPort int port, @Autowired JwtService jwt)
+            throws Exception {
         String path = booked("09:05", registered());
         booked("11:00", GUEST);
         long guestId = units().getLast().guestId();
@@ -584,17 +663,26 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
                 guestId, monday.atTime(9, 25))).isOne();
         List<Unit> before = units();
 
-        byte[] preview = mvc.perform(get(path + "/availability").param("date", monday.toString()).with(admin()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.starts").isArray())
-                .andReturn().getResponse().getContentAsByteArray();
-        boolean advertised = json.readTree(preview).get("starts").valueStream()
-                .anyMatch(start -> start.asString().equals(monday + "T09:15:00"));
-        // Report the discrepancy without requiring a future implementation to advertise a conflict.
-        System.out.println("R01 advertised conflicting start: " + advertised);
-        mvc.perform(move(path, "corrupt-owner", "09:15", 0).with(admin()))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
-        assertThat(units()).isEqualTo(before);
-        assertThat(jdbc.queryForObject("SELECT version FROM user_order", Long.class)).isZero();
+        assertThat(before).filteredOn(unit -> unit.start().equals(monday.atTime(9, 25)))
+                .singleElement().extracting(Unit::guestId).isEqualTo(guestId);
+        try (var client = HttpClient.newHttpClient();
+             var lines = client.send(calendarStream(port, jwt), HttpResponse.BodyHandlers.ofLines()).body()) {
+            var reader = lines.iterator();
+            assertThat(reader.next()).isEqualTo("event:ready");
+            var preview = mvc.perform(get(path + "/availability").param("date", monday.toString())
+                            .param("includeNext", "true").with(admin()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.starts").isArray());
+            mvc.perform(move(path, "corrupt-owner", "09:15", 0).with(admin()))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
+            assertThat(units()).isEqualTo(before);
+            assertThat(jdbc.queryForObject("SELECT version FROM user_order", Long.class)).isZero();
+            // The first event must come from the next committed booking, never from the failed move.
+            booked("15:00", GUEST);
+            assertThat(nextChange(reader)).contains("CREATED", "15:00:00");
+            preview.andExpect(jsonPath("$.starts", not(hasItem(monday + "T09:15:00"))))
+                    .andExpect(jsonPath("$.starts", hasItem(monday + "T09:30:00")))
+                    .andExpect(jsonPath("$.nearest").value(monday + "T09:30:00"));
+        }
     }
 
     private record Unit(long id, LocalDateTime start, Long orderId, Long guestId) {}

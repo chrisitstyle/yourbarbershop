@@ -302,7 +302,11 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                                    long version, List<LocalDateTime> starts, LocalDateTime nearest) {}
 
     /**
-     * @param visit existing visit, which may itself predate the horizon rule
+     * Finds alternative starts without blocking units owned by the appointment being moved.
+     * A snapshot describes the required duration, not ownership of the units inside its old interval.
+     * The current start is not a move. Availability is rechecked when the move is saved.
+     *
+     * @param visit verified calendar details identifying the order and its type, possibly predating the horizon rule
      * @param from first requested salon date
      * @param to exclusive upper bound, at most one day past the last bookable date
      * @param next also find the nearest start within 90 days and the booking horizon
@@ -319,14 +323,17 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         var requested = new AppointmentDateRange(from, to);
         requested.validateCalendarLength();
         window.validateBookingDate(requested.toExclusive().minusDays(1));
-        LocalDate searchEndExclusive = next ? nearestSearchEnd(from, window) : to;
+        AppointmentDateRange searchRange = next
+                ? new AppointmentDateRange(from, nearestSearchEnd(from, window)) : requested;
         LocalDateTime now = window.now();
-        Set<LocalDateTime> occupied = occupiedUnits(from, searchEndExclusive);
+        Owner excludedOwner = Owner.of(visit);
+        Set<LocalDateTime> occupied = new HashSet<>(slots.occupiedStartsBetweenExcludingOwner(
+                searchRange.from().atStartOfDay(), searchRange.toExclusive().atStartOfDay(),
+                excludedOwner.orderId(), excludedOwner.guestId()));
         int minutes = visit.durationMinutes() + visit.bufferMinutes();
-        occupied.removeAll(units(visit.start(), minutes));
         var starts = new ArrayList<LocalDateTime>();
         LocalDateTime nearest = null;
-        for (LocalDate day = from; day.isBefore(searchEndExclusive); day = day.plusDays(1)) {
+        for (LocalDate day = from; day.isBefore(searchRange.toExclusive()); day = day.plusDays(1)) {
             var available = candidateStarts(day, UNIT)
                     .filter(time -> !time.equals(visit.start()) && isAvailable(time, minutes, now, occupied, UNIT))
                     .toList();
@@ -380,6 +387,16 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     }
 
     private record Owner(Long orderId, Long guestId) {
+        /** Calendar details supply a typed calendar ID (type:orderId), never a customer account ID. */
+        static Owner of(AppointmentCalendarDetailsResponse visit) {
+            String calendarId = visit.id();
+            long orderId = Long.parseLong(calendarId.substring(calendarId.indexOf(':') + 1));
+            return switch (visit.customerType()) {
+                case REGISTERED -> new Owner(orderId, null);
+                case GUEST -> new Owner(null, orderId);
+            };
+        }
+
         static Owner of(OrderUpdateTarget order) {
             return switch (order) {
                 case Order registered -> new Owner(registered.getIdOrder(), null);
