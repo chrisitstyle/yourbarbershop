@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
+import org.springframework.context.ApplicationEventPublisher;
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,7 @@ public class RefundTransactionService {
     private final Clock clock;
     private final EntityManager em;
     private final LateRefundAudit audit;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     public RefundReservation reserveFullRefund(Long paymentId) {
@@ -67,6 +70,7 @@ public class RefundTransactionService {
                 .requestedAt(Instant.now(clock))
                 .build();
 
+        AppointmentCalendarChangedEvent.payment(events, payment);
         return paymentRefundRepository.saveAndFlush(refund);
     }
 

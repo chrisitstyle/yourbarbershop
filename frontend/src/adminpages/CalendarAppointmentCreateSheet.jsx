@@ -5,7 +5,7 @@ import { CalendarDays, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { appointmentAccessDenied, createAdminAppointment, getAdminAppointmentAvailability } from "../api/adminAppointmentCreationService";
 import useOffers from "../hooks/useOffers";
-import { appointmentCalendarKey } from "../hooks/appointmentCalendarQueries";
+import { appointmentCalendarKey, liveRefresh } from "../hooks/appointmentCalendarQueries";
 import BookingServiceSelect from "../components/BookingServiceSelect";
 import BookingSummary from "../components/BookingSummary";
 import CalendarAppointmentCustomer from "./CalendarAppointmentCustomer";
@@ -42,6 +42,7 @@ export default function CalendarAppointmentCreateSheet({ show, seed, today, onli
   const canBook = type === "REGISTERED" ? Boolean(customer) : [guest.firstName, guest.lastName, guest.phone].every((value) => value.trim());
   const enabled = show && online && Boolean(offer && date && date >= today);
   const availability = useQuery({
+    ...liveRefresh,
     queryKey: [...appointmentCalendarKey, "creationAvailability", userId, date, offerId],
     queryFn: ({ signal }) => getAdminAppointmentAvailability(date, offerId, signal),
     enabled, gcTime: 0, staleTime: 10_000, retry: false,

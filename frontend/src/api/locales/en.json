@@ -98,6 +98,7 @@
       "discard": "Discard"
     },
     "appointmentCalendar": {
+      "connection": {"live": "Live", "reconnecting": "Reconnecting", "polling": "Polling", "offline": "Offline"},
       "ANULOWANE": "Cancelled",
       "cancelledRow": "Cancelled",
       "searchCustomer": "Search by first name, last name, phone or email",

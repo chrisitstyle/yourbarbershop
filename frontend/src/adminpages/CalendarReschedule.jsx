@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CalendarClock, CalendarDays, ArrowDown } from "lucide-react";
 import { moveTimes } from "./utils/appointmentCalendar";
-import { appointmentCalendarKey } from "../hooks/appointmentCalendarQueries";
+import { appointmentCalendarKey, liveRefresh } from "../hooks/appointmentCalendarQueries";
 import { moveAvailability, reschedule } from "../api/appointmentRescheduleService";
 import { appointmentAccessDenied } from "../api/adminAppointmentCreationService";
 import "./styles/CalendarReschedule.css";
@@ -39,6 +39,7 @@ export default function CalendarReschedule({ initial, current, proposed, expecte
   const nearest = useRef(null);
   const [finding, setFinding] = useState(false);
   const slots = useQuery({
+    ...liveRefresh,
     queryKey: [...appointmentCalendarKey, "move", userId, visit.id, visit.version, date],
     queryFn: ({ signal }) => moveAvailability(visit.id, { date }, signal),
     enabled: online && date >= today, retry: false, gcTime: 0,

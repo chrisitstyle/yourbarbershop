@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.order.event;
 
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent.Kind;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -54,7 +56,12 @@ public class OrderEvents {
         }
     }
 
+    public void trackCalendarChange(Order order, Kind kind) {
+        AppointmentCalendarChangedEvent.track(eventPublisher, order, kind);
+    }
+
     private void publishCreationAudit(Order order, String actorEmail) {
+        trackCalendarChange(order, Kind.CREATED);
         eventPublisher.publishEvent(new AuditEvent(
                 actorEmail,
                 ActionType.ORDER_CREATED,

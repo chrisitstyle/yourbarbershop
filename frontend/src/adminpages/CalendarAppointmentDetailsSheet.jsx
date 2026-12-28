@@ -115,7 +115,7 @@ export default function CalendarAppointmentDetailsSheet({ show, query, onHide, o
     }
   };
   const shared = { today, locale, userId, online, onSuccess, onDenied, onBusy: setBusy, onCancel: cancel,
-    current: query.data, refresh: () => void query.refetch() };
+    current: query.isError ? undefined : query.data, refresh: () => void query.refetch() };
   const notFound = query.error?.status === 404;
   if (proposal) return <Modal show={show} centered scrollable onHide={cancel} onExited={onExited}
     restoreFocus={false} aria-labelledby="calendar-confirm-title">

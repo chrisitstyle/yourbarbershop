@@ -10,6 +10,9 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
 
+    @Query("select u.idUser from User u where u.idUser in :ids and u.role = :role")
+    List<Long> findIdsWithRole(java.util.Set<Long> ids, Role role);
+
     boolean existsByEmail(String email);
     Optional<User> findByEmail(String email);
     Optional<User> findByEmailIgnoreCase(String email);
