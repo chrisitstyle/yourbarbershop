@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.admin;
 
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent.Kind;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -61,6 +63,7 @@ class AppointmentReschedulingService {
         var start = request.newStart();
         if (previous.equals(start)) throw new IllegalArgumentException("Unchanged appointment time");
         availability.updateAdminSlots(order, start, order.getOrderStatus(), false);
+        AppointmentCalendarChangedEvent.track(events, order, Kind.RESCHEDULED);
         order.setVisitDate(start);
         entityManager.flush();
 

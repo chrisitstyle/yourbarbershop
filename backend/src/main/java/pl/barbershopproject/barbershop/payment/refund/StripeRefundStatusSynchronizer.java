@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -98,6 +99,7 @@ public class StripeRefundStatusSynchronizer {
         Payment payment = paymentRefund.getPayment();
 
         if (receivedStatus == RefundStatus.SUCCEEDED && payment.getPaymentStatus() != PaymentStatus.ZWROCONA) {
+            AppointmentCalendarChangedEvent.payment(eventPublisher, payment);
             payment.setPaymentStatus(PaymentStatus.ZWROCONA);
             if (paymentRefund.getLateCaptureId() == null || !audit.previouslyConfirmed(paymentRefund)) {
                 publishRefundSucceededNotification(paymentRefund);
@@ -108,6 +110,7 @@ public class StripeRefundStatusSynchronizer {
                         && payment.getPaymentStatus()
                         == PaymentStatus.ZWROCONA
         ) {
+            AppointmentCalendarChangedEvent.payment(eventPublisher, payment);
             payment.setPaymentStatus(paymentRefund.getLateCaptureId() == null
                     ? PaymentStatus.OPLACONA : audit.capturedStatus(paymentRefund));
         }

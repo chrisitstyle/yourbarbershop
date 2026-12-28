@@ -48,7 +48,8 @@ class RefundTransactionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new RefundTransactionService(payments, refunds, clock, Mockito.mock(EntityManager.class), Mockito.mock(LateRefundAudit.class));
+        service = new RefundTransactionService(payments, refunds, clock, Mockito.mock(EntityManager.class), Mockito.mock(LateRefundAudit.class),
+                Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     @Test

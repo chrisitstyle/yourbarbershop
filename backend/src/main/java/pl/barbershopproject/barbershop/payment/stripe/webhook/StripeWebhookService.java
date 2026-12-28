@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.payment.stripe.webhook;
 
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -89,10 +90,14 @@ public class StripeWebhookService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void expireUnpaidReservation(Payment payment) {
         if (payment.getPaymentStatus() == PaymentStatus.OCZEKUJE_NA_PLATNOSC && payment.getPaidAt() == null) {
+            AppointmentCalendarChangedEvent.payment(eventPublisher, payment);
             payment.setPaymentStatus(PaymentStatus.WYGASLA);
             payment.setCheckoutNextCheckAt(null);
             paymentRepository.save(payment);
             if (reservationStatus(payment) == OrderStatus.NOWE) {
+                AppointmentCalendarChangedEvent.track(eventPublisher,
+                        payment.getOrder() != null ? payment.getOrder() : payment.getGuestOrder(),
+                        AppointmentCalendarChangedEvent.Kind.CANCELLED);
                 cancelReservation(payment);
             }
         }
@@ -165,6 +170,7 @@ public class StripeWebhookService {
         }
 
         if (previousStatus == PaymentStatus.OCZEKUJE_NA_PLATNOSC) {
+            AppointmentCalendarChangedEvent.payment(eventPublisher, payment);
             payment.setPaymentStatus(PaymentStatus.OPLACONA);
         }
         payment.setStripePaymentIntentId(intentId);

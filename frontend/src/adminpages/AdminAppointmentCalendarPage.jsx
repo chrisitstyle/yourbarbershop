@@ -15,11 +15,12 @@ import "@fullcalendar/react/themes/classic/palette.css";
 import "./styles/AdminAppointmentCalendar.css";
 import "./styles/CalendarAppointmentDetails.css";
 
+import useAppointmentCalendarLiveUpdates from "../hooks/useAppointmentCalendarLiveUpdates";
 import { useAuth } from "../auth/AuthContextValue";
 import { getCurrentDateTime, SALON_TIME_ZONE } from "../api/dataParser";
 import { appointmentAccessDenied, getAdminAppointmentAvailability } from "../api/adminAppointmentCreationService";
 import useSalonTime from "../hooks/useSalonTime";
-import { appointmentCalendarKey, appointmentCalendarOptions, appointmentDetailsOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
+import { liveRefresh, appointmentCalendarKey, appointmentCalendarOptions, appointmentDetailsOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import AdminNavigation from "./AdminNavigation";
 import useAppointmentDrag from "./useAppointmentDrag";
 import { invalidateBookingAvailability } from "../hooks/bookingAvailabilityQueries";
@@ -42,6 +43,29 @@ const calendarLayoutWidth = (width) => width < 576 ? 0 : width < 720 ? 576 : 720
 const subscribeOnline = (callback) => onlineManager.subscribe(callback);
 const isOnline = () => onlineManager.isOnline();
 const namespace = "admin.appointmentCalendar.";
+
+const noChanges = new Set();
+
+function useChangedVisits(visits, period, revision) {
+  const previous = useRef(null);
+  const [highlight, setHighlight] = useState(null);
+  useEffect(() => {
+    const prior = previous.current;
+    previous.current = { period, revision, visits };
+    if (!visits || !prior?.visits || prior.period !== period || prior.revision !== revision) return;
+    const known = new Map(prior.visits.map(item => [item.id, item]));
+    const ids = new Set(visits.filter(item => JSON.stringify(known.get(item.id)) !== JSON.stringify(item)).map(item => item.id));
+    if (!ids.size) return;
+    const frame = requestAnimationFrame(() => setHighlight({ period, revision, ids }));
+    return () => cancelAnimationFrame(frame);
+  }, [visits, period, revision]);
+  useEffect(() => {
+    if (!highlight) return;
+    const timer = setTimeout(() => setHighlight(null), 3000);
+    return () => clearTimeout(timer);
+  }, [highlight]);
+  return highlight?.period === period && highlight.revision === revision ? highlight.ids : noChanges;
+}
 
 function CalendarSchedule({ width, user }) {
   const { t, i18n } = useTranslation();
@@ -81,11 +105,15 @@ function CalendarSchedule({ width, user }) {
       return Object.keys(criteria).length ? { criteria, revision } : initialSelection;
     });
   }, []);
-  const query = useQuery(appointmentCalendarOptions(user, period, accessDenied, selection));
-  const details = useQuery(appointmentDetailsOptions(user, selectedId, accessDenied));
-  const forbidden = accessDenied || [query.error?.status, details.error?.status].some((status) => status === 401 || status === 403);
   const online = useSyncExternalStore(subscribeOnline, isOnline, isOnline);
-  const data = forbidden ? undefined : query.data;
+  const live = useAppointmentCalendarLiveUpdates(user?.role === "ADMIN" && !accessDenied, online, denyCreation);
+  const options = appointmentCalendarOptions(user, period, accessDenied, selection);
+  const query = useQuery({ ...options, ...liveRefresh, enabled: options.enabled && live.ready, refetchOnMount: "always" });
+  const details = useQuery({ ...appointmentDetailsOptions(user, selectedId, accessDenied), ...liveRefresh });
+  const forbidden = accessDenied || [query.error?.status, details.error?.status].some((status) => status === 401 || status === 403);
+  const [dragSnapshot, setDragSnapshot] = useState(null);
+  const data = forbidden ? undefined : dragSnapshot ?? query.data;
+  const changed = useChangedVisits(data?.appointments, period, selection.revision);
   const appointments = data?.appointments ?? emptyAppointments;
   const showCancelledRow = view !== "month" && appointments.some((visit) => visit.appointmentStatus === "ANULOWANE");
   const timeZone = data?.timeZone ?? SALON_TIME_ZONE;
@@ -173,6 +201,10 @@ function CalendarSchedule({ width, user }) {
 
   const preview = useRef(null);
   const dragOptions = useAppointmentDrag({ gridRef, preview, period, view, online, onDenied: denyCreation,
+    onDrag(active) {
+      live.sync.drag(active);
+      setDragSnapshot(active ? data : null);
+    },
     onDrop(visit, start, trigger) {
       openAppointment(visit.id, trigger);
       setProposal({ start, version: visit.version });
@@ -232,6 +264,7 @@ function CalendarSchedule({ width, user }) {
   }
 
   function appointmentCreated(appointment, moved = false) {
+    live.sync.saved(appointment, moved);
     if (moved) {
       setSelectedId(null);
       shownCreated.current = null;
@@ -274,7 +307,7 @@ function CalendarSchedule({ width, user }) {
 
   return (
     <>
-      <CalendarToolbar view={view} title={title} titleRef={titleRef}
+      <CalendarToolbar connection={forbidden ? null : live.status} view={view} title={title} titleRef={titleRef}
         onNavigate={(step) => navigate(view, stepCalendarDate(date, view, step))}
         onToday={() => navigate(view, today)} onView={(nextView) => navigate(nextView, date)}
         onRefresh={forbidden || !online ? undefined : () => {
@@ -385,6 +418,7 @@ function CalendarSchedule({ width, user }) {
               highlightClass="calendar-move-target"
               eventClass={({ event, isMirror }) => event.extendedProps.appointment
                 ? "appointment-calendar-event appointment-calendar-status-" + event.extendedProps.appointment.appointmentStatus
+                  + (changed.has(event.extendedProps.appointment.id) ? " calendar-live-change" : "")
                   + (isMirror ? " calendar-move-mirror" : "")
                   + (event.allDay ? " appointment-calendar-cancelled-row-event" : "")
                   + (event.extendedProps.appointment.id === created?.id ? " appointment-calendar-created" : "") : ""}

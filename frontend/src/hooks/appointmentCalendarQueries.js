@@ -12,6 +12,11 @@ const refreshOptions = {
   retry: (count, error) => count < 1 && (!error.status || error.status >= 500),
 };
 
+// The mounted live calendar coordinates focus, reconnect and fallback for all its observers.
+export const liveRefresh = {
+  refetchOnWindowFocus: false, refetchOnReconnect: false, refetchInterval: false,
+};
+
 export function appointmentCalendarOptions(user, range, accessDenied, selection) {
   const revision = selection?.revision;
   return {

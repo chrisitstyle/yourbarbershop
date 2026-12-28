@@ -9,7 +9,7 @@ export function dropStart(view, date, visit) {
   return view === "month" ? local.slice(0, 10) + visit.start.slice(10) : local;
 }
 
-export default function useAppointmentDrag({ gridRef, preview, period, view, online, onDrop, onDenied }) {
+export default function useAppointmentDrag({ gridRef, preview, period, view, online, onDrag, onDrop, onDenied }) {
   const drag = useRef(null);
   const { t } = useTranslation();
 
@@ -87,6 +87,7 @@ export default function useAppointmentDrag({ gridRef, preview, period, view, onl
       document.removeEventListener("keydown", stop);
       document.removeEventListener("pointermove", position);
       drag.current?.controller.abort();
+      if (drag.current && !drag.current.stopped) drag.current.onDrag(false);
       drag.current = null;
     };
   }, [period, online, preview, scheduleDragFrame]);
@@ -119,8 +120,9 @@ export default function useAppointmentDrag({ gridRef, preview, period, view, onl
     eventDragStart({ event }) {
       const visit = event.extendedProps.appointment;
       const controller = new AbortController();
-      const state = { visit, controller };
+      const state = { visit, controller, onDrag };
       drag.current = state;
+      onDrag(true);
       moveAvailability(visit.id, { from: period.from, to: period.to }, controller.signal).then(result => {
         if (result.version !== visit.version) state.failed = true;
         else {
@@ -149,6 +151,7 @@ export default function useAppointmentDrag({ gridRef, preview, period, view, onl
     eventDragStop() {
       const state = drag.current;
       if (state) state.stopped = true;
+      onDrag(false);
       preview.current?.setAttribute("hidden", "");
       // Keep the drop snapshot through the end of this browser event.
       requestAnimationFrame(() => {

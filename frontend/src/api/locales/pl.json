@@ -98,6 +98,7 @@
       "discard": "Odrzuć"
     },
     "appointmentCalendar": {
+      "connection": {"live": "Na żywo", "reconnecting": "Ponowne łączenie", "polling": "Polling", "offline": "Offline"},
       "ANULOWANE": "Anulowana",
       "cancelledRow": "Anulowane",
       "searchCustomer": "Szukaj po imieniu, nazwisku, telefonie lub e-mailu",

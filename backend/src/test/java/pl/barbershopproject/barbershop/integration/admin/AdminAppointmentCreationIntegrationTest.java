@@ -2,6 +2,14 @@ package pl.barbershopproject.barbershop.integration.admin;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import pl.barbershopproject.barbershop.config.JwtService;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
@@ -62,6 +70,43 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         customerId = userId("johndoe@example.com");
         monday = LocalDate.now(BUSINESS_ZONE).plusWeeks(1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
         jdbc.update("UPDATE offer SET duration_minutes = 35, buffer_minutes = 10 WHERE id_offer = ?", offerId);
+    }
+
+    @Test
+    @Timeout(30)
+    void streamOnlyShowsCommittedChangesOnce(@LocalServerPort int port, @Autowired JwtService jwt) throws Exception {
+        String stream = PATH + "/calendar/stream";
+        mvc.perform(get(stream)).andExpect(status().isUnauthorized());
+        mvc.perform(get(stream).with(customer())).andExpect(status().isForbidden());
+
+        var admin = new UserPrincipal(adminId, "admin@test.com", "", Role.ADMIN);
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + stream))
+                .header("Authorization", "Bearer " + jwt.generateAccessToken(admin))
+                .header("Accept", "text/event-stream").build();
+        try (var client = HttpClient.newHttpClient();
+             var lines = client.send(request, HttpResponse.BodyHandlers.ofLines()).body()) {
+            var reader = lines.iterator();
+            assertThat(reader.next()).isEqualTo("event:ready");
+            String path = booked("09:05", GUEST);
+            booked("09:05", GUEST);
+            for (int i = 0; i < 2; i++) {
+                mvc.perform(move(path, "move-live", "09:10", 0).with(admin())).andExpect(status().isOk());
+            }
+            mvc.perform(move(path, "stale-live", "11:00", 0).with(admin())).andExpect(status().isConflict());
+            booked("11:00", registered());
+            assertThat(nextChange(reader)).contains("CREATED", "guest-order:", "09:50:00")
+                    .doesNotContain("Alicja", "Kowal", "500600700", "email", "stripe");
+            assertThat(nextChange(reader)).contains("RESCHEDULED", "\"version\":1", "09:05:00", "09:10:00", "09:55:00");
+            assertThat(nextChange(reader)).contains("CREATED", "order:", "11:00:00");
+        }
+    }
+
+    private String nextChange(java.util.Iterator<String> reader) {
+        while (reader.hasNext()) {
+            var line = reader.next();
+            if (line.startsWith("data:{")) return line;
+        }
+        throw new AssertionError("Stream closed before change");
     }
 
     @Test

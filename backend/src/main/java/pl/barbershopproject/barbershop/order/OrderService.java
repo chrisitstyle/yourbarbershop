@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.order;
 
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent.Kind;
 import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
@@ -130,6 +131,7 @@ class OrderService {
         ReschedulingPolicy.checkVersion(order, request.expectedVersion());
         Payment payment = getRequiredPayment(order);
 
+        orderEvents.trackCalendarChange(order, Kind.UPDATED);
         var previousStart = order.getVisitDate();
         OrderUpdateResult updateResult = orderUpdateCoordinator.prepareUpdate(
                 order,
@@ -170,6 +172,7 @@ class OrderService {
 
         orderDeletionCoordinator.prepareDeletion(order, payment);
 
+        orderEvents.trackCalendarChange(order, Kind.DELETED);
         orderRepository.delete(order);
         orderEvents.deleted(idOrder);
     }
@@ -200,6 +203,7 @@ class OrderService {
 
         OrderCancellationResult result = orderCancellationCoordinator.prepareAdminCancellation(order, payment);
 
+        orderEvents.trackCalendarChange(order, Kind.CANCELLED);
         order.setOrderStatus(OrderStatus.ANULOWANE);
         orderEvents.updated(order, result.previousStatus());
 

@@ -154,11 +154,13 @@ export class ApiError extends Error {
  */
 export const refreshAccessToken = async () => {
   if (!refreshPromise) {
+    const originalToken = accessToken;
     refreshPromise = rawApiRequest(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
       skipAccessToken: true,
     })
       .then((response) => {
+        if (accessToken !== originalToken) throw new DOMException("Session changed", "AbortError");
         const newAccessToken = response.data?.accessToken;
 
         if (!newAccessToken) {
@@ -169,7 +171,7 @@ export const refreshAccessToken = async () => {
         return response.data;
       })
       .catch((error) => {
-        if (error instanceof ApiError && error.status === 401) {
+        if (accessToken === originalToken && error instanceof ApiError && error.status === 401) {
           clearAccessToken();
           sessionEvents.dispatchEvent(new Event("expired"));
         }

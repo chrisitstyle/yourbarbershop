@@ -577,3 +577,28 @@
   .appointment-calendar-controls button, .appointment-calendar-message button { transition: none; }
   .appointment-calendar-refreshing { animation: none; }
 }
+
+.calendar-live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding-inline: .35rem;
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+}
+.calendar-live-status[data-status="live"] { color: var(--bs-success-text-emphasis); }
+.calendar-live-status[data-status="reconnecting"] { color: var(--calendar-link); }
+.calendar-live-status[data-status="offline"] { color: var(--bs-danger-text-emphasis); }
+.appointment-calendar-grid .calendar-live-change {
+  box-shadow: inset 0 0 0 2px var(--calendar-accent);
+}
+@container calendar-workspace (width < 76rem) {
+  .calendar-live-status span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}
