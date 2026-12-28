@@ -46,6 +46,8 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private OrderService orderService;
     @Autowired
+    private OrderQueryService orderQueryService;
+    @Autowired
     private GuestOrderService guestOrderService;
     @Autowired
     private OrderRepository orderRepository;
@@ -85,7 +87,7 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
         }
     }
 
-    /** Checks the five-minute TTL and asynchronous eviction of cached DTOs when a booking is deleted. */
+    /** Checks the five-minute TTL and after-commit eviction of cached DTOs when a booking is deleted. */
     @Test
     void shouldEvictCachedOrderDetailsAndListOnDeletion(@Autowired StringRedisTemplate redis) {
         Order order = createRegisteredOrder(PaymentMethod.GOTOWKA);
@@ -93,12 +95,12 @@ class OrderDeletionIntegrationTest extends BaseIntegrationTest {
         var keys = List.of("v2:orders::" + id, "v2:orders::all");
         redis.delete(keys);
         try {
-            var details = orderService.getSingleOrder(id);
-            assertEquals(List.of(details), orderService.getAllOrders());
+            var details = orderQueryService.getSingleOrder(id);
+            assertEquals(List.of(details), orderQueryService.getAllOrders());
             await().atMost(Duration.ofSeconds(3)).untilAsserted(() ->
                     keys.forEach(key -> assertRemainingTtl(redis, key, Duration.ofMinutes(5))));
-            assertEquals(details, orderService.getSingleOrder(id));
-            assertEquals(List.of(details), orderService.getAllOrders());
+            assertEquals(details, orderQueryService.getSingleOrder(id));
+            assertEquals(List.of(details), orderQueryService.getAllOrders());
 
             orderService.deleteOrderById(id);
             await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertEquals(0L, redis.countExistingKeys(keys)));

@@ -42,6 +42,11 @@ public final class AppointmentCalendarChangedEvent implements TransactionSynchro
         this.paymentChanged = kind == Kind.PAYMENT_CHANGED;
     }
 
+    /** @return whether the changed appointment belongs to a registered order, including after deletion */
+    public boolean isRegisteredOrder() {
+        return order instanceof Order;
+    }
+
     public static void payment(ApplicationEventPublisher publisher, Payment payment) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) return;
         var owner = payment.getOrder() != null ? payment.getOrder() : payment.getGuestOrder();

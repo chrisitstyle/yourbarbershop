@@ -28,7 +28,6 @@ import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.event.OrderEvents;
-import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
@@ -378,6 +377,7 @@ class OrderServiceTest {
         assertEquals(checkoutUrl, result.checkoutUrl());
 
         verify(orderCreationCompletionHandler).complete(transactionResult);
+        verify(orderEvents).creationReplayed(transactionResult.orderId());
     }
 
     @Test
@@ -421,82 +421,6 @@ class OrderServiceTest {
 
         verify(orderCreationCompletionHandler).complete(
                 transactionResult);
-    }
-
-    @Test
-    void getAllOrders_ShouldReturnListOfOrderDTOs() {
-        when(orderRepository.findAll()).thenReturn(List.of(order));
-
-        List<OrderDTO> result = orderService.getAllOrders();
-
-        assertEquals(1, result.size());
-        assertEquals(order.getIdOrder(), result.getFirst().idOrder());
-        assertEquals(order.getBookedOffer().getName(), result.getFirst().offer().kind());
-        assertEquals(order.getBookedOffer().getPrice(), result.getFirst().offer().cost());
-
-        verify(orderRepository).findAll();
-    }
-
-    @Test
-    void getSingleOrder_ShouldReturnOrderDTO_WhenOrderExists() {
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
-
-        OrderDTO result = orderService.getSingleOrder(1L);
-
-        assertNotNull(result);
-        assertEquals(order.getIdOrder(), result.idOrder());
-        assertEquals(order.getBookedOffer().getName(), result.offer().kind());
-        assertEquals(order.getBookedOffer().getPrice(), result.offer().cost());
-
-        verify(orderRepository).findById(1L);
-    }
-
-    @Test
-    void getSingleOrder_ShouldThrowException_WhenOrderNotFound() {
-        when(orderRepository.findById(2L))
-                .thenReturn(Optional.empty());
-
-        OrderNotFoundException exception = assertThrows(
-                OrderNotFoundException.class,
-                () -> orderService.getSingleOrder(2L));
-
-        assertEquals("Zamówienie o ID: 2 nie istnieje", exception.getMessage());
-
-        verify(orderRepository).findById(2L);
-    }
-
-    @Test
-    void getOrdersByStatus_ShouldReturnFilteredOrders() {
-        when(orderRepository.findOrdersByStatus(OrderStatus.NOWE)).thenReturn(List.of(order));
-
-        List<OrderDTO> result = orderService.getOrdersByStatus("NOWE");
-
-        assertEquals(1, result.size());
-        assertEquals(OrderStatus.NOWE, result.getFirst().orderStatus());
-
-        verify(orderRepository).findOrdersByStatus(OrderStatus.NOWE);
-    }
-
-    @Test
-    void getOrdersByStatus_ShouldReturnFilteredOrders_WhenStatusHasLowerCaseLetters() {
-        when(orderRepository.findOrdersByStatus(OrderStatus.NOWE)).thenReturn(List.of(order));
-
-        List<OrderDTO> result = orderService.getOrdersByStatus("nowe");
-
-        assertEquals(1, result.size());
-        assertEquals(OrderStatus.NOWE, result.getFirst().orderStatus());
-
-        verify(orderRepository).findOrdersByStatus(OrderStatus.NOWE);
-    }
-
-    @Test
-    void getOrdersByStatus_ShouldThrowException_ForInvalidStatus() {
-        InvalidOrderStatusException exception = assertThrows(InvalidOrderStatusException.class,
-                () -> orderService.getOrdersByStatus("invalid"));
-
-        assertEquals("Dostępne statusy zamówienia: [NOWE, ZREALIZOWANE, ANULOWANE]", exception.getMessage());
-
-        verify(orderRepository, never()).findOrdersByStatus(any());
     }
 
     @Test

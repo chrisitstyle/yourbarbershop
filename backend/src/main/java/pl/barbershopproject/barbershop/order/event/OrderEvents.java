@@ -30,6 +30,17 @@ public class OrderEvents {
     private final ApplicationEventPublisher eventPublisher;
     private final AuditDetailsFactory auditDetails;
 
+    /** A successful replay refers to an existing order and must not send a new confirmation. */
+    public record CreationReplayed(long orderId) {}
+
+    /**
+     * Publishes the replay after completion, outside the original creation transaction.
+     * @param orderId identifier of the previously created order
+     */
+    public void creationReplayed(long orderId) {
+        eventPublisher.publishEvent(new CreationReplayed(orderId));
+    }
+
     /**
      * Publishes events associated with the creation of an order.
      *

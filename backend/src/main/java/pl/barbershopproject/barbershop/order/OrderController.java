@@ -26,6 +26,7 @@ import java.util.List;
 class OrderController {
 
     private final OrderService orderService;
+    private final OrderQueryService orderQueryService;
 
     /** Creates a visit through December 31 of next year in Europe/Warsaw, inclusive, or replays a matching request. */
     @Operation(summary = "Create a new order/reservation by the user")
@@ -57,6 +58,10 @@ class OrderController {
         return ResponseEntity.created(location).body(response);
     }
 
+    /**
+     * @param orderStatus optional appointment status, empty for an unfiltered list
+     * @return registered orders matching the requested filter
+     */
     @Operation(summary = "Get all orders", description = "Results can be filtered using the optional 'orderStatus' parameter")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of orders")
     @ApiResponse(responseCode = "400", description = "Invalid orderStatus filter value")
@@ -68,10 +73,14 @@ class OrderController {
             @RequestParam(required = false) String orderStatus
     ) {
         return orderStatus != null && !orderStatus.isEmpty()
-                ? orderService.getOrdersByStatus(orderStatus)
-                : orderService.getAllOrders();
+                ? orderQueryService.getOrdersByStatus(orderStatus)
+                : orderQueryService.getAllOrders();
     }
 
+    /**
+     * @param idOrder registered order identifier
+     * @return order details including its payment and booked service snapshot
+     */
     @Operation(summary = "Get details of a single order by ID")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved order details")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
@@ -79,7 +88,7 @@ class OrderController {
     @ApiResponse(responseCode = "404", description = "Order not found with the specified ID")
     @GetMapping("/{idOrder}")
     public OrderDTO getSingleOrder(@PathVariable Long idOrder) {
-        return orderService.getSingleOrder(idOrder);
+        return orderQueryService.getSingleOrder(idOrder);
     }
 
     /** Only a changed start must fall within the current horizon. Existing later starts may be retained. */

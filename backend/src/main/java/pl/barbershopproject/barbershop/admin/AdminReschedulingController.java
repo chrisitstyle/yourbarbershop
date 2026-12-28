@@ -61,7 +61,7 @@ class AdminReschedulingController {
     @ApiResponse(responseCode = "200", description = "Rescheduled visit or original replay result")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
-    @CacheEvict(value = {"orders", "guestOrders"}, allEntries = true)
+    @CacheEvict(value = "guestOrders", allEntries = true)
     public ResponseEntity<AppointmentReschedulingService.Result> move(
             @PathVariable String type, @PathVariable @Positive long id,
             @Valid @RequestBody Request request, @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String key,

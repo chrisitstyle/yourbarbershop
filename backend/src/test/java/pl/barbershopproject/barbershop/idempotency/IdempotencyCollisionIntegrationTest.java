@@ -165,7 +165,7 @@ class IdempotencyCollisionIntegrationTest extends BaseIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON);
         var body = mapper.createObjectNode()
                 .put("idOffer", jdbc.queryForObject("SELECT MIN(id_offer) FROM offer", Long.class))
-                .put("visitDate", "2032-01-16T12:00")
+                .put("visitDate", "2026-01-19T12:00")
                 .put("paymentMethod", "GOTOWKA");
         if (operation == ORDER_CREATION) {
             var user = users.findByEmail("johndoe@example.com").orElseThrow();

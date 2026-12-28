@@ -7,7 +7,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Caching;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -50,10 +49,7 @@ public class AdminAppointmentCreationController {
     @ApiResponse(responseCode = "201", description = "Appointment created or replayed")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
-    @Caching(evict = {
-            @CacheEvict(value = "orders", allEntries = true, condition = "#request.customer().type().name() == 'REGISTERED'"),
-            @CacheEvict(value = "guestOrders", allEntries = true, condition = "#request.customer().type().name() == 'GUEST'")
-    })
+    @CacheEvict(value = "guestOrders", allEntries = true, condition = "#request.customer().type().name() == 'GUEST'")
     public ResponseEntity<AdminAppointmentCreationService.CreatedAppointment> create(
             @Valid @RequestBody AdminAppointmentCreationRequest request,
             @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String key,

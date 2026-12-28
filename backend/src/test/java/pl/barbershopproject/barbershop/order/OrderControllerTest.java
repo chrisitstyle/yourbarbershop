@@ -70,6 +70,8 @@ class OrderControllerTest {
     @MockitoBean
     private OrderService orderService;
     @MockitoBean
+    private OrderQueryService orderQueryService;
+    @MockitoBean
     private JwtService jwtService;
     @MockitoBean
     private JwtAuthFilter jwtAuthFilter;
@@ -190,7 +192,7 @@ class OrderControllerTest {
         // given
         OrderDTO orderDTO = OrderTestEntities.createOrderDTO();
 
-        when(orderService.getAllOrders()).thenReturn(List.of(orderDTO));
+        when(orderQueryService.getAllOrders()).thenReturn(List.of(orderDTO));
 
         // when then
         mockMvc.perform(MockMvcRequestBuilders.get("/orders"))
@@ -208,7 +210,7 @@ class OrderControllerTest {
         OrderDTO orderDTO = OrderTestEntities.createOrderDTO();
         String statusParam = "NOWE";
 
-        when(orderService.getOrdersByStatus(statusParam))
+        when(orderQueryService.getOrdersByStatus(statusParam))
                 .thenReturn(List.of(orderDTO));
 
         // when then
@@ -218,7 +220,7 @@ class OrderControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.size()").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].orderStatus").value("NOWE"));
 
-        verify(orderService).getOrdersByStatus(statusParam);
+        verify(orderQueryService).getOrdersByStatus(statusParam);
     }
 
     @Test
@@ -226,7 +228,7 @@ class OrderControllerTest {
         // given
         OrderDTO orderDTO = OrderTestEntities.createOrderDTO();
 
-        when(orderService.getSingleOrder(1L)).thenReturn(orderDTO);
+        when(orderQueryService.getSingleOrder(1L)).thenReturn(orderDTO);
 
         // when then
         mockMvc.perform(MockMvcRequestBuilders.get("/orders/1"))
@@ -286,7 +288,7 @@ class OrderControllerTest {
 
     @Test
     void invalidStatusFilterReturnsAvailableStatuses() throws Exception {
-        when(orderService.getOrdersByStatus("invalid")).thenThrow(new InvalidOrderStatusException());
+        when(orderQueryService.getOrdersByStatus("invalid")).thenThrow(new InvalidOrderStatusException());
 
         mockMvc.perform(MockMvcRequestBuilders.get("/orders").param("orderStatus", "invalid"))
                 .andExpect(MockMvcResultMatchers.status().isBadRequest())
@@ -334,7 +336,7 @@ class OrderControllerTest {
     void getSingleOrder_ReturnsNotFound_WhenOrderDoesNotExist()
             throws Exception {
         // given
-        when(orderService.getSingleOrder(99L))
+        when(orderQueryService.getSingleOrder(99L))
                 .thenThrow(new OrderNotFoundException(99L));
 
         // when then

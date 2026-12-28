@@ -4,8 +4,6 @@ import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChang
 import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
@@ -18,7 +16,6 @@ import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.event.OrderEvents;
-import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
@@ -35,8 +32,6 @@ import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
-
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -55,7 +50,14 @@ class OrderService {
     private final OrderDeletionCoordinator orderDeletionCoordinator;
     private final OrderCancellationCoordinator orderCancellationCoordinator;
 
-    @CacheEvict(value = "orders", allEntries = true)
+    /**
+     * Creates a booking or resumes its checkout. Successful completed retries refresh cached views
+     * without publishing another booking notification.
+     *
+     * @param orderCreationDTO requested appointment and payment method
+     * @param idempotencyKey client key shared across retries
+     * @return the new or previously completed booking response
+     */
     public OrderCreationResponseDTO addOrder(
             OrderCreationDTO orderCreationDTO,
             String idempotencyKey
@@ -84,6 +86,9 @@ class OrderService {
                 )
         );
         String checkoutUrl = orderCreationCompletionHandler.complete(transactionResult);
+        if (transactionResult.isCompleted()) {
+            orderEvents.creationReplayed(transactionResult.orderId());
+        }
 
         return createResponse(
                 transactionResult,
@@ -91,38 +96,15 @@ class OrderService {
 
     }
 
-    @Cacheable(value = "orders", key = "'all'")
-    public List<OrderDTO> getAllOrders() {
-        return orderRepository.findAll().stream()
-                .map(OrderDTOMapper::toDTO)
-                .toList();
-    }
-
-    @Cacheable(value = "orders", key = "#idOrder")
-    public OrderDTO getSingleOrder(Long idOrder) {
-        return OrderDTOMapper.toDTO(
-                getRequiredOrder(idOrder)
-        );
-    }
-
-    @Cacheable(
-            value = "orders",
-            key = "'status_' + #orderStatus.toUpperCase()"
-    )
-    public List<OrderDTO> getOrdersByStatus(String orderStatus) {
-        OrderStatus parsedOrderStatus =
-                parseOrderStatus(orderStatus);
-
-        return orderRepository
-                .findOrdersByStatus(parsedOrderStatus)
-                .stream()
-                .map(OrderDTOMapper::toDTO)
-                .toList();
-    }
-
+    /**
+     * Updates the locked order and publishes its change for cache invalidation after commit.
+     *
+     * @param request changes and expected order version
+     * @param idOrder registered order identifier
+     * @return the updated order after flushing its version
+     */
     @RetryOnDeadlock
     @Transactional
-    @CacheEvict(value = "orders", allEntries = true)
     public OrderDTO updateOrder(
             OrderUpdatedRequestDTO request,
             Long idOrder
@@ -165,7 +147,6 @@ class OrderService {
      */
     @RetryOnDeadlock
     @Transactional
-    @CacheEvict(value = "orders", allEntries = true)
     public void deleteOrderById(Long idOrder) {
         Order order = getRequiredOrderForUpdate(idOrder);
         Payment payment = getRequiredPayment(order);
@@ -192,7 +173,6 @@ class OrderService {
      */
     @RetryOnDeadlock
     @Transactional
-    @CacheEvict(value = "orders", allEntries = true)
     public Long prepareAdminCancellation(Long orderId, long expectedVersion) {
         Order order = getRequiredOrderForUpdate(orderId);
         // Preserve the existing terminal-status error on a repeated cancellation.
@@ -210,13 +190,6 @@ class OrderService {
         return result.refundId();
     }
 
-
-
-    private Order getRequiredOrder(Long idOrder) {
-        return orderRepository.findById(idOrder)
-                .orElseThrow(() -> new OrderNotFoundException(idOrder));
-    }
-
     private Payment getRequiredPayment(Order order) {
         Payment payment = order.getPayment();
 
@@ -228,16 +201,6 @@ class OrderService {
         }
 
         return payment;
-    }
-
-    private OrderStatus parseOrderStatus(String orderStatus) {
-        try {
-            return OrderStatus.valueOf(
-                    orderStatus.toUpperCase()
-            );
-        } catch (IllegalArgumentException _) {
-            throw new InvalidOrderStatusException();
-        }
     }
 
     private OrderCreationResponseDTO createResponse(
