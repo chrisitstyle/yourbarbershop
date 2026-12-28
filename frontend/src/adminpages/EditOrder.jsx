@@ -74,6 +74,7 @@ const EditOrder = () => {
   const [selectedMinute, setSelectedMinute] = useState(0);
   const [selectedStatus, setSelectedStatus] = useState("");
 
+  const expectedVersion = useRef(null);
   const isFormDirtyRef = useRef(false);
 
   const { isTerminalOrder, isOfferChangeBlocked, canComplete } =
@@ -96,7 +97,8 @@ const EditOrder = () => {
       return;
     }
 
-    setSelectedOffer(orderData.offer?.idOffer || "");
+    expectedVersion.current = orderData.version;
+    setSelectedOffer(orderData.offer?.idOffer ?? "snapshot");
 
     if (orderData.visitDate) {
       const { date, hour, minute } = getVisitFields(orderData.visitDate);
@@ -152,7 +154,7 @@ const EditOrder = () => {
     onError: (error) => {
       console.error("Failed to update registered order:", error);
 
-      const errorMessage = getErrorMessage(error);
+      const errorMessage = error.response?.data?.code === "APPOINTMENT_STALE" ? t("admin.move.stale") : getErrorMessage(error);
 
       toast.error(errorMessage || t("admin.messages.editError"));
     },
@@ -186,13 +188,14 @@ const EditOrder = () => {
       isOfferChangeBlocked ? currentOfferId : selectedOffer,
     );
 
-    if (!Number.isInteger(offerIdToSend) || offerIdToSend <= 0) {
+    if (currentOfferId != null && (!Number.isInteger(offerIdToSend) || offerIdToSend <= 0)) {
       toast.error(t("admin.orderRules.missingOffer"));
       return;
     }
 
     updateOrderMutation.mutate({
-      idOffer: offerIdToSend,
+      expectedVersion: expectedVersion.current,
+      idOffer: offerIdToSend || null,
       visitDate: formatSelectedDateTime(
         selectedDate,
         selectedHour,
@@ -293,6 +296,7 @@ const EditOrder = () => {
                         {t("orders.selectService")}
                       </option>
 
+                      {currentOfferId == null && <option value="snapshot">{currentOfferLabel}</option>}
                       {offers.map((offer) => (
                         <option key={offer.idOffer} value={offer.idOffer}>
                           {adminOfferLabel(offer.idOffer === currentOfferId ? orderData.offer : offer, t)}
@@ -359,7 +363,7 @@ const EditOrder = () => {
                       disabled={isFormDisabled}
                       aria-label={t("orders.selectTimeFull")}
                     >
-                      {[...new Set([0, 30, orderData.visitDate ? getVisitFields(orderData.visitDate).minute : 0])].sort((a, b) => a - b).map((minute) => (
+                      {Array.from({ length: 12 }, (_, i) => i * 5).map((minute) => (
                         <option key={minute} value={minute}>
                           {String(minute).padStart(2, "0")}
                         </option>

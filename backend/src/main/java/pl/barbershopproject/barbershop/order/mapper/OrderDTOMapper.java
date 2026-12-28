@@ -42,7 +42,8 @@ public class OrderDTOMapper {
                 order.getVisitDate(),
                 order.getOrderStatus(),
                 paymentMethod,
-                paymentStatus
+                paymentStatus,
+                order.getVersion()
         );
     }
 }

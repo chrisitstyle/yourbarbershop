@@ -110,7 +110,7 @@ class OrderUpdateCoordinatorTest {
                 any(),
                 any());
 
-        verify(appointmentReservation).updateSlotReservation(order, targetVisitDate, requestedStatus, false);
+        verify(appointmentReservation).updateAdminSlots(order, targetVisitDate, requestedStatus, false);
     }
 
     @Test
@@ -161,7 +161,7 @@ class OrderUpdateCoordinatorTest {
                 currentStatus,
                 payment);
 
-        verify(appointmentReservation).updateSlotReservation(order, targetVisitDate, currentStatus, false);
+        verify(appointmentReservation).updateAdminSlots(order, targetVisitDate, currentStatus, false);
     }
 
     @Test

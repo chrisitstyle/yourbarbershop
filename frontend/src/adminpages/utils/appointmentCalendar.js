@@ -116,7 +116,7 @@ export function calendarEvents(appointments, view, compactMonth, timeZone, perio
       return markers;
     }
     if (view !== "month" && hasSkippedTime(appointment, timeZone)) return [];
-    const visit = { id: appointment.id, start: appointment.start, end: appointment.end,
+    const visit = { startEditable: Boolean(appointment.canReschedule), id: appointment.id, start: appointment.start, end: appointment.end,
       title: appointment.customerDisplayName ?? "", interactive: true, extendedProps: { appointment, visitStart: appointment.start } };
     if (appointment.appointmentStatus === "ANULOWANE" || view === "month" || appointment.blockedUntil === appointment.end) return [visit];
     return [visit, {
@@ -136,4 +136,12 @@ export function monthCounts(period, appointments) {
       && end > date + "T00:00:00").length;
   }
   return counts;
+}
+
+export function moveTimes(visit, start) {
+  const time = Temporal.PlainDateTime.from(start);
+  const old = Temporal.PlainDateTime.from(visit.start);
+  const end = time.add(old.until(Temporal.PlainDateTime.from(visit.end)));
+  const until = end.add({ minutes: visit.bufferMinutes });
+  return { end: end.toString().slice(11, 16), until: until.toString().slice(11, 16) };
 }

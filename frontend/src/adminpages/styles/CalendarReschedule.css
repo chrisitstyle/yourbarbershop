@@ -1,0 +1,117 @@
+.calendar-move { display: grid; gap: .85rem; overflow-wrap: anywhere; }
+.calendar-move fieldset button { grid-column: 1 / -1; width: 100%; min-height: 2.5rem; }
+.calendar-move label { min-width: 0; font-size: .9rem; }
+.calendar-move .form-check-input:checked { background-color: var(--app-accent, #d0a15e); border-color: #b98949; }
+.calendar-move small { display: block; color: var(--bs-secondary-color); }
+.calendar-move p { margin: 0; }
+.calendar-move [role="alert"] { color: var(--bs-danger-text-emphasis); }
+.calendar-move-card {
+  padding: .9rem 1rem;
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: .75rem;
+  font-size: .93rem;
+}
+.calendar-move-card h3 { font-size: 1rem; font-weight: 600; }
+.calendar-move-card svg, .calendar-move > svg { color: var(--app-accent, #956119); }
+.calendar-move-card + fieldset { gap: .75rem; }
+.calendar-move > svg + section { border-inline-start: 3px solid var(--app-accent, #d0a15e); }
+.calendar-move small, .calendar-move label input, .calendar-move select { margin-top: .25rem; }
+.calendar-move-preview {
+  position: fixed;
+  inline-size: min(15rem, 95vw);
+  line-height: 1.3;
+  z-index: 1090;
+  pointer-events: none;
+  padding: .45rem .7rem;
+  border-radius: .5rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  border: 1px solid var(--app-accent, #d0a15e);
+  font-size: .85rem;
+  box-shadow: 0 2px 8px #0002;
+}
+.calendar-move-preview[data-invalid="true"] { border-color: var(--bs-danger); color: var(--bs-danger-text-emphasis); }
+.calendar-move .btn-outline-secondary {
+  --bs-btn-color: var(--bs-body-color);
+  --bs-btn-border-color: var(--bs-secondary-color);
+  --bs-btn-active-color: var(--bs-emphasis-color);
+  --bs-btn-active-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-color: var(--bs-emphasis-color);
+}
+.calendar-move-preview strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.appointment-calendar-grid[data-calendar-view="month"] .calendar-move-target {
+  background: color-mix(in srgb, var(--calendar-accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--calendar-accent) 55%, transparent);
+}
+.appointment-calendar-grid .appointment-calendar-event.calendar-move-mirror {
+  overflow: visible;
+  background: color-mix(in srgb, var(--calendar-status) 18%, var(--calendar-surface));
+  opacity: 1;
+}
+/* FullCalendar mounts the floating copy outside the calendar grid. */
+body > .appointment-calendar-event {
+  border: 1px solid var(--calendar-status);
+  border-inline-start-width: 3px;
+  border-radius: .37rem;
+  background: color-mix(in srgb, var(--calendar-status) 18%, var(--bs-body-bg));
+  opacity: 1;
+}
+#root:has(.calendar-move-preview[data-invalid="true"]:not([hidden])) ~ .appointment-calendar-event {
+  clip-path: var(--move-clip, inset(50%));
+  border: 1px dashed var(--bs-danger);
+  background: transparent;
+}
+#root:has(.calendar-move-preview[data-invalid="true"]:not([hidden])) ~ .appointment-calendar-event > * {
+  visibility: hidden;
+}
+.calendar-move-ghost {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  padding-inline: .4rem;
+  font-size: .82rem;
+  color: var(--bs-emphasis-color);
+}
+.calendar-move-ghost span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.calendar-move-ghost i {
+  position: absolute;
+  inset: 100% 0 auto;
+  background: var(--calendar-buffer-pattern), var(--calendar-surface);
+  border-top: 1px dashed var(--calendar-buffer-ink);
+}
+@container calendar-card (width < 13rem) and (height >= 2.8rem) {
+  /* FullCalendar mounts the floating copy outside the calendar grid. */
+body > .appointment-calendar-event {
+  border: 1px solid var(--calendar-status);
+  border-inline-start-width: 3px;
+  border-radius: .37rem;
+  background: color-mix(in srgb, var(--calendar-status) 18%, var(--bs-body-bg));
+  opacity: 1;
+}
+#root:has(.calendar-move-preview[data-invalid="true"]:not([hidden])) ~ .appointment-calendar-event {
+  clip-path: var(--move-clip, inset(50%));
+  border: 1px dashed var(--bs-danger);
+  background: transparent;
+}
+#root:has(.calendar-move-preview[data-invalid="true"]:not([hidden])) ~ .appointment-calendar-event > * {
+  visibility: hidden;
+}
+.calendar-move-ghost { flex-direction: column; justify-content: center; gap: 0; }
+  .calendar-move-ghost span { max-width: 100%; }
+}
+@container calendar-card (height < 1rem) {
+  .calendar-move-ghost > :not(i) { display: none; }
+}

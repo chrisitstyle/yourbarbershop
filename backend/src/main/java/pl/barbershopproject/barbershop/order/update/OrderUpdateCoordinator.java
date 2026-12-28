@@ -58,6 +58,15 @@ public class OrderUpdateCoordinator {
                 payment
         );
 
+        // A time-only edit retains the snapshot even if the catalog entry was removed.
+        if (targetOfferId == null && order.getOffer() != null) {
+            throw new IllegalArgumentException("Offer ID is required");
+        }
+        if (targetOfferId == null || (!targetVisitDate.equals(order.getVisitDate()) && order.getOffer() != null
+                && targetOfferId.equals(order.getOffer().getIdOffer()))) {
+            appointmentReservation.updateAdminSlots(order, targetVisitDate, targetStatus, false);
+            return new OrderUpdateResult(currentStatus, targetStatus);
+        }
         Offer targetOffer = offerQuery.getRequiredOffer(
                 targetOfferId);
 
@@ -69,7 +78,7 @@ public class OrderUpdateCoordinator {
                 order::setOffer,
                 order::setBookedOffer);
 
-        appointmentReservation.updateSlotReservation(
+        appointmentReservation.updateAdminSlots(
                 order, targetVisitDate, targetStatus, originalSnapshot != order.getBookedOffer());
 
         return new OrderUpdateResult(

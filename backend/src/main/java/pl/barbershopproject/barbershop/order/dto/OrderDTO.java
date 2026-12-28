@@ -33,6 +33,7 @@ public record OrderDTO(
         PaymentMethod paymentMethod,
 
         @Schema(description = "OrderStatus of the payment", example = "NIE_WYMAGANA")
-        PaymentStatus paymentStatus
+        PaymentStatus paymentStatus,
+        long version
 ) implements Serializable {
 }

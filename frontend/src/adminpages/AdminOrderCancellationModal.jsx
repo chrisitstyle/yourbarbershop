@@ -1,3 +1,4 @@
+import { useEffectEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import { isOnlinePayment } from "../utils/paymentMethods";
@@ -84,6 +85,8 @@ const AdminOrderCancellationModal = ({
   const [refundLookupError, setRefundLookupError] = useState(null);
   const [isRefreshingRefund, setIsRefreshingRefund] = useState(false);
 
+  const expectedVersion = useRef(null);
+  const readVersion = useEffectEvent(() => reservation?.version);
   const cancellationRequestStartedRef = useRef(false);
 
   const reservationId =
@@ -138,6 +141,7 @@ const AdminOrderCancellationModal = ({
     setIsRefreshingRefund(false);
 
     cancellationRequestStartedRef.current = false;
+    expectedVersion.current = readVersion();
   }, [show, reservationId, reservationType]);
 
   /**
@@ -176,8 +180,8 @@ const AdminOrderCancellationModal = ({
     try {
       const cancellationResponse =
         reservationType === RESERVATION_TYPES.GUEST
-          ? await cancelGuestOrder(reservationId)
-          : await cancelRegisteredOrder(reservationId);
+          ? await cancelGuestOrder(reservationId, expectedVersion.current)
+          : await cancelRegisteredOrder(reservationId, expectedVersion.current);
 
       setCancellationResult(cancellationResponse);
 
@@ -331,7 +335,7 @@ const AdminOrderCancellationModal = ({
             </strong>
 
             <p className="mt-2 mb-2">
-              {cancellationError?.response?.data?.detail ||
+              {cancellationError?.response?.data?.code === "APPOINTMENT_STALE" ? t("admin.move.stale") : cancellationError?.response?.data?.detail ||
                 cancellationError?.message ||
                 t("admin.orderCancellation.unknownError")}
             </p>

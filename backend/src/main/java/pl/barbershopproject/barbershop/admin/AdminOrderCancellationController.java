@@ -114,8 +114,9 @@ public class AdminOrderCancellationController {
     @PostMapping("/orders/{orderId}/cancel")
     public ResponseEntity<AdminCancellationResponseDTO> cancelRegisteredOrder(
             @Parameter(description = "Registered reservation identifier", required = true, example = "18")
-            @PathVariable Long orderId) {
-        AdminCancellationResult cancellationResult = orderCancellationService.cancelRegisteredOrder(orderId);
+            @PathVariable Long orderId,
+            @org.springframework.web.bind.annotation.RequestParam long expectedVersion) {
+        AdminCancellationResult cancellationResult = orderCancellationService.cancelRegisteredOrder(orderId, expectedVersion);
 
         return createResponse(cancellationResult);
     }
@@ -194,8 +195,9 @@ public class AdminOrderCancellationController {
     @PostMapping("/guest-orders/{guestOrderId}/cancel")
     public ResponseEntity<AdminCancellationResponseDTO> cancelGuestOrder(
             @Parameter(description = "Guest reservation identifier", required = true, example = "42")
-            @PathVariable Long guestOrderId) {
-        AdminCancellationResult cancellationResult = orderCancellationService.cancelGuestOrder(guestOrderId);
+            @PathVariable Long guestOrderId,
+            @org.springframework.web.bind.annotation.RequestParam long expectedVersion) {
+        AdminCancellationResult cancellationResult = orderCancellationService.cancelGuestOrder(guestOrderId, expectedVersion);
 
         return createResponse(cancellationResult);
     }

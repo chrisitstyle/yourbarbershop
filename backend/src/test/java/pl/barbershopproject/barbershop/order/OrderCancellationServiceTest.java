@@ -40,13 +40,13 @@ class OrderCancellationServiceTest {
             "RECONCILIATION_REQUIRED", "PENDING", "SUCCEEDED", "FAILED", "CANCELED"
     })
     void shouldReturnPersistedRefundAfterSubmissionRequiresReconciliation(RefundStatus persistedStatus) {
-        when(guestOrderService.prepareAdminCancellation(7L)).thenReturn(15L);
+        when(guestOrderService.prepareAdminCancellation(7L, 0L)).thenReturn(15L);
         when(stripeRefundService.submitReservedRefund(15L)).thenThrow(
                 new RefundReconciliationRequiredException(new IllegalStateException("Stripe unavailable")));
         when(refundTransactionService.loadRefundForReconciliation(15L)).thenReturn(
                 new RefundTransactionService.RefundLookupTarget(15L, persistedStatus, "re_saved", "pi_saved"));
 
-        AdminCancellationResult result = orderCancellationService.cancelGuestOrder(7L);
+        AdminCancellationResult result = orderCancellationService.cancelGuestOrder(7L, 0L);
 
         assertEquals(new RefundResult(15L, "re_saved", persistedStatus), result.refundResult());
     }
@@ -54,11 +54,11 @@ class OrderCancellationServiceTest {
     @Test
     void shouldPropagateAlreadySubmittedRefundWithoutReconciliation() {
         RefundAlreadySubmittedException failure = new RefundAlreadySubmittedException();
-        when(orderService.prepareAdminCancellation(7L)).thenReturn(15L);
+        when(orderService.prepareAdminCancellation(7L, 0L)).thenReturn(15L);
         when(stripeRefundService.submitReservedRefund(15L)).thenThrow(failure);
 
         assertSame(failure, assertThrows(RefundAlreadySubmittedException.class,
-                () -> orderCancellationService.cancelRegisteredOrder(7L)));
+                () -> orderCancellationService.cancelRegisteredOrder(7L, 0L)));
         verifyNoInteractions(refundTransactionService);
     }
 }

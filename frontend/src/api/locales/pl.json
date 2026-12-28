@@ -42,7 +42,20 @@
     "ZWROCONA": "Zwrócona"
   },
   "admin": {
+    "move": {
+      "title": "Przełóż wizytę",
+      "old": "Aktualny termin",
+      "next": "Nowy termin",
+      "notify": "Powiadom klienta e-mailem",
+      "taken": "Termin jest już zajęty. Wybierz inny.",
+      "unavailable": "Termin niedostępny",
+      "stale": "Dane wizyty zmieniły się. Otwórz ponownie szczegóły i potwierdź nowy termin.",
+      "uncertain": "Nie udało się potwierdzić zapisu. Ponów tę samą operację.",
+      "failed": "Nie udało się zmienić terminu. Sprawdź dostępność i spróbuj ponownie.",
+      "noTimes": "Brak wolnych terminów."
+    },
     "appointmentCreation": {
+      "moved": "Przełożono wizytę na {{date}} o {{time}}.",
       "title": "Dodaj wizytę",
       "customer": "Klient",
       "searchCustomer": "Szukaj po imieniu, nazwisku lub e-mailu",

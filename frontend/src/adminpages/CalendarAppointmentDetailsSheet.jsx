@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import Modal from "react-bootstrap/Modal";
+import CalendarReschedule from "./CalendarReschedule";
 import Offcanvas from "react-bootstrap/Offcanvas";
 import { CalendarClock, Contact, Copy, CreditCard, Mail, Phone, Scissors } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -97,18 +99,47 @@ function Details({ visit, t, locale }) {
   </>;
 }
 
-export default function CalendarAppointmentDetailsSheet({ show, query, onHide, onExited, locale, online }) {
+export default function CalendarAppointmentDetailsSheet({ show, query, onHide, onExited, locale, online, proposal, today, userId, onSuccess, onDenied }) {
   const { t } = useTranslation();
   const label = (key) => t(namespace + key);
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const back = useRef(null);
+  const title = t("admin.move.title");
+  const cancel = () => {
+    if (busy) return;
+    if (proposal || !editing) onHide();
+    else {
+      setEditing(null);
+      requestAnimationFrame(() => back.current?.focus());
+    }
+  };
+  const shared = { today, locale, userId, online, onSuccess, onDenied, onBusy: setBusy, onCancel: cancel,
+    current: query.data, refresh: () => void query.refetch() };
   const notFound = query.error?.status === 404;
+  if (proposal) return <Modal show={show} centered scrollable onHide={cancel} onExited={onExited}
+    restoreFocus={false} aria-labelledby="calendar-confirm-title">
+    <Modal.Header closeButton={!busy} closeLabel={label("closeDetails")}>
+      <Modal.Title id="calendar-confirm-title" as="h2" className="fs-5">{title}</Modal.Title>
+    </Modal.Header>
+    <Modal.Body>
+      {!query.data ? <div role="status">
+        {label(notFound ? "detailsMissing" : !online ? "offline" : query.isError ? "detailsError" : "detailsLoading")}
+        {online && query.isError && !notFound && <button type="button" className="btn btn-outline-secondary ms-2"
+          onClick={() => void query.refetch()}>{label("retry")}</button>}
+      </div>
+        : <CalendarReschedule {...shared} initial={query.data} proposed={proposal.start} expectedVersion={proposal.version} />}
+    </Modal.Body>
+  </Modal>;
   return (
-    <Offcanvas show={show} onHide={onHide} onExited={onExited}
+    <Offcanvas show={show} onHide={cancel} onExited={() => { setEditing(null); onExited(); }}
       placement="end" className="calendar-details-sheet" aria-labelledby="calendar-details-title" restoreFocus={false}>
-      <Offcanvas.Header closeButton closeLabel={label("closeDetails")}>
-        <Offcanvas.Title as="h2" id="calendar-details-title">{label("details")}</Offcanvas.Title>
+      <Offcanvas.Header closeButton={!busy} closeLabel={label("closeDetails")}>
+        <Offcanvas.Title as="h2" id="calendar-details-title">{editing ? title : label("details")}</Offcanvas.Title>
       </Offcanvas.Header>
       <Offcanvas.Body aria-busy={show && online && query.isPending}>
-        {show && (notFound
+        {show && editing && <CalendarReschedule {...shared} initial={editing} />}
+        {show && !editing && (notFound
           ? <p role="status">{label("detailsMissing")}</p>
           : online && query.isPending
             ? <div className="calendar-details-skeleton" role="status">
@@ -123,6 +154,10 @@ export default function CalendarAppointmentDetailsSheet({ show, query, onHide, o
                     onClick={() => void query.refetch()}>{label("retry")}</button>
                 </div>}
                 {query.data && <Details key={query.data.id} visit={query.data} t={t} locale={locale} />}
+                {query.data?.canReschedule && <button type="button" className="btn calendar-create-primary mt-3"
+                  disabled={!online || query.isError} ref={back} onClick={() => setEditing(query.data)}>
+                  <CalendarClock size={17} aria-hidden="true" />{title}
+                </button>}
               </>)}
       </Offcanvas.Body>
     </Offcanvas>

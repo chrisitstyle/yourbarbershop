@@ -9,7 +9,6 @@ import java.time.LocalDateTime;
 @Schema(description = "Payload for updating an existing user order")
 public record OrderUpdatedRequestDTO(
         @Schema(description = "ID of the service offer", example = "2")
-        @NotNull(message = "ID oferty jest wymagane")
         Long idOffer,
 
         @Schema(description = "Updated visit date and time", example = "2026-08-16T11:30:00")
@@ -17,6 +16,7 @@ public record OrderUpdatedRequestDTO(
         LocalDateTime visitDate,
 
         @Schema(description = "Updated order orderStatus", example = "ZAKONCZONE")
-        OrderStatus orderStatus
+        OrderStatus orderStatus,
+        @NotNull Long expectedVersion
 ) {
 }

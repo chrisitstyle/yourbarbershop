@@ -1,0 +1,3 @@
+ALTER TABLE user_order ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE guest_order ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE idempotency_request ADD COLUMN rescheduling_result JSON NULL;

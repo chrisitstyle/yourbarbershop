@@ -95,6 +95,19 @@ class IdempotencyRequest {
     @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime completedAt;
 
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "rescheduling_result")
+    private String reschedulingResult;
+
+    void completeRescheduling(String result, LocalDateTime now) {
+        if (operation != IdempotencyOperation.ADMIN_APPOINTMENT_RESCHEDULING || status != IdempotencyStatus.PROCESSING) {
+            throw new IllegalStateException("Invalid rescheduling operation");
+        }
+        reschedulingResult = Objects.requireNonNull(result);
+        status = IdempotencyStatus.COMPLETED;
+        updatedAt = completedAt = now;
+    }
+
     /**
      * Creates a new idempotency record before the order creation process starts.
      */

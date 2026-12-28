@@ -36,7 +36,8 @@ class AppointmentCalendarQuery {
     private static final String VISIT_COLUMNS = """
             CONCAT('%s:', o.%s) AS calendar_id, %s.firstname, %s.lastname,
             o.booked_offer_name, o.visit_date, o.booked_offer_duration_minutes,
-            o.booked_offer_buffer_minutes, o.order_status
+            o.booked_offer_buffer_minutes, o.order_status, o.version, p.payment_method, p.payment_status,
+            EXISTS(SELECT 1 FROM payment_refund r WHERE r.id_payment = p.id_payment) AS has_refund
             """;
 
     // All interpolated identifiers come from these fixed schema definitions.
@@ -58,6 +59,14 @@ class AppointmentCalendarQuery {
             "", "id_guest_order", "o.phonenumber", CustomerType.GUEST);
 
     private final JdbcClient jdbc;
+    private final java.time.Clock clock;
+
+    private String restriction(java.sql.ResultSet row, LocalDateTime start) throws java.sql.SQLException {
+        return ReschedulingPolicy.restriction(OrderStatus.valueOf(row.getString("order_status")), start,
+                LocalDateTime.now(clock.withZone(BUSINESS_ZONE)),
+                enumValue(PaymentMethod.class, row.getString("payment_method")),
+                enumValue(PaymentStatus.class, row.getString("payment_status")), row.getBoolean("has_refund"));
+    }
 
     List<Visit> findOverlapping(LocalDateTime from, LocalDateTime to) {
         return findOverlapping(from, to, null);
@@ -67,7 +76,6 @@ class AppointmentCalendarQuery {
         boolean includeCancelled = filters != null && filters.includeCancelled();
         var parameters = rangeParameters(from, to, includeCancelled);
         var conditions = new ArrayList<String>();
-        boolean paymentFilter = filters != null && (filters.paymentMethod() != null || filters.paymentStatus() != null);
         String text = filters == null || filters.query() == null ? "" : filters.query().strip();
         String digits = text.matches("[0-9+().\\s-]+") ? text.replaceAll("[^0-9]", "") : "";
         if (filters != null) {
@@ -81,8 +89,8 @@ class AppointmentCalendarQuery {
         }
         if (!text.isEmpty()) parameters.put("text", text.replace('ł', 'l').replace('Ł', 'L'));
         if (!digits.isEmpty()) parameters.put("digits", digits);
-        String sql = visitBranch(REGISTERED, conditions, paymentFilter, text, digits)
-                + "\nUNION ALL\n" + visitBranch(GUEST, conditions, paymentFilter, text, digits)
+        String sql = visitBranch(REGISTERED, conditions, text, digits)
+                + "\nUNION ALL\n" + visitBranch(GUEST, conditions, text, digits)
                 + "\nORDER BY visit_date, calendar_id";
         return jdbc.sql(sql).params(parameters).query((row, index) -> {
             LocalDateTime start = row.getObject("visit_date", LocalDateTime.class);
@@ -92,7 +100,7 @@ class AppointmentCalendarQuery {
                     displayName(row.getString("firstname"), row.getString("lastname")),
                     row.getString("booked_offer_name"), start, end,
                     status == OrderStatus.ANULOWANE ? end : end.plusMinutes(row.getInt("booked_offer_buffer_minutes")),
-                    status);
+                    status, row.getLong("version"), restriction(row, start) == null);
         }).list();
     }
 
@@ -110,11 +118,12 @@ class AppointmentCalendarQuery {
         };
         String sql = "SELECT " + source.visitColumns()
                 + ", " + source.customer() + ".email, " + source.phone() + " AS phone,"
-                + " o.booked_offer_price, p.payment_method, p.payment_status"
+                + " o.booked_offer_price"
                 + source.from(true, true) + "WHERE o." + source.id() + " = :id";
         return jdbc.sql(sql).param("id", id).query((row, index) -> {
             LocalDateTime start = row.getObject("visit_date", LocalDateTime.class);
             int duration = row.getInt("booked_offer_duration_minutes");
+            String reason = restriction(row, start);
             return new AppointmentCalendarDetailsResponse(row.getString("calendar_id"), source.customerType(),
                     new Customer(row.getString("firstname"), row.getString("lastname"),
                             row.getString("phone"), row.getString("email")),
@@ -122,7 +131,7 @@ class AppointmentCalendarQuery {
                     row.getInt("booked_offer_buffer_minutes"), row.getString("booked_offer_name"),
                     row.getBigDecimal("booked_offer_price"), "PLN", OrderStatus.valueOf(row.getString("order_status")),
                     enumValue(PaymentMethod.class, row.getString("payment_method")),
-                    enumValue(PaymentStatus.class, row.getString("payment_status")));
+                    enumValue(PaymentStatus.class, row.getString("payment_status")), row.getLong("version"), reason == null, reason);
         }).optional();
     }
 
@@ -130,8 +139,8 @@ class AppointmentCalendarQuery {
         return "SELECT CAST(o.booked_offer_name AS BINARY) AS service_name" + source.from(false, false) + RANGE;
     }
 
-    private static String visitBranch(Source source, List<String> conditions, boolean payments, String text, String digits) {
-        var sql = new StringBuilder("SELECT ").append(source.visitColumns()).append(source.from(true, payments)).append(RANGE);
+    private static String visitBranch(Source source, List<String> conditions, String text, String digits) {
+        var sql = new StringBuilder("SELECT ").append(source.visitColumns()).append(source.from(true, true)).append(RANGE);
         conditions.forEach(condition -> sql.append(" AND ").append(condition).append('\n'));
         if (!text.isEmpty()) {
             String customer = source.customer();

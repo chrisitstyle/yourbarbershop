@@ -41,6 +41,7 @@ public record GuestOrderDTO(
         PaymentMethod paymentMethod,
 
         @Schema(description = "Payment status", example = "OPLACONA")
-        PaymentStatus paymentStatus
+        PaymentStatus paymentStatus,
+        long version
 ) {
 }

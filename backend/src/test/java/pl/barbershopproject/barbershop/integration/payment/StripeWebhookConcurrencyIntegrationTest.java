@@ -102,7 +102,7 @@ class StripeWebhookConcurrencyIntegrationTest extends BaseIntegrationTest {
                 WHERE id_guest_order=900001
                 """);
         var update = new GuestOrderUpdateRequestDTO("Transaction", "Test", "123456789",
-                "transaction-test@example.com", offerId, target, OrderStatus.NOWE);
+                "transaction-test@example.com", offerId, target, OrderStatus.NOWE, 0L);
         String expired = COMPLETED.replace("session.completed", "session.expired").replace("\"paid\"", "\"unpaid\"");
         var start = new CyclicBarrier(2);
         try (var workers = Executors.newFixedThreadPool(2)) {
@@ -110,6 +110,9 @@ class StripeWebhookConcurrencyIntegrationTest extends BaseIntegrationTest {
                 start.await(5, TimeUnit.SECONDS);
                 try {
                     guestOrderService.updateGuestOrder(update, 900001L);
+                } catch (pl.barbershopproject.barbershop.appointment.ReschedulingPolicy.Conflict conflict) {
+                    assertThat(conflict.getMessage()).isIn("APPOINTMENT_STALE", "PAYMENT_NOT_ELIGIBLE",
+                            "APPOINTMENT_NOT_FUTURE_OR_PLANNED");
                 } catch (OrderModificationNotAllowedException ignored) {
                     // Expiry acquired the payment lock first.
                 }
@@ -130,6 +133,8 @@ class StripeWebhookConcurrencyIntegrationTest extends BaseIntegrationTest {
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
         assertThat(payment.getStripePaymentIntentId()).isEqualTo("pi_concurrent");
         assertThat(payment.getPaidAt()).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT version FROM guest_order WHERE id_guest_order=900001",
+                Long.class)).isPositive();
         assertThat(jdbc.queryForObject("SELECT order_status FROM guest_order WHERE id_guest_order=900001",
                 String.class)).isEqualTo("ANULOWANE");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE id_guest_order=900001",

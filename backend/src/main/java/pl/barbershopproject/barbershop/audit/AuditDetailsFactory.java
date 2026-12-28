@@ -51,9 +51,18 @@ public class AuditDetailsFactory {
     }
 
     public String orderUpdated(OrderStatus oldOrderStatus, OrderStatus newStatus, LocalDateTime visitDate) {
-        return json.writeValueAsString(json.createObjectNode()
+        return orderUpdated(oldOrderStatus, newStatus, visitDate, visitDate);
+    }
+
+    public String orderUpdated(OrderStatus oldOrderStatus, OrderStatus newStatus,
+                               LocalDateTime visitDate, LocalDateTime previousStart) {
+        var details = json.createObjectNode()
                 .put("oldOrderStatus", String.valueOf(oldOrderStatus))
                 .put("newStatus", String.valueOf(newStatus))
-                .put("visitDate", String.valueOf(visitDate)));
+                .put("visitDate", String.valueOf(visitDate));
+        if (!java.util.Objects.equals(previousStart, visitDate)) {
+            details.put("previousStart", String.valueOf(previousStart));
+        }
+        return json.writeValueAsString(details);
     }
 }

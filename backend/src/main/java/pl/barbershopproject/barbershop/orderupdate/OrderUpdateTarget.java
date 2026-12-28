@@ -44,6 +44,12 @@ public interface OrderUpdateTarget {
      */
     LocalDateTime getVisitDate();
 
+    void setVisitDate(LocalDateTime start);
+
+    long getVersion();
+
+    pl.barbershopproject.barbershop.payment.Payment getPayment();
+
     /**
      * Returns the current order status.
      *

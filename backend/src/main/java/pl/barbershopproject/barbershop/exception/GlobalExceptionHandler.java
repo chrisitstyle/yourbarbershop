@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.exception;
 
+import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -76,6 +77,12 @@ public class GlobalExceptionHandler {
     })
     public ResponseEntity<ErrorDTO> handleNotFound(BusinessException ex) {
         return createErrorResponse(ex.getMessage(), HttpStatus.NOT_FOUND);
+    }
+
+    @ExceptionHandler(ReschedulingPolicy.Conflict.class)
+    public ResponseEntity<ErrorDTO> reschedulingConflict(ReschedulingPolicy.Conflict ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorDTO(ex.getMessage(),
+                HttpStatus.CONFLICT.name(), LocalDateTime.now(clock.withZone(BUSINESS_ZONE)), ex.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

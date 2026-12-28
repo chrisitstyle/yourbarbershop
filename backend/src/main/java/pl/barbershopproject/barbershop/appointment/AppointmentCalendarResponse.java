@@ -27,6 +27,6 @@ public record AppointmentCalendarResponse(
             @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime start,
             @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime end,
             @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime blockedUntil,
-            OrderStatus appointmentStatus
+            OrderStatus appointmentStatus, long version, boolean canReschedule
     ) {}
 }

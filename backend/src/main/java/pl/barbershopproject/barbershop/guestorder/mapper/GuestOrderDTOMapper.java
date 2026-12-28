@@ -37,7 +37,8 @@ public class GuestOrderDTOMapper {
                 guestOrder.getVisitDate(),
                 guestOrder.getOrderStatus(),
                 paymentMethod,
-                paymentStatus
+                paymentStatus,
+                guestOrder.getVersion()
         );
     }
 }

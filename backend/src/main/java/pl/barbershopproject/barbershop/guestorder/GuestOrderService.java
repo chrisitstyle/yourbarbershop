@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.guestorder;
 
+import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -106,9 +107,11 @@ public class GuestOrderService {
             Long idGuestOrder
     ) {
         GuestOrder guestOrder = getRequiredGuestOrderForUpdate(idGuestOrder);
+        ReschedulingPolicy.checkVersion(guestOrder, request.expectedVersion());
 
         Payment payment = getRequiredPayment(guestOrder);
 
+        var previousStart = guestOrder.getVisitDate();
         OrderUpdateResult updateResult = orderUpdateCoordinator.prepareUpdate(
                 guestOrder,
                 payment,
@@ -123,10 +126,10 @@ public class GuestOrderService {
 
         GuestOrder savedGuestOrder = guestOrderRepository.save(guestOrder);
 
-        guestOrderEvents.updated(savedGuestOrder, updateResult.currentStatus());
+        guestOrderRepository.flush();
+        guestOrderEvents.updated(savedGuestOrder, updateResult.currentStatus(), previousStart);
 
-        return GuestOrderDTOMapper.toDTO(
-                savedGuestOrder);
+        return GuestOrderDTOMapper.toDTO(savedGuestOrder);
     }
 
     /**
@@ -166,8 +169,12 @@ public class GuestOrderService {
      */
     @RetryOnDeadlock
     @Transactional
-    public Long prepareAdminCancellation(Long guestOrderId) {
+    public Long prepareAdminCancellation(Long guestOrderId, long expectedVersion) {
         GuestOrder guestOrder = getRequiredGuestOrderForUpdate(guestOrderId);
+        // Preserve the existing terminal-status error on a repeated cancellation.
+        if (guestOrder.getOrderStatus() == OrderStatus.NOWE) {
+            ReschedulingPolicy.checkVersion(guestOrder, expectedVersion);
+        }
         Payment payment = getRequiredPayment(guestOrder);
 
         OrderCancellationResult result = orderCancellationCoordinator.prepareAdminCancellation(guestOrder, payment);

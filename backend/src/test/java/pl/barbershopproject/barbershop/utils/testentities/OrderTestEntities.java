@@ -148,7 +148,7 @@ public final class OrderTestEntities {
                 ),
                 OrderStatus.NOWE,
                 PaymentMethod.GOTOWKA,
-                PaymentStatus.NIE_WYMAGANA
+                PaymentStatus.NIE_WYMAGANA, 0L
         );
     }
 
@@ -180,7 +180,7 @@ public final class OrderTestEntities {
                         12,
                         0
                 ),
-                OrderStatus.NOWE
+                OrderStatus.NOWE, 0L
         );
     }
 }

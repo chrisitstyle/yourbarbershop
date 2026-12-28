@@ -21,6 +21,8 @@ import { appointmentAccessDenied, getAdminAppointmentAvailability } from "../api
 import useSalonTime from "../hooks/useSalonTime";
 import { appointmentCalendarKey, appointmentCalendarOptions, appointmentDetailsOptions, clearAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import AdminNavigation from "./AdminNavigation";
+import useAppointmentDrag from "./useAppointmentDrag";
+import { invalidateBookingAvailability } from "../hooks/bookingAvailabilityQueries";
 import CalendarToolbar from "./CalendarToolbar";
 import CalendarFilters from "./CalendarFilters";
 import CalendarAppointmentDetailsSheet from "./CalendarAppointmentDetailsSheet";
@@ -54,6 +56,7 @@ function CalendarSchedule({ width, user }) {
   const [accessDenied, setAccessDenied] = useState(false);
   const queryClient = useQueryClient();
   const [selection, setSelection] = useState(initialSelection);
+  const [proposal, setProposal] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [creationSeed, setCreationSeed] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -168,7 +171,16 @@ function CalendarSchedule({ width, user }) {
     navigate("day", dateFromCalendar(day), true);
   }
 
+  const preview = useRef(null);
+  const dragOptions = useAppointmentDrag({ gridRef, preview, period, view, online, onDenied: denyCreation,
+    onDrop(visit, start, trigger) {
+      openAppointment(visit.id, trigger);
+      setProposal({ start, version: visit.version });
+    },
+  });
+
   function openAppointment(id, trigger) {
+    setProposal(null);
     slotCheck.current?.abort();
     returnFocus.current = trigger;
     setSelectedId(id);
@@ -219,9 +231,14 @@ function CalendarSchedule({ width, user }) {
     }
   }
 
-  function appointmentCreated(appointment) {
+  function appointmentCreated(appointment, moved = false) {
+    if (moved) {
+      setSelectedId(null);
+      shownCreated.current = null;
+      void invalidateBookingAvailability(queryClient);
+    }
     const createdDate = appointment.start.slice(0, 10);
-    setCreated({ id: appointment.id, date: createdDate, time: appointment.start.slice(11, 16), at: Date.now() });
+    setCreated({ moved, id: appointment.id, date: createdDate, time: appointment.start.slice(11, 16), at: Date.now() });
     setCreating(false);
     void queryClient.invalidateQueries({ queryKey: appointmentCalendarKey, refetchType: "none" });
     const ordersKey = appointment.id.startsWith("guest-order:") ? "guestOrders" : "orders";
@@ -273,7 +290,7 @@ function CalendarSchedule({ width, user }) {
         {creationNotice && <p role="status">{creationLabel(creationNotice)}</p>}
         {created && <p role="status" className="calendar-create-success">
           <CircleCheck size={18} aria-hidden="true" />
-          <span>{creationLabel("created", {
+          <span>{creationLabel(created.moved ? "moved" : "created", {
             date: new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(created.date + "T00:00:00Z")),
             time: created.time,
           })} {createdHidden && creationLabel("hiddenByFilters")}</span>
@@ -296,9 +313,10 @@ function CalendarSchedule({ width, user }) {
       </div>
       {forbidden ? null : (
         <>
+          <div className="calendar-move-preview" hidden ref={preview} />
           <div ref={gridRef} className="appointment-calendar-grid" aria-busy={query.isPending && online}
                data-calendar-view={view} data-loading={query.isPending && online} role="region" aria-labelledby="appointment-calendar-range" tabIndex={view === "month" ? undefined : 0}>
-            <FullCalendar ref={calendar} plugins={plugins} locales={locales} locale={locale === "pl" ? "pl" : "en"}
+            <FullCalendar {...dragOptions} ref={calendar} plugins={plugins} locales={locales} locale={locale === "pl" ? "pl" : "en"}
               initialView={calendarViews[initialLocation.view]} initialDate={initialLocation.date}
               timeZone={timeZone} headerToolbar={false}
               firstDay={1} fixedWeekCount={false} showNonCurrentDates allDaySlot={showCancelledRow} allDayText={label("cancelledRow")}
@@ -364,19 +382,37 @@ function CalendarSchedule({ width, user }) {
                   </span>}
                 </span>;
               }}
-              eventClass={({ event }) => event.extendedProps.appointment
+              highlightClass="calendar-move-target"
+              eventClass={({ event, isMirror }) => event.extendedProps.appointment
                 ? "appointment-calendar-event appointment-calendar-status-" + event.extendedProps.appointment.appointmentStatus
+                  + (isMirror ? " calendar-move-mirror" : "")
                   + (event.allDay ? " appointment-calendar-cancelled-row-event" : "")
                   + (event.extendedProps.appointment.id === created?.id ? " appointment-calendar-created" : "") : ""}
               eventInnerClass="appointment-calendar-event-main" backgroundEventClass="appointment-calendar-buffer"
-              eventContent={({ event }) => event.extendedProps.appointment ? <VisitContent appointment={event.extendedProps.appointment} month={view === "month" || event.allDay} t={t} /> : null}
+              eventContent={({ event, isMirror }) => {
+                const appointment = event.extendedProps.appointment;
+                if (!appointment) return null;
+                if (isMirror && view !== "month") {
+                  const { start, end, blockedUntil } = appointment;
+                  const duration = Date.parse(end + "Z") - Date.parse(start + "Z");
+                  const buffer = Date.parse(blockedUntil + "Z") - Date.parse(end + "Z");
+                  return <div className="calendar-move-ghost">
+                    <strong>{getCurrentDateTime(event.start).slice(11, 16)}–{getCurrentDateTime(event.end).slice(11, 16)}</strong>
+                    <span>{appointment.customerDisplayName}</span>
+                    {buffer > 0 && duration > 0 && <i aria-hidden="true" style={{ height: (100 * buffer / duration) + "%" }} />}
+                  </div>;
+                }
+                return <VisitContent appointment={appointment} month={view === "month" || event.allDay} t={t} />;
+              }}
             />
           </div>
           <CalendarLegend t={t} showBuffer={view !== "month"} showCancelled={selection.criteria.includeCancelled} />
           {appointments.length > 0 && <AppointmentList appointments={appointments} timeZone={timeZone} locale={locale} t={t}
             period={period} onOpen={openAppointment} />}
           <CalendarAppointmentDetailsSheet show={Boolean(selectedId)} query={details} locale={locale} online={online}
-            onHide={() => setSelectedId(null)} onExited={restoreAppointmentFocus} />
+            proposal={proposal} today={today} userId={user?.id} onDenied={denyCreation}
+            onSuccess={result => appointmentCreated(result, true)}
+            onHide={() => setSelectedId(null)} onExited={() => { setProposal(null); restoreAppointmentFocus(); }} />
           {creationSeed && <CalendarAppointmentCreateSheet show={creating} seed={creationSeed} today={today} online={online}
             userId={user?.id} onClose={() => setCreating(false)} onCreated={appointmentCreated} onDenied={denyCreation}
             onExited={() => { setCreationSeed(null); addButton.current?.focus({ preventScroll: true }); }} />}

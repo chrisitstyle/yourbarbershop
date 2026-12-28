@@ -139,7 +139,7 @@ public final class GuestOrderTestEntities {
                 "guestjohn@example.com",
                 1L,
                 LocalDateTime.of(2026, Month.JANUARY, 16, 12, 0),
-                OrderStatus.NOWE
+                OrderStatus.NOWE, 0L
         );
     }
 
@@ -158,7 +158,7 @@ public final class GuestOrderTestEntities {
                 "guestjohn@example.com",
                 1L,
                 LocalDateTime.of(2026, Month.JANUARY, 16, 12, 0),
-                null
+                null, 0L
         );
     }
 
@@ -187,7 +187,7 @@ public final class GuestOrderTestEntities {
                 LocalDateTime.of(2026, Month.OCTOBER, 17, 17, 0),
                 OrderStatus.NOWE,
                 PaymentMethod.GOTOWKA,
-                PaymentStatus.NIE_WYMAGANA
+                PaymentStatus.NIE_WYMAGANA, 0L
         );
     }
 

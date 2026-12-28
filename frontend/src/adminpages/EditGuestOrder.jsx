@@ -79,6 +79,7 @@ const EditGuestOrder = () => {
   const [selectedMinute, setSelectedMinute] = useState(0);
   const [selectedStatus, setSelectedStatus] = useState("");
 
+  const expectedVersion = useRef(null);
   const isFormDirtyRef = useRef(false);
 
   const { isTerminalOrder, isOfferChangeBlocked, canComplete } =
@@ -106,7 +107,8 @@ const EditGuestOrder = () => {
     setPhonenumber(guestOrderData.phonenumber || "");
     setEmail(guestOrderData.email || "");
 
-    setSelectedOffer(guestOrderData.offer?.idOffer || "");
+    expectedVersion.current = guestOrderData.version;
+    setSelectedOffer(guestOrderData.offer?.idOffer ?? "snapshot");
 
     if (guestOrderData.visitDate) {
       const { date, hour, minute } = getVisitFields(guestOrderData.visitDate);
@@ -183,7 +185,7 @@ const EditGuestOrder = () => {
     onError: (error) => {
       console.error("Failed to update guest reservation:", error);
 
-      const errorMessage = getErrorMessage(error);
+      const errorMessage = error.response?.data?.code === "APPOINTMENT_STALE" ? t("admin.move.stale") : getErrorMessage(error);
 
       toast.error(errorMessage || t("admin.messages.editError"));
     },
@@ -217,7 +219,7 @@ const EditGuestOrder = () => {
       isOfferChangeBlocked ? currentOfferId : selectedOffer,
     );
 
-    if (!Number.isInteger(offerIdToSend) || offerIdToSend <= 0) {
+    if (currentOfferId != null && (!Number.isInteger(offerIdToSend) || offerIdToSend <= 0)) {
       toast.error(t("admin.orderRules.missingOffer"));
       return;
     }
@@ -227,7 +229,8 @@ const EditGuestOrder = () => {
       lastname,
       phonenumber,
       email: email.trim() || null,
-      idOffer: offerIdToSend,
+      expectedVersion: expectedVersion.current,
+      idOffer: offerIdToSend || null,
       visitDate: formatSelectedDateTime(
         selectedDate,
         selectedHour,
@@ -399,6 +402,7 @@ const EditGuestOrder = () => {
                         {t("orders.selectService")}
                       </option>
 
+                      {currentOfferId == null && <option value="snapshot">{currentOfferLabel}</option>}
                       {offers.map((offer) => (
                         <option key={offer.idOffer} value={offer.idOffer}>
                           {adminOfferLabel(offer.idOffer === currentOfferId ? guestOrderData.offer : offer, t)}
@@ -465,7 +469,7 @@ const EditGuestOrder = () => {
                       disabled={isFormDisabled}
                       aria-label={t("orders.selectTimeFull")}
                     >
-                      {[...new Set([0, 30, guestOrderData.visitDate ? getVisitFields(guestOrderData.visitDate).minute : 0])].sort((a, b) => a - b).map((minute) => (
+                      {Array.from({ length: 12 }, (_, i) => i * 5).map((minute) => (
                         <option key={minute} value={minute}>
                           {String(minute).padStart(2, "0")}
                         </option>

@@ -9,6 +9,10 @@ import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 public interface IdempotencyRequestManager {
 
     /** Binds the key to one administrator and payload even if booking later rolls back. */
+    long registerRescheduling(String key, String hash, long adminId);
+    String lockRescheduling(long requestId);
+    void completeRescheduling(long requestId, String result);
+
     long registerAdminAppointment(String key, String hash, long adminId);
 
     /** Serializes concurrent retries and returns the payment ID of a committed booking. */

@@ -111,7 +111,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         assertNotNull(orders.get(order.getIdOrder()));
 
         AdminCancellationResult result = orderCancellationService.cancelRegisteredOrder(
-                        order.getIdOrder());
+                        order.getIdOrder(), 0L);
 
         Order cancelledOrder = orderRepository
                 .findById(order.getIdOrder())
@@ -138,7 +138,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         String cacheKey = "guest-cancellation-test";
         guestOrders.put(cacheKey, "cached");
         try {
-            AdminCancellationResult result = orderCancellationService.cancelGuestOrder(guestOrder.getIdGuestOrder());
+            AdminCancellationResult result = orderCancellationService.cancelGuestOrder(guestOrder.getIdGuestOrder(), 0L);
 
             assertNull(result.refundResult());
             assertEquals(OrderStatus.ANULOWANE,
@@ -160,7 +160,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         stubPendingRefund();
 
         AdminCancellationResult result = orderCancellationService.cancelRegisteredOrder(
-                        order.getIdOrder());
+                        order.getIdOrder(), 0L);
 
         Order cancelledOrder = orderRepository
                 .findById(order.getIdOrder())
@@ -195,7 +195,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         stubPendingRefund();
 
         AdminCancellationResult result = orderCancellationService.cancelGuestOrder(
-                        guestOrder.getIdGuestOrder());
+                        guestOrder.getIdGuestOrder(), 0L);
 
         GuestOrder cancelledGuestOrder = guestOrderRepository
                 .findById(guestOrder.getIdGuestOrder())
@@ -219,7 +219,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         long orderId = order.getIdOrder();
 
         assertThrows(OrderStatusChangeNotAllowedException.class,
-                () -> orderCancellationService.cancelRegisteredOrder(orderId));
+                () -> orderCancellationService.cancelRegisteredOrder(orderId, 0L));
 
         Order unchangedOrder = orderRepository
                 .findById(order.getIdOrder())
@@ -238,11 +238,11 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
 
         stubPendingRefund();
 
-        orderCancellationService.cancelRegisteredOrder(order.getIdOrder());
+        orderCancellationService.cancelRegisteredOrder(order.getIdOrder(), 0L);
 
         long orderId = order.getIdOrder();
         assertThrows(OrderStatusChangeNotAllowedException.class,
-                () -> orderCancellationService.cancelRegisteredOrder(orderId));
+                () -> orderCancellationService.cancelRegisteredOrder(orderId, 0L));
 
         List<PaymentRefund> refunds = getRefundsForPayment(order.getPayment().getIdPayment());
 
@@ -263,7 +263,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         long orderId = order.getIdOrder();
 
         assertSame(failure, assertThrows(RefundReconciliationRequiredException.class,
-                () -> orderCancellationService.cancelRegisteredOrder(orderId)));
+                () -> orderCancellationService.cancelRegisteredOrder(orderId, 0L)));
 
         Order cancelledOrder = orderRepository
                 .findById(orderId)
@@ -284,7 +284,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         Long orderId = order.getIdOrder();
 
         assertRollbackOnAuditFailure(ActionType.ORDER_UPDATED, order.getPayment().getIdPayment(),
-                order.getVisitDate(), () -> orderCancellationService.cancelRegisteredOrder(orderId));
+                order.getVisitDate(), () -> orderCancellationService.cancelRegisteredOrder(orderId, 0L));
 
         assertEquals(OrderStatus.NOWE, orderRepository.findById(orderId).orElseThrow().getOrderStatus());
     }
@@ -295,7 +295,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         Long guestOrderId = guestOrder.getIdGuestOrder();
 
         assertRollbackOnAuditFailure(ActionType.GUEST_ORDER_UPDATED, guestOrder.getPayment().getIdPayment(),
-                guestOrder.getVisitDate(), () -> orderCancellationService.cancelGuestOrder(guestOrderId));
+                guestOrder.getVisitDate(), () -> orderCancellationService.cancelGuestOrder(guestOrderId, 0L));
 
         assertEquals(OrderStatus.NOWE, guestOrderRepository.findById(guestOrderId).orElseThrow().getOrderStatus());
     }
@@ -327,8 +327,8 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
             assertEquals(1, getRefundsForPayment(paymentId).size());
             return new RefundResult(invocation.getArgument(0, Long.class), "re_test_once", RefundStatus.PENDING);
         });
-        AdminCancellationResult result=registered ? orderCancellationService.cancelRegisteredOrder(order.getIdOrder())
-                : orderCancellationService.cancelGuestOrder(guest.getIdGuestOrder());
+        AdminCancellationResult result=registered ? orderCancellationService.cancelRegisteredOrder(order.getIdOrder(), 0L)
+                : orderCancellationService.cancelGuestOrder(guest.getIdGuestOrder(), 0L);
         assertEquals(2, attempts.get());
         var refunds=getRefundsForPayment(paymentId);
         assertEquals(1, refunds.size());
@@ -363,7 +363,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         Order order = createRegisteredOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
 
         assertSingleConcurrentCancellation(order.getPayment().getIdPayment(),
-                () -> orderCancellationService.cancelRegisteredOrder(order.getIdOrder()));
+                () -> orderCancellationService.cancelRegisteredOrder(order.getIdOrder(), 0L));
     }
 
     @Test
@@ -372,7 +372,7 @@ class OrderCancellationIntegrationTest extends BaseIntegrationTest {
         GuestOrder guestOrder = createGuestOrder(PaymentMethod.KARTA_ONLINE, PaymentStatus.OPLACONA);
 
         assertSingleConcurrentCancellation(guestOrder.getPayment().getIdPayment(),
-                () -> orderCancellationService.cancelGuestOrder(guestOrder.getIdGuestOrder()));
+                () -> orderCancellationService.cancelGuestOrder(guestOrder.getIdGuestOrder(), 0L));
     }
 
     private void assertSingleConcurrentCancellation(Long paymentId, Supplier<AdminCancellationResult> cancel)

@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.email.listener;
 
+import pl.barbershopproject.barbershop.email.AppointmentRescheduledEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -23,6 +24,17 @@ public class OrderNotificationListener {
             );
 
     private final EmailSenderService emailSenderService;
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void rescheduled(AppointmentRescheduledEvent event) {
+        String subject = "Zmiana terminu wizyty";
+        String message = "Usługa: " + event.service() + "\nPoprzedni termin: " + event.previous().format(POLISH_FORMATTER)
+                + "\nNowy termin: " + event.start().format(POLISH_FORMATTER) + " (Europe/Warsaw)";
+        emailSenderService.sendHtmlEmail(event.email(), subject, message,
+                "<h2>" + subject + "</h2><p>" + org.springframework.web.util.HtmlUtils.htmlEscape(message)
+                        .replace("\n", "<br>") + "</p>");
+    }
 
     @Async // mail in other thread
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)

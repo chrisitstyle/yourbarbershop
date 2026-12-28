@@ -26,8 +26,8 @@ public class OrderCancellationService {
     private final StripeRefundService stripeRefundService;
     private final RefundTransactionService refundTransactionService;
 
-    public AdminCancellationResult cancelRegisteredOrder(Long orderId) {
-        Long refundId = orderService.prepareAdminCancellation(orderId);
+    public AdminCancellationResult cancelRegisteredOrder(Long orderId, long expectedVersion) {
+        Long refundId = orderService.prepareAdminCancellation(orderId, expectedVersion);
 
         RefundResult refundResult = submitRefundIfRequired(refundId);
 
@@ -38,8 +38,8 @@ public class OrderCancellationService {
                 refundResult);
     }
 
-    public AdminCancellationResult cancelGuestOrder(Long guestOrderId) {
-        Long refundId = guestOrderService.prepareAdminCancellation(guestOrderId);
+    public AdminCancellationResult cancelGuestOrder(Long guestOrderId, long expectedVersion) {
+        Long refundId = guestOrderService.prepareAdminCancellation(guestOrderId, expectedVersion);
 
         RefundResult refundResult = submitRefundIfRequired(refundId);
 

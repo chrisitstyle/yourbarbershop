@@ -13,7 +13,8 @@ public record AppointmentCalendarDetailsResponse(
         @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime start,
         @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime end,
         int durationMinutes, int bufferMinutes, String serviceName, BigDecimal bookedPrice,
-        String currency, OrderStatus appointmentStatus, PaymentMethod paymentMethod, PaymentStatus paymentStatus
+        String currency, OrderStatus appointmentStatus, PaymentMethod paymentMethod, PaymentStatus paymentStatus,
+        long version, boolean canReschedule, String restriction
 ) {
     public enum CustomerType { REGISTERED, GUEST }
 
