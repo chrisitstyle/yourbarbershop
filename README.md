@@ -1136,6 +1136,15 @@ Use **Add appointment** or select a free time in the day or week grid to book on
 
 The ADMIN-only creation endpoint is `POST /admin/appointments` with an `Idempotency-Key`. A key belongs to one administrator and one payload, including the customer type. `GET /admin/appointments/availability` and `POST /admin/appointments/customers/search` supply the form. Availability comes from the salon schedule and occupied time units, independently of calendar filters. Flyway V18 allows a null guest email, while public booking still requires one.
 
+### Rescheduling appointments
+
+ADMIN can move a future scheduled appointment by dragging it or by opening its details. The compact month uses the day and list shortcuts. The salon clock is Europe/Warsaw. The service snapshot and payment are retained. Cash and on-site card require `NIE_WYMAGANA`, online payments require `OPLACONA`. A refund record blocks a move.
+
+- `GET /admin/appointments/{type}/{id}/reschedule/availability` takes `date` or a half-open `from` and `to` range of up to 42 days. The result includes available local starts, the version and snapshot durations. Optional `includeNext=true` searches 90 days. The current start is excluded.
+- `POST /admin/appointments/{type}/{id}/reschedule` requires `Idempotency-Key` and a JSON body with `newStart`, `expectedVersion` and `sendNotification`. Retry an uncertain result with the identical key and body. A version conflict requires a new review. Email is dispatched after commit when requested and an address exists.
+- Flyway V19 adds order versions and durable replay results. Update the admin frontend together with the backend. Existing order PUTs require `expectedVersion` in JSON and admin cancellation POSTs require the query parameter of that name. Read the version from the reservation originally shown to the administrator.
+
+
 
 Flyway V17 adds a non-unique visit_date index to each reservation table so the calendar can use date range scans as appointment history grows.
 

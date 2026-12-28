@@ -24,9 +24,13 @@ class GuestEmailMigrationTest {
                     """).update();
             jdbc.sql("INSERT INTO appointment_slot(visit_date,id_guest_order) VALUES ('2026-01-20 09:00:00',42)").update();
 
-            var flyway = Flyway.configure().dataSource(source).load();
+            var flyway = Flyway.configure().dataSource(source).target("18").load();
             assertThat(flyway.migrate().migrationsExecuted).isOne();
             flyway.validate();
+            var versioned = Flyway.configure().dataSource(source).target("19").load();
+            assertThat(versioned.migrate().migrationsExecuted).isOne();
+            versioned.validate();
+            assertThat(jdbc.sql("SELECT version FROM guest_order WHERE id_guest_order=42").query(Long.class).single()).isZero();
             assertThat(jdbc.sql("SELECT email FROM guest_order WHERE id_guest_order=42").query(String.class).single())
                     .isEqualTo("jan@example.com");
             jdbc.sql("""

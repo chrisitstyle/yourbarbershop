@@ -17,6 +17,9 @@ public interface AppointmentReservation {
     void updateSlotReservation(OrderUpdateTarget order, LocalDateTime targetVisitDate,
                                OrderStatus targetStatus, boolean offerChanged);
 
+    void updateAdminSlots(OrderUpdateTarget order, LocalDateTime targetVisitDate,
+                          OrderStatus targetStatus, boolean offerChanged);
+
     /** Releases only this order's units, including its technical buffer. */
     void releaseIfReserved(OrderUpdateTarget order);
 }

@@ -457,6 +457,7 @@ class GuestOrderServiceTest {
     void updateGuestOrder_ShouldUpdateExistingOrder() {
         GuestOrderUpdateRequestDTO request = createGuestOrderUpdateRequestDTO();
 
+        var previousStart = guestOrder.getVisitDate();
         OrderStatus currentOrderStatus = guestOrder.getOrderStatus();
 
         OrderUpdateResult updateResult = new OrderUpdateResult(
@@ -515,7 +516,7 @@ class GuestOrderServiceTest {
 
         verify(guestOrderEvents).updated(
                 guestOrder,
-                currentOrderStatus
+                currentOrderStatus, previousStart
         );
     }
 
@@ -524,6 +525,7 @@ class GuestOrderServiceTest {
         GuestOrderUpdateRequestDTO request =
                 createGuestOrderUpdateRequestDTOWithNullStatus();
 
+        var previousStart = guestOrder.getVisitDate();
         OrderStatus currentOrderStatus =
                 guestOrder.getOrderStatus();
 
@@ -568,7 +570,7 @@ class GuestOrderServiceTest {
 
         verify(guestOrderEvents).updated(
                 guestOrder,
-                currentOrderStatus
+                currentOrderStatus, previousStart
         );
     }
 
@@ -602,7 +604,7 @@ class GuestOrderServiceTest {
         when(orderCancellationCoordinator.prepareAdminCancellation(lockedOrder, defaultPayment))
                 .thenReturn(new OrderCancellationResult(refundId, OrderStatus.NOWE));
 
-        assertEquals(refundId, guestOrderService.prepareAdminCancellation(1L));
+        assertEquals(refundId, guestOrderService.prepareAdminCancellation(1L, 0L));
 
         InOrder sequence = inOrder(paymentRepository, guestOrderRepository, lockedOrder,
                 orderCancellationCoordinator, guestOrderEvents);
@@ -619,7 +621,7 @@ class GuestOrderServiceTest {
     void prepareAdminCancellation_ShouldRejectMissingOrderBeforePreparation() {
         when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.empty());
 
-        assertThrows(GuestOrderNotFoundException.class, () -> guestOrderService.prepareAdminCancellation(1L));
+        assertThrows(GuestOrderNotFoundException.class, () -> guestOrderService.prepareAdminCancellation(1L, 0L));
 
         verifyNoInteractions(orderCancellationCoordinator, guestOrderEvents);
     }
@@ -630,7 +632,7 @@ class GuestOrderServiceTest {
         when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.of(guestOrder));
 
         MissingPaymentException failure = assertThrows(MissingPaymentException.class,
-                () -> guestOrderService.prepareAdminCancellation(1L));
+                () -> guestOrderService.prepareAdminCancellation(1L, 0L));
 
         assertEquals("Zamówienie gościa o ID 1 nie ma powiązanej płatności", failure.getMessage());
         assertEquals(OrderStatus.NOWE, guestOrder.getOrderStatus());
@@ -643,7 +645,7 @@ class GuestOrderServiceTest {
         when(guestOrderRepository.findForUpdateByIdGuestOrder(1L)).thenReturn(Optional.of(guestOrder));
         when(orderCancellationCoordinator.prepareAdminCancellation(guestOrder, defaultPayment)).thenThrow(failure);
 
-        assertSame(failure, assertThrows(failure.getClass(), () -> guestOrderService.prepareAdminCancellation(1L)));
+        assertSame(failure, assertThrows(failure.getClass(), () -> guestOrderService.prepareAdminCancellation(1L, 0L)));
 
         assertEquals(OrderStatus.NOWE, guestOrder.getOrderStatus());
         verifyNoInteractions(guestOrderEvents);

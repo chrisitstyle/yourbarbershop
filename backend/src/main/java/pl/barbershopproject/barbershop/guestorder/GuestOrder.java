@@ -53,6 +53,9 @@ public class GuestOrder implements OrderUpdateTarget, Serializable {
     @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime visitDate;
 
+    @Version
+    private long version;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "order_status")
     private OrderStatus orderStatus;

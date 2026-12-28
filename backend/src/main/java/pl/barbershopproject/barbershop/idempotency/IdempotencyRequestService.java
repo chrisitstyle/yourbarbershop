@@ -94,6 +94,43 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public long registerRescheduling(String key, String hash, long adminId) {
+        var operation = IdempotencyOperation.ADMIN_APPOINTMENT_RESCHEDULING;
+        return idempotencyRequestRepository.findByOperationAndIdempotencyKey(operation, key)
+                .map(request -> {
+                    validateReplay(request, hash, adminId);
+                    return request.getIdIdempotencyRequest();
+                }).orElseGet(() -> registerNew(operation, key, hash, adminId).requestId());
+    }
+
+    private static void validateReplay(IdempotencyRequest request, String requestHash, Long ownerUserId) {
+        if (!request.hasRequestHash(requestHash)) {
+            throw new IdempotencyConflictException(
+                    "Idempotency-Key został już użyty dla innych danych żądania"
+            );
+        }
+
+        if (!request.belongsTo(ownerUserId)) {
+            throw new IdempotencyConflictException(
+                    "Idempotency-Key został już użyty przez innego użytkownika"
+            );
+        }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String lockRescheduling(long requestId) {
+        return idempotencyRequestRepository.findForUpdate(requestId).orElseThrow().getReschedulingResult();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void completeRescheduling(long requestId, String result) {
+        getRequiredRequest(requestId).completeRescheduling(result, LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public long registerAdminAppointment(String key, String hash, long adminId) {
         return start(IdempotencyOperation.ADMIN_APPOINTMENT_CREATION, key, hash, adminId).requestId();
     }
@@ -172,18 +209,7 @@ class IdempotencyRequestService implements IdempotencyRequestManager {
             IdempotencyRequest request,
             String requestHash,
             Long ownerUserId) {
-        if (!request.hasRequestHash(requestHash)) {
-            throw new IdempotencyConflictException(
-                    "Idempotency-Key został już użyty dla innych danych żądania"
-            );
-        }
-
-        if (!request.belongsTo(ownerUserId)) {
-            throw new IdempotencyConflictException(
-                    "Idempotency-Key został już użyty przez innego użytkownika"
-            );
-        }
-
+        validateReplay(request, requestHash, ownerUserId);
         return switch (request.getStatus()) {
             case PROCESSING -> new IdempotencyRequestResult(
                     request.getIdIdempotencyRequest(),

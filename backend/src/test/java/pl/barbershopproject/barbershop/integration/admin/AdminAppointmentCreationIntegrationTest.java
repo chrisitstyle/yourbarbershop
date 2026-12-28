@@ -172,6 +172,137 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(9);
     }
 
+    private String booked(String time, String customer) throws Exception {
+        String location = mvc.perform(create("booking-" + time.replace(":", ""), payload(time, customer, false)).with(admin()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        return location.replace("/calendar/", "/") + "/reschedule";
+    }
+
+    private MockHttpServletRequestBuilder move(String path, String key, String time, int version) {
+        return post(path).header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content("""
+                {"newStart":"%sT%s:00","expectedVersion":%d,"sendNotification":true}
+                """.formatted(monday, time, version));
+    }
+
+    @Test
+    void reschedulingRetainsOwnSlotsAndReplaysOriginalResponseEvenAfterAnotherMove() throws Exception {
+        String path = booked("09:05", GUEST);
+        jdbc.update("UPDATE offer SET duration_minutes=60, buffer_minutes=0 WHERE id_offer=?", offerId);
+        mvc.perform(get(path + "/availability").param("date", monday.toString()).param("includeNext","true").with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.durationMinutes").value(35))
+                .andExpect(jsonPath("$.starts", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(monday + "T09:05:00"))));
+        mvc.perform(move(path, "unchanged", "09:05", 0).with(admin())).andExpect(status().isBadRequest());
+        var first = mvc.perform(move(path, "first", "09:15", 0).with(admin())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.blockedUntil").value(monday + "T10:00:00"))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(move(path, "first", "10:00", 0).with(admin())).andExpect(status().isConflict());
+        mvc.perform(move(path, "second", "10:00", 0).with(admin())).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("APPOINTMENT_STALE"));
+        mvc.perform(move(path, "third", "10:00", 1).with(admin())).andExpect(status().isOk());
+        mvc.perform(move(path, "first", "09:15", 0).with(admin())).andExpect(status().isOk()).andExpect(content().json(first));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(9);
+        assertThat(jdbc.queryForObject("SELECT version FROM guest_order", Long.class)).isEqualTo(2L);
+        verifyNoInteractions(email);
+    }
+
+    @Test
+    void rollbackOnBufferConflictKeepsOriginalAndRetrySendsOnlyOnce() throws Exception {
+        String path = booked("09:05", registered());
+        String other = booked("11:00", GUEST);
+        mvc.perform(move(path, "rollback", "10:20", 0).with(customer())).andExpect(status().isForbidden());
+        mvc.perform(move(path, "rollback", "10:20", 0).with(admin())).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE visit_date < ?",
+                Integer.class, monday.atTime(10,0))).isEqualTo(9);
+        mvc.perform(move(other, "release", "12:00", 0).with(admin())).andExpect(status().isOk());
+        for (int i=0; i<2; i++) mvc.perform(move(path, "rollback", "10:20", 0).with(admin())).andExpect(status().isOk());
+        verify(email, after(500).times(1)).sendHtmlEmail(eq("johndoe@example.com"), eq("Zmiana terminu wizyty"), anyString(), anyString());
+    }
+
+    @Test
+    void simultaneousMovesOnlyCommitOnce() throws Exception {
+        String path = booked("09:05", GUEST);
+        var start = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var results = java.util.stream.Stream.of("10:05", "11:05").map(time -> workers.submit(() -> {
+                start.await();
+                return mvc.perform(move(path, "race-" + time.replace(":", ""), time, 0).with(admin()))
+                        .andReturn().getResponse().getStatus();
+            })).toList();
+            start.countDown();
+            assertThat(new int[]{results.getFirst().get(20, TimeUnit.SECONDS), results.getLast().get(20, TimeUnit.SECONDS)})
+                    .containsExactlyInAnyOrder(200, 409);
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(9);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "KARTA_NA_MIEJSCU,NIE_WYMAGANA,200", "KARTA_ONLINE,OPLACONA,200", "BLIK_ONLINE,OPLACONA,200",
+            "BLIK_ONLINE,OCZEKUJE_NA_PLATNOSC,409", "KARTA_ONLINE,ZWROCONA,409", "KARTA_ONLINE,WYGASLA,409"
+    })
+    void moveChecksPaymentWithoutChangingIt(String method, String status, int expected) throws Exception {
+        String path = booked("09:05", registered());
+        jdbc.update("UPDATE payment SET payment_method=?, payment_status=?", method, status);
+        var before = jdbc.queryForMap("SELECT * FROM payment");
+        mvc.perform(move(path, "payment", "09:10", 0).content("""
+                {"newStart":"%sT09:10:00","expectedVersion":0,"sendNotification":false}
+                """.formatted(monday)).with(admin())).andExpect(status().is(expected));
+        assertThat(jdbc.queryForMap("SELECT * FROM payment")).isEqualTo(before);
+        verifyNoInteractions(email);
+    }
+
+    @Test
+    void retriesMysqlDeadlockWithoutCommittingPartialChanges() throws Exception {
+        String path = booked("09:05", registered());
+        // Fail after the slots, version and replay result have all been written, before commit.
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var bus = context.getBean("applicationEventMulticaster",
+                org.springframework.context.event.ApplicationEventMulticaster.class);
+        org.springframework.context.ApplicationListener<org.springframework.context.ApplicationEvent> listener =
+                event -> {
+                    if (event instanceof org.springframework.context.PayloadApplicationEvent<?> payload
+                            && payload.getPayload() instanceof pl.barbershopproject.barbershop.email.AppointmentRescheduledEvent
+                            && attempts.incrementAndGet() == 1) {
+                        throw new org.springframework.dao.CannotAcquireLockException("Simulated deadlock victim",
+                                new java.sql.SQLException("Victim", "40001", 1213));
+                    }
+                };
+        bus.addApplicationListener(listener);
+        try {
+            for (int i = 0; i < 2; i++) {
+                mvc.perform(move(path, "retry", "09:10", 0).with(admin())).andExpect(status().isOk());
+            }
+            assertThat(attempts).hasValue(2);
+            assertThat(jdbc.queryForObject("SELECT version FROM user_order", Long.class)).isEqualTo(1L);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(9);
+            verify(email, after(500).times(1)).sendHtmlEmail(eq("johndoe@example.com"),
+                    eq("Zmiana terminu wizyty"), anyString(), anyString());
+        } finally {
+            bus.removeApplicationListener(listener);
+        }
+    }
+
+    @Test
+    void movingAnUnlistedServiceExcludesCurrentStartAndRejectsStaleCancellation() throws Exception {
+        String path = booked("09:00", GUEST);
+        jdbc.update("UPDATE guest_order SET id_offer=NULL");
+        long id = jdbc.queryForObject("SELECT id_guest_order FROM guest_order", Long.class);
+        mvc.perform(get(path + "/availability").param("date", monday.toString()).param("includeNext","true").with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nearest").value(monday + "T09:05:00"));
+        mvc.perform(move(path, "missing-offer", "09:05", 0).with(admin())).andExpect(status().isOk());
+        mvc.perform(post("/admin/guest-orders/{id}/cancel", id).param("expectedVersion", "0").with(admin()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_STALE"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/guestorders/{id}", id)
+                        .with(admin()).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"firstname":"Alicja","lastname":"Kowal","phonenumber":"500600700","expectedVersion":0,
+                         "visitDate":"%sT09:10:00","orderStatus":"NOWE"}
+                        """.formatted(monday)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_STALE"));
+        assertThat(jdbc.queryForObject("SELECT MIN(visit_date) FROM appointment_slot", java.time.LocalDateTime.class))
+                .isEqualTo(monday.atTime(9,5));
+    }
+
     private long userId(String address) {
         return jdbc.queryForObject("SELECT id_user FROM user WHERE email = ?", Long.class, address);
     }

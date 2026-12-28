@@ -65,10 +65,10 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                 OrderStatus.ANULOWANE,
                 null);
 
-        when(orderCancellationService.cancelRegisteredOrder(7L))
+        when(orderCancellationService.cancelRegisteredOrder(7L, 0L))
                 .thenReturn(cancellationResult);
 
-        mockMvc.perform(post("/admin/orders/7/cancel"))
+        mockMvc.perform(post("/admin/orders/7/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(
                         MediaType.APPLICATION_JSON))
@@ -77,7 +77,7 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                 .andExpect(jsonPath("$.orderStatus").value("ANULOWANE"))
                 .andExpect(jsonPath("$.refund").doesNotExist());
 
-        verify(orderCancellationService).cancelRegisteredOrder(7L);
+        verify(orderCancellationService).cancelRegisteredOrder(7L, 0L);
     }
 
     @Test
@@ -92,10 +92,10 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                         "re_test_pending",
                         RefundStatus.PENDING));
 
-        when(orderCancellationService.cancelRegisteredOrder(8L))
+        when(orderCancellationService.cancelRegisteredOrder(8L, 0L))
                 .thenReturn(cancellationResult);
 
-        mockMvc.perform(post("/admin/orders/8/cancel"))
+        mockMvc.perform(post("/admin/orders/8/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.orderStatus").value("ANULOWANE"))
                 .andExpect(jsonPath("$.refund.refundId").value(15))
@@ -113,15 +113,15 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                 OrderStatus.ANULOWANE,
                 null);
 
-        when(orderCancellationService.cancelGuestOrder(9L))
+        when(orderCancellationService.cancelGuestOrder(9L, 0L))
                 .thenReturn(cancellationResult);
 
-        mockMvc.perform(post("/admin/guest-orders/9/cancel"))
+        mockMvc.perform(post("/admin/guest-orders/9/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reservationType").value("GUEST"))
                 .andExpect(jsonPath("$.orderStatus").value("ANULOWANE"));
 
-        verify(orderCancellationService).cancelGuestOrder(9L);
+        verify(orderCancellationService).cancelGuestOrder(9L, 0L);
     }
 
     @Test
@@ -137,10 +137,10 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
                         null,
                         RefundStatus.RECONCILIATION_REQUIRED));
 
-        when(orderCancellationService.cancelRegisteredOrder(10L))
+        when(orderCancellationService.cancelRegisteredOrder(10L, 0L))
                 .thenReturn(cancellationResult);
 
-        mockMvc.perform(post("/admin/orders/10/cancel"))
+        mockMvc.perform(post("/admin/orders/10/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.orderStatus").value("ANULOWANE"))
                 .andExpect(jsonPath("$.refund.status")
@@ -150,9 +150,9 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
     @Test
     @WithMockUser(authorities = "ADMIN")
     void shouldReturnProblemDetailWhenGuestOrderDoesNotExist() throws Exception {
-        when(orderCancellationService.cancelGuestOrder(999L)).thenThrow(new GuestOrderNotFoundException(999L));
+        when(orderCancellationService.cancelGuestOrder(999L, 0L)).thenThrow(new GuestOrderNotFoundException(999L));
 
-        mockMvc.perform(post("/admin/guest-orders/999/cancel"))
+        mockMvc.perform(post("/admin/guest-orders/999/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(404))
@@ -162,25 +162,25 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
     @Test
     @WithMockUser(authorities = "ADMIN")
     void shouldReturnNotFoundWhenOrderDoesNotExist() throws Exception {
-        when(orderCancellationService.cancelRegisteredOrder(999L))
+        when(orderCancellationService.cancelRegisteredOrder(999L, 0L))
                 .thenThrow(new OrderNotFoundException(999L));
 
-        mockMvc.perform(post("/admin/orders/999/cancel"))
+        mockMvc.perform(post("/admin/orders/999/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.detail").value("Zamówienie o ID: 999 nie istnieje"));
 
-        verify(orderCancellationService).cancelRegisteredOrder(999L);
+        verify(orderCancellationService).cancelRegisteredOrder(999L, 0L);
     }
 
     @Test
     @WithMockUser(authorities = "ADMIN")
     void shouldRejectAlreadyCancelledOrder() throws Exception {
-        when(orderCancellationService.cancelRegisteredOrder(11L))
+        when(orderCancellationService.cancelRegisteredOrder(11L, 0L))
                 .thenThrow(new OrderStatusChangeNotAllowedException("Można anulować tylko aktywną rezerwację"));
 
-        mockMvc.perform(post("/admin/orders/11/cancel"))
+        mockMvc.perform(post("/admin/orders/11/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.detail").value("Można anulować tylko aktywną rezerwację"));
@@ -190,9 +190,9 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
     @MethodSource("refundErrors")
     @WithMockUser(authorities = "ADMIN")
     void shouldReturnRefundErrorAsJson(RuntimeException exception, HttpStatus expectedStatus) throws Exception {
-        when(orderCancellationService.cancelRegisteredOrder(7L)).thenThrow(exception);
+        when(orderCancellationService.cancelRegisteredOrder(7L, 0L)).thenThrow(exception);
 
-        mockMvc.perform(post("/admin/orders/7/cancel"))
+        mockMvc.perform(post("/admin/orders/7/cancel").param("expectedVersion", "0"))
                 .andExpect(status().is(expectedStatus.value()))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$", aMapWithSize(3)))
@@ -215,7 +215,7 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
     @Test
     @WithMockUser(authorities = "USER")
     void shouldRejectCancellationByRegularUser() throws Exception {
-        mockMvc.perform(post("/admin/orders/7/cancel"))
+        mockMvc.perform(post("/admin/orders/7/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(orderCancellationService);
@@ -223,7 +223,7 @@ class AdminOrderCancellationControllerIntegrationTest extends BaseIntegrationTes
 
     @Test
     void shouldRejectCancellationByUnauthenticatedUser() throws Exception {
-        mockMvc.perform(post("/admin/orders/7/cancel"))
+        mockMvc.perform(post("/admin/orders/7/cancel").param("expectedVersion", "0"))
                 .andExpect(status().isUnauthorized());
 
         verifyNoInteractions(orderCancellationService);

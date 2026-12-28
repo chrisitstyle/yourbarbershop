@@ -18,9 +18,9 @@ function cancellationResult({ data }) {
  * @param {number} orderId - Identifier of the registered customer's order.
  * @returns {Promise<object>} Cancellation details, including refund information when applicable.
  */
-export const cancelRegisteredOrder = async (orderId) => {
+export const cancelRegisteredOrder = async (orderId, version) => {
   const response = await apiRequest(
-    `${API_BASE_URL}/admin/orders/${orderId}/cancel`,
+    `${API_BASE_URL}/admin/orders/${orderId}/cancel?expectedVersion=${version}`,
     { method: "POST" },
   );
 
@@ -37,9 +37,9 @@ export const cancelRegisteredOrder = async (orderId) => {
  * @param {number} guestOrderId - Identifier of the guest order.
  * @returns {Promise<object>} Cancellation details, including refund information when applicable.
  */
-export const cancelGuestOrder = async (guestOrderId) => {
+export const cancelGuestOrder = async (guestOrderId, version) => {
   const response = await apiRequest(
-    `${API_BASE_URL}/admin/guest-orders/${guestOrderId}/cancel`,
+    `${API_BASE_URL}/admin/guest-orders/${guestOrderId}/cancel?expectedVersion=${version}`,
     { method: "POST" },
   );
 

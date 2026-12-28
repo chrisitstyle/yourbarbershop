@@ -169,7 +169,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$[0].idOrder").value(id))
                 .andExpect(jsonPath("$[0].offer.kind").value(bookedName));
 
-        var update = new OrderUpdatedRequestDTO(offer.getIdOffer(), now.plusDays(1), OrderStatus.ZREALIZOWANE);
+        var update = new OrderUpdatedRequestDTO(offer.getIdOffer(), now.plusDays(1), OrderStatus.ZREALIZOWANE, 0L);
         mvc.perform(put("/orders/{id}", id).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(update)))
                 .andExpect(status().isOk())
@@ -198,7 +198,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
 
         var update = new GuestOrderUpdateRequestDTO("Updated", "Guest", "500600700", "guest@example.test",
-                offer.getIdOffer(), now.plusDays(1), OrderStatus.ZREALIZOWANE);
+                offer.getIdOffer(), now.plusDays(1), OrderStatus.ZREALIZOWANE, 0L);
         mvc.perform(put("/guestorders/{id}", id).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(update)))
                 .andExpect(status().isOk())

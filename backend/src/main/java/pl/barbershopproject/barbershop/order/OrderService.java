@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.order;
 
+import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -126,8 +127,10 @@ class OrderService {
             Long idOrder
     ) {
         Order order = getRequiredOrderForUpdate(idOrder);
+        ReschedulingPolicy.checkVersion(order, request.expectedVersion());
         Payment payment = getRequiredPayment(order);
 
+        var previousStart = order.getVisitDate();
         OrderUpdateResult updateResult = orderUpdateCoordinator.prepareUpdate(
                 order,
                 payment,
@@ -140,9 +143,10 @@ class OrderService {
 
         Order savedOrder = orderRepository.save(order);
 
+        orderRepository.flush();
         orderEvents.updated(
                 savedOrder,
-                updateResult.currentStatus());
+                updateResult.currentStatus(), previousStart);
 
         return OrderDTOMapper.toDTO(savedOrder);
     }
@@ -186,8 +190,12 @@ class OrderService {
     @RetryOnDeadlock
     @Transactional
     @CacheEvict(value = "orders", allEntries = true)
-    public Long prepareAdminCancellation(Long orderId) {
+    public Long prepareAdminCancellation(Long orderId, long expectedVersion) {
         Order order = getRequiredOrderForUpdate(orderId);
+        // Preserve the existing terminal-status error on a repeated cancellation.
+        if (order.getOrderStatus() == OrderStatus.NOWE) {
+            ReschedulingPolicy.checkVersion(order, expectedVersion);
+        }
         Payment payment = getRequiredPayment(order);
 
         OrderCancellationResult result = orderCancellationCoordinator.prepareAdminCancellation(order, payment);

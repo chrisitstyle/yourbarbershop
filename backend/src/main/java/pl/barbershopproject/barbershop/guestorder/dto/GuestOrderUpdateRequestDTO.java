@@ -27,7 +27,6 @@ public record GuestOrderUpdateRequestDTO(
         String email,
 
         @Schema(description = "ID of the selected offer", example = "1")
-        @NotNull(message = "ID oferty jest wymagane")
         Long idOffer,
 
         @Schema(description = "Updated visit date and time", example = "2026-08-15T15:00:00")
@@ -35,6 +34,7 @@ public record GuestOrderUpdateRequestDTO(
         LocalDateTime visitDate,
 
         @Schema(description = "Updated order status", example = "ZREALIZOWANE")
-        OrderStatus orderStatus
+        OrderStatus orderStatus,
+        @NotNull Long expectedVersion
 ) {
 }

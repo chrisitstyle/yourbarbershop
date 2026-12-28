@@ -76,12 +76,16 @@ class GuestOrderEvents {
      * @param oldOrderStatus orderStatus assigned to the guest order before the update
      */
     void updated(GuestOrder guestOrder, OrderStatus oldOrderStatus) {
+        updated(guestOrder, oldOrderStatus, guestOrder.getVisitDate());
+    }
+
+    void updated(GuestOrder guestOrder, OrderStatus oldOrderStatus, java.time.LocalDateTime previousStart) {
         eventPublisher.publishEvent(new AuditEvent(
                 getActorEmailSafely(),
                 ActionType.GUEST_ORDER_UPDATED,
                 EntityType.GUEST_ORDER,
                 String.valueOf(guestOrder.getIdGuestOrder()),
-                auditDetails.orderUpdated(oldOrderStatus, guestOrder.getOrderStatus(), guestOrder.getVisitDate())
+                auditDetails.orderUpdated(oldOrderStatus, guestOrder.getOrderStatus(), guestOrder.getVisitDate(), previousStart)
         ));
     }
 

@@ -5,8 +5,10 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import pl.barbershopproject.barbershop.email.AppointmentRescheduledEvent;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.email.template.OrderConfirmationEmailTemplate;
+import pl.barbershopproject.barbershop.email.template.OrderRescheduledEmailTemplate;
 import pl.barbershopproject.barbershop.order.event.OrderCreatedEvent;
 
 import java.time.format.DateTimeFormatter;
@@ -23,6 +25,21 @@ public class OrderNotificationListener {
             );
 
     private final EmailSenderService emailSenderService;
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void rescheduled(AppointmentRescheduledEvent event) {
+        if (event.email() == null || event.email().isBlank()) return;
+        String previous = event.previous().format(POLISH_FORMATTER);
+        String start = event.start().format(POLISH_FORMATTER);
+
+        emailSenderService.sendHtmlEmail(
+                event.email(),
+                OrderRescheduledEmailTemplate.subject(),
+                OrderRescheduledEmailTemplate.plainText(event.service(), previous, start),
+                OrderRescheduledEmailTemplate.html(event.service(), previous, start)
+        );
+    }
 
     @Async // mail in other thread
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)

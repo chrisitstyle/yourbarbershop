@@ -42,7 +42,20 @@
     "ZWROCONA": "Refunded"
   },
   "admin": {
+    "move": {
+      "title": "Reschedule appointment",
+      "old": "Current appointment",
+      "next": "New appointment",
+      "notify": "Notify the customer by email",
+      "taken": "This time is taken. Choose another slot.",
+      "unavailable": "Unavailable",
+      "stale": "This appointment changed. Reopen its details and confirm the new time.",
+      "uncertain": "The result is uncertain. Retry the same request.",
+      "failed": "Could not reschedule. Check availability and try again.",
+      "noTimes": "No available times."
+    },
     "appointmentCreation": {
+      "moved": "Appointment rescheduled for {{date}} at {{time}}.",
       "title": "Add appointment",
       "customer": "Customer",
       "searchCustomer": "Search by name or email",

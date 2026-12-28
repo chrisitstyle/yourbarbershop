@@ -203,6 +203,25 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     @Override
     public void updateSlotReservation(OrderUpdateTarget order, LocalDateTime targetVisitDate,
                                       OrderStatus targetStatus, boolean offerChanged) {
+        updateUnits(order, targetVisitDate, targetStatus, offerChanged, INTERVAL);
+    }
+
+    @Override
+    public void updateAdminSlots(OrderUpdateTarget order, LocalDateTime targetVisitDate,
+                                 OrderStatus targetStatus, boolean offerChanged) {
+        if (!order.getVisitDate().equals(targetVisitDate)) {
+            var payment = order.getPayment();
+            boolean refund = Boolean.TRUE.equals(jdbc.queryForObject(
+                    "SELECT EXISTS(SELECT 1 FROM payment_refund WHERE id_payment = ?)", Boolean.class, payment.getIdPayment()));
+            String reason = ReschedulingPolicy.restriction(order.getOrderStatus(), order.getVisitDate(), now(),
+                    payment.getPaymentMethod(), payment.getPaymentStatus(), refund);
+            if (reason != null) throw new ReschedulingPolicy.Conflict(reason);
+        }
+        updateUnits(order, targetVisitDate, targetStatus, offerChanged, UNIT);
+    }
+
+    private void updateUnits(OrderUpdateTarget order, LocalDateTime targetVisitDate, OrderStatus targetStatus,
+                             boolean offerChanged, int startGrid) {
         if (targetStatus == OrderStatus.ANULOWANE) {
             releaseIfReserved(order);
             return;
@@ -213,7 +232,7 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         }
         boolean retainedStart = order.getOrderStatus() != OrderStatus.ANULOWANE
                 && order.getVisitDate().equals(targetVisitDate);
-        var required = requiredUnits(targetVisitDate, order.getBookedOffer(), retainedStart ? UNIT : INTERVAL);
+        var required = requiredUnits(targetVisitDate, order.getBookedOffer(), retainedStart ? UNIT : startGrid);
         Owner owner = Owner.of(order);
         Set<LocalDateTime> obsolete = new HashSet<>(jdbc.query(
                 "SELECT visit_date FROM appointment_slot" + OWNER + " FOR UPDATE",
@@ -238,13 +257,43 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         }
     }
 
+    public record MoveAvailability(String timeZone, int intervalMinutes, int durationMinutes, int bufferMinutes,
+                                   long version, List<LocalDateTime> starts, LocalDateTime nearest) {}
+
+    @Transactional(readOnly = true)
+    public MoveAvailability moveAvailability(AppointmentCalendarDetailsResponse visit, LocalDate from,
+                                             LocalDate to, boolean next) {
+        if (!visit.canReschedule()) throw new ReschedulingPolicy.Conflict(visit.restriction());
+        if (from == null || to == null || !from.isBefore(to) || to.isAfter(from.plusDays(42))
+                || from.getYear() < 1000 || from.getYear() > 9998) {
+            throw new IllegalArgumentException("Invalid range");
+        }
+        LocalDate limit = next ? from.plusDays(NEXT_SEARCH_DAYS) : to;
+        var now = now();
+        var occupied = new HashSet<>(slots.occupiedBetween(from.atStartOfDay(), limit.atStartOfDay()));
+        int minutes = visit.durationMinutes() + visit.bufferMinutes();
+        occupied.removeAll(units(visit.start(), minutes));
+        var starts = new ArrayList<LocalDateTime>();
+        LocalDateTime nearest = null;
+        for (LocalDate day = from; day.isBefore(limit); day = day.plusDays(1)) {
+            var available = candidateStarts(day, UNIT)
+                    .filter(time -> !time.equals(visit.start()) && isAvailable(time, minutes, now, occupied, UNIT))
+                    .toList();
+            if (day.isBefore(to)) starts.addAll(available);
+            if (next && nearest == null && !available.isEmpty()) nearest = available.getFirst();
+            if (nearest != null && !day.plusDays(1).isBefore(to)) break;
+        }
+        return new MoveAvailability(BUSINESS_ZONE.getId(), UNIT, visit.durationMinutes(), visit.bufferMinutes(),
+                visit.version(), starts, nearest);
+    }
+
     private List<LocalDateTime> requiredUnits(LocalDateTime start, BookedOffer snapshot, int startGrid) {
         if (start == null) {
             throw new IllegalArgumentException("Termin wizyty jest wymagany");
         }
         int minutes = snapshot.getDurationMinutes() + snapshot.getBufferMinutes();
         if (!fits(start, minutes, now(), startGrid)) {
-            throw new IllegalArgumentException("Wybierz przyszły termin co 15 minut w godzinach pracy salonu");
+            throw new IllegalArgumentException("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
         }
         return units(start, minutes);
     }

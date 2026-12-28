@@ -503,6 +503,7 @@ class OrderServiceTest {
     void updateOrder_ShouldUpdateExistingOrder() {
         OrderUpdatedRequestDTO request = createOrderUpdatedRequestDTO();
 
+        var previousStart = order.getVisitDate();
         OrderStatus currentOrderStatus = order.getOrderStatus();
 
         OrderUpdateResult updateResult = new OrderUpdateResult(
@@ -552,7 +553,7 @@ class OrderServiceTest {
 
         verify(orderEvents).updated(
                 order,
-                currentOrderStatus);
+                currentOrderStatus, previousStart);
     }
 
     @Test
@@ -562,8 +563,9 @@ class OrderServiceTest {
         OrderUpdatedRequestDTO request = new OrderUpdatedRequestDTO(
                 offer.getIdOffer(),
                 targetVisitDate,
-                null);
+                null, 0L);
 
+        var previousStart = order.getVisitDate();
         OrderStatus currentOrderStatus = order.getOrderStatus();
 
         OrderUpdateResult updateResult = new OrderUpdateResult(
@@ -607,7 +609,7 @@ class OrderServiceTest {
 
         verify(orderEvents).updated(
                 order,
-                currentOrderStatus
+                currentOrderStatus, previousStart
         );
     }
 
@@ -672,7 +674,7 @@ class OrderServiceTest {
         when(orderCancellationCoordinator.prepareAdminCancellation(lockedOrder, defaultPayment))
                 .thenReturn(new OrderCancellationResult(refundId, OrderStatus.NOWE));
 
-        assertEquals(refundId, orderService.prepareAdminCancellation(1L));
+        assertEquals(refundId, orderService.prepareAdminCancellation(1L, 0L));
 
         InOrder sequence = inOrder(paymentRepository, orderRepository, lockedOrder,
                 orderCancellationCoordinator, orderEvents);
@@ -689,7 +691,7 @@ class OrderServiceTest {
     void prepareAdminCancellation_ShouldRejectMissingOrderBeforePreparation() {
         when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.empty());
 
-        assertThrows(OrderNotFoundException.class, () -> orderService.prepareAdminCancellation(1L));
+        assertThrows(OrderNotFoundException.class, () -> orderService.prepareAdminCancellation(1L, 0L));
 
         verifyNoInteractions(orderCancellationCoordinator, orderEvents);
     }
@@ -700,7 +702,7 @@ class OrderServiceTest {
         when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(order));
 
         MissingPaymentException failure = assertThrows(MissingPaymentException.class,
-                () -> orderService.prepareAdminCancellation(1L));
+                () -> orderService.prepareAdminCancellation(1L, 0L));
 
         assertEquals("Zamówienie o ID 1 nie ma powiązanej płatności", failure.getMessage());
         assertEquals(OrderStatus.NOWE, order.getOrderStatus());
@@ -713,7 +715,7 @@ class OrderServiceTest {
         when(orderRepository.findForUpdateByIdOrder(1L)).thenReturn(Optional.of(order));
         when(orderCancellationCoordinator.prepareAdminCancellation(order, defaultPayment)).thenThrow(failure);
 
-        assertSame(failure, assertThrows(failure.getClass(), () -> orderService.prepareAdminCancellation(1L)));
+        assertSame(failure, assertThrows(failure.getClass(), () -> orderService.prepareAdminCancellation(1L, 0L)));
 
         assertEquals(OrderStatus.NOWE, order.getOrderStatus());
         verifyNoInteractions(orderEvents);
