@@ -38,7 +38,8 @@ class AppointmentAvailabilityServiceTest {
             Map.of(MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 0), of(20, 0)))));
     private final AppointmentBookingPolicy policy = new AppointmentBookingPolicy(
             Clock.fixed(Instant.parse("2026-12-21T09:00:00Z"), ZoneOffset.UTC));
-    private final AppointmentAvailabilityService service = new AppointmentAvailabilityService(null, jdbc, hours, null, policy);
+    private final AppointmentTimeRules rules = new AppointmentTimeRules(hours);
+    private final AppointmentAvailabilityService service = new AppointmentAvailabilityService(null, jdbc, rules, null, policy);
     private final Order order = Order.builder().idOrder(1L).orderStatus(OrderStatus.NOWE)
             .bookedOffer(BookedOffer.from(Offer.builder().kind("Cut").cost(BigDecimal.TEN)
                     .durationMinutes(35).bufferMinutes(10).build())).build();
@@ -50,7 +51,8 @@ class AppointmentAvailabilityServiceTest {
         var offers = mock(OfferQuery.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
         var availability = new AppointmentAvailabilityService(mock(AppointmentSlotRepository.class), jdbc,
-                schedule, offers, new AppointmentBookingPolicy(Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC)));
+                new AppointmentTimeRules(schedule), offers,
+                new AppointmentBookingPolicy(Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC)));
         var monday = LocalDate.of(2026, 12, 28);
 
         var customer = availability.availability(1L, monday);
@@ -69,7 +71,7 @@ class AppointmentAvailabilityServiceTest {
             String calendarId, AppointmentCalendarDetailsResponse.CustomerType type, Long orderId, Long guestOrderId) {
         var monday = LocalDate.of(2026, 12, 28);
         var slots = mock(AppointmentSlotRepository.class);
-        var availability = new AppointmentAvailabilityService(slots, jdbc, hours, null, policy);
+        var availability = new AppointmentAvailabilityService(slots, jdbc, rules, null, policy);
         var visit = mock(AppointmentCalendarDetailsResponse.class);
         when(visit.id()).thenReturn(calendarId);
         when(visit.customerType()).thenReturn(type);
@@ -104,7 +106,7 @@ class AppointmentAvailabilityServiceTest {
         var slots = mock(AppointmentSlotRepository.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(30).bufferMinutes(0).build());
         var farFuture = new AppointmentBookingPolicy(Clock.fixed(Instant.parse("9998-01-01T10:00:00Z"), ZoneOffset.UTC));
-        var availability = new AppointmentAvailabilityService(slots, jdbc, hours, offers, farFuture);
+        var availability = new AppointmentAvailabilityService(slots, jdbc, rules, offers, farFuture);
 
         assertThatThrownBy(() -> availability.monthlyAvailability(1L, YearMonth.of(9999, 12)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -167,8 +169,8 @@ class AppointmentAvailabilityServiceTest {
         var repository = mock(AppointmentSlotRepository.class);
         var offers = mock(OfferQuery.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
-        var availability = new AppointmentAvailabilityService(repository, jdbc,
-                new SalonOpeningHoursService(new SalonOpeningHoursProperties(days)), offers,
+        var schedule = new SalonOpeningHoursService(new SalonOpeningHoursProperties(days));
+        var availability = new AppointmentAvailabilityService(repository, jdbc, new AppointmentTimeRules(schedule), offers,
                 new AppointmentBookingPolicy(Clock.fixed(Instant.parse(instant), ZoneOffset.UTC)));
         var today = LocalDate.parse(salonDate);
         var nearest = availability.monthlyAvailability(1L, YearMonth.from(today), true).nextAvailability();

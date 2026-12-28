@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.StartGrid;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
@@ -24,24 +25,26 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
+import java.util.stream.Collectors;
 
+import static pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.SLOT_UNIT_MINUTES;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
-/** Reads an availability snapshot and atomically claims the service and buffer for one chair. */
+/**
+ * Coordinates availability reads and atomic reservations for one chair.
+ * Both paths apply the same salon-local schedule and unit boundaries via {@link AppointmentTimeRules}.
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.MANDATORY)
 public class AppointmentAvailabilityService implements AppointmentReservation {
 
-    private static final int UNIT = 5;
-    private static final int INTERVAL = 15;
     private static final int LIMITED_CAPACITY = 2;
     private static final int NEXT_SEARCH_DAYS = 90;
     private static final String OWNER = " WHERE id_order = ? OR id_guest_order = ?";
     private final AppointmentSlotRepository slots;
     private final JdbcTemplate jdbc;
-    private final SalonOpeningHoursService hours;
+    private final AppointmentTimeRules timeRules;
     private final OfferQuery offers;
     private final AppointmentBookingPolicy bookingPolicy;
 
@@ -60,10 +63,12 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
             throw new IllegalArgumentException("Data wizyty nie może być przeszła");
         }
         Offer offer = offers.getRequiredOffer(offerId);
-        var day = hours.hoursFor(date);
-        Set<LocalDateTime> occupied = day.closed() ? Set.of() : occupiedUnits(date, date.plusDays(1));
-        List<AppointmentAvailability.Slot> starts = startsFor(date, offer.getDurationMinutes() + offer.getBufferMinutes(), now, occupied);
-        return new AppointmentAvailability(offerId, date, BUSINESS_ZONE.getId(), INTERVAL, day.closed(), starts);
+        boolean closed = timeRules.isClosed(date);
+        Set<LocalDateTime> occupied = closed ? Set.of() : occupiedUnits(date, date.plusDays(1));
+        int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
+        List<AppointmentAvailability.Slot> starts = startsFor(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER);
+        return new AppointmentAvailability(offerId, date, BUSINESS_ZONE.getId(),
+                StartGrid.CUSTOMER.stepMinutes, closed, starts);
     }
 
     public record AdminAvailability(Long offerId, LocalDate date, String timeZone, int intervalMinutes,
@@ -86,21 +91,20 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
             throw new IllegalArgumentException("Invalid appointment availability date or offer");
         }
         Offer offer = offerId == null ? null : offers.getRequiredOffer(offerId);
-        int minutes = offer == null ? UNIT : offer.getDurationMinutes() + offer.getBufferMinutes();
-        var day = hours.hoursFor(date);
+        int occupiedMinutes = offer == null ? SLOT_UNIT_MINUTES
+                : AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
+        boolean closed = timeRules.isClosed(date);
         LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(date, window) : date.plusDays(1);
-        Set<LocalDateTime> occupied = !includeNext && day.closed() ? Set.of() : occupiedUnits(date, searchEndExclusive);
-        List<AppointmentAvailability.Slot> starts = candidateStarts(date, UNIT)
-                .map(start -> new AppointmentAvailability.Slot(start.toLocalTime().toString(),
-                        isAvailable(start, minutes, now, occupied, UNIT)))
-                .toList();
+        Set<LocalDateTime> occupied = !includeNext && closed ? Set.of() : occupiedUnits(date, searchEndExclusive);
+        List<AppointmentAvailability.Slot> starts = startsFor(date, occupiedMinutes, now, occupied, StartGrid.SLOT);
         MonthlyAppointmentAvailability.Start nearest = includeNext ? date.datesUntil(searchEndExclusive)
-                .flatMap(dayDate -> candidateStarts(dayDate, UNIT))
-                .filter(start -> isAvailable(start, minutes, now, occupied, UNIT))
+                .flatMap(dayDate -> timeRules.candidateStarts(dayDate, StartGrid.SLOT))
+                .filter(start -> timeRules.isAvailable(start, occupiedMinutes, now, occupied, StartGrid.SLOT))
                 .findFirst()
                 .map(start -> new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString()))
                 .orElse(null) : null;
-        return new AdminAvailability(offerId, date, BUSINESS_ZONE.getId(), UNIT, day.closed(), starts, nearest);
+        return new AdminAvailability(offerId, date, BUSINESS_ZONE.getId(),
+                StartGrid.SLOT.stepMinutes, closed, starts, nearest);
     }
 
     /** One offer read and one covering range scan, regardless of the month's day count. */
@@ -129,7 +133,7 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
             throw new IllegalArgumentException("Nearest availability requires the current salon month");
         }
         Offer offer = offers.getRequiredOffer(offerId);
-        int minutes = offer.getDurationMinutes() + offer.getBufferMinutes();
+        int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
         LocalDate today = now.toLocalDate();
         LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(today, window) : month.atEndOfMonth().plusDays(1);
         LocalDate firstDate = month.equals(currentMonth) ? today : month.atDay(1);
@@ -141,7 +145,7 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
             var status = MonthlyAppointmentAvailability.Status.PAST;
             int count = 0;
             if (!date.isBefore(now.toLocalDate())) {
-                var starts = startsFor(date, minutes, now, occupied).stream()
+                var starts = startsFor(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER).stream()
                         .filter(AppointmentAvailability.Slot::available).toList();
                 count = starts.size();
                 if (includeNext && nearest == null && !starts.isEmpty()) {
@@ -153,10 +157,10 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                     LocalTime start = LocalTime.parse(slot.time());
                     if (nextStart == null || !start.isBefore(nextStart)) {
                         capacity++;
-                        nextStart = start.plusMinutes(minutes);
+                        nextStart = start.plusMinutes(occupiedMinutes);
                     }
                 }
-                status = hours.hoursFor(date).closed() ? MonthlyAppointmentAvailability.Status.CLOSED
+                status = timeRules.isClosed(date) ? MonthlyAppointmentAvailability.Status.CLOSED
                         : count == 0 ? MonthlyAppointmentAvailability.Status.FULL
                         : capacity <= LIMITED_CAPACITY ? MonthlyAppointmentAvailability.Status.LIMITED
                         : MonthlyAppointmentAvailability.Status.AVAILABLE;
@@ -165,7 +169,8 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         }
         if (includeNext && nearest == null) {
             nearest = month.atEndOfMonth().plusDays(1).datesUntil(searchEndExclusive)
-                    .flatMap(date -> candidateStarts(date).filter(start -> isAvailable(start, minutes, now, occupied)))
+                    .flatMap(date -> timeRules.candidateStarts(date, StartGrid.CUSTOMER))
+                    .filter(start -> timeRules.isAvailable(start, occupiedMinutes, now, occupied, StartGrid.CUSTOMER))
                     .findFirst()
                     .map(start -> new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString()))
                     .orElse(null);
@@ -186,53 +191,33 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         return searchEndExclusive.isBefore(horizonEndExclusive) ? searchEndExclusive : horizonEndExclusive;
     }
 
-    private List<AppointmentAvailability.Slot> startsFor(LocalDate date, int minutes, LocalDateTime now,
-                                                        Set<LocalDateTime> occupied) {
-        return candidateStarts(date)
+    /** Keeps unavailable grid times in the response for both customer and administrator previews. */
+    private List<AppointmentAvailability.Slot> startsFor(LocalDate date, int occupiedMinutes, LocalDateTime now,
+                                                        Set<LocalDateTime> occupied, StartGrid grid) {
+        return timeRules.candidateStarts(date, grid)
                 .map(start -> new AppointmentAvailability.Slot(start.toLocalTime().toString(),
-                        isAvailable(start, minutes, now, occupied)))
+                        timeRules.isAvailable(start, occupiedMinutes, now, occupied, grid)))
                 .toList();
-    }
-
-    private Stream<LocalDateTime> candidateStarts(LocalDate date) {
-        return candidateStarts(date, INTERVAL);
-    }
-
-    private Stream<LocalDateTime> candidateStarts(LocalDate date, int startGrid) {
-        var day = hours.hoursFor(date);
-        if (day.closed()) return Stream.empty();
-        LocalDateTime first = date.atTime(day.open());
-        LocalDateTime closing = date.atTime(day.close());
-        return Stream.iterate(first.plusMinutes((startGrid - first.getMinute() % startGrid) % startGrid),
-                start -> start.isBefore(closing), start -> start.plusMinutes(startGrid));
-    }
-
-    private boolean isAvailable(LocalDateTime start, int minutes, LocalDateTime now, Set<LocalDateTime> occupied) {
-        return isAvailable(start, minutes, now, occupied, INTERVAL);
-    }
-
-    private boolean isAvailable(LocalDateTime start, int minutes, LocalDateTime now,
-                                Set<LocalDateTime> occupied, int startGrid) {
-        return fits(start, minutes, now, startGrid) && units(start, minutes).stream().noneMatch(occupied::contains);
     }
 
     @Override
     public void reserveSlot(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow) {
-        reserve(order, bookingWindow, INTERVAL);
+        reserve(order, bookingWindow, StartGrid.CUSTOMER);
     }
 
     @Override
     public void reserveAdminSlot(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow) {
-        reserve(order, bookingWindow, UNIT);
+        reserve(order, bookingWindow, StartGrid.SLOT);
     }
 
-    private void reserve(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow, int startGrid) {
+    private void reserve(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow,
+                         StartGrid startGrid) {
         LocalDateTime start = order.getVisitDate();
         if (start == null) {
             throw new IllegalArgumentException("Termin wizyty jest wymagany");
         }
         bookingWindow.validateBookingDate(start.toLocalDate());
-        var required = requiredUnits(start, order.getBookedOffer(), startGrid, bookingWindow.now());
+        List<LocalDateTime> required = requiredUnits(start, order.getBookedOffer(), startGrid, bookingWindow.now());
         insert(Owner.of(order), required, start);
     }
 
@@ -242,7 +227,7 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                                       OrderStatus targetStatus, boolean offerChanged) {
         var window = bookingPolicy.currentWindow();
         window.validateStartChange(order.getVisitDate(), targetVisitDate);
-        updateUnits(order, targetVisitDate, targetStatus, offerChanged, INTERVAL, window.now());
+        updateUnits(order, targetVisitDate, targetStatus, offerChanged, StartGrid.CUSTOMER, window.now());
     }
 
     @Override
@@ -258,11 +243,11 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                     payment.getPaymentMethod(), payment.getPaymentStatus(), refund);
             if (reason != null) throw new ReschedulingPolicy.Conflict(reason);
         }
-        updateUnits(order, targetVisitDate, targetStatus, offerChanged, UNIT, window.now());
+        updateUnits(order, targetVisitDate, targetStatus, offerChanged, StartGrid.SLOT, window.now());
     }
 
     private void updateUnits(OrderUpdateTarget order, LocalDateTime targetVisitDate, OrderStatus targetStatus,
-                             boolean offerChanged, int startGrid, LocalDateTime now) {
+                             boolean offerChanged, StartGrid startGrid, LocalDateTime now) {
         if (targetStatus == OrderStatus.ANULOWANE) {
             releaseIfReserved(order);
             return;
@@ -273,7 +258,8 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         }
         boolean retainedStart = order.getOrderStatus() != OrderStatus.ANULOWANE
                 && order.getVisitDate().equals(targetVisitDate);
-        var required = requiredUnits(targetVisitDate, order.getBookedOffer(), retainedStart ? UNIT : startGrid, now);
+        StartGrid effectiveGrid = retainedStart ? StartGrid.SLOT : startGrid;
+        List<LocalDateTime> required = requiredUnits(targetVisitDate, order.getBookedOffer(), effectiveGrid, now);
         Owner owner = Owner.of(order);
         Set<LocalDateTime> obsolete = new HashSet<>(jdbc.query(
                 "SELECT visit_date FROM appointment_slot" + OWNER + " FOR UPDATE",
@@ -330,40 +316,31 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         Set<LocalDateTime> occupied = new HashSet<>(slots.occupiedStartsBetweenExcludingOwner(
                 searchRange.from().atStartOfDay(), searchRange.toExclusive().atStartOfDay(),
                 excludedOwner.orderId(), excludedOwner.guestId()));
-        int minutes = visit.durationMinutes() + visit.bufferMinutes();
+        int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(visit.durationMinutes(), visit.bufferMinutes());
         var starts = new ArrayList<LocalDateTime>();
         LocalDateTime nearest = null;
         for (LocalDate day = from; day.isBefore(searchRange.toExclusive()); day = day.plusDays(1)) {
-            var available = candidateStarts(day, UNIT)
-                    .filter(time -> !time.equals(visit.start()) && isAvailable(time, minutes, now, occupied, UNIT))
+            List<LocalDateTime> available = timeRules.candidateStarts(day, StartGrid.SLOT)
+                    .filter(time -> !time.equals(visit.start()))
+                    .filter(time -> timeRules.isAvailable(time, occupiedMinutes, now, occupied, StartGrid.SLOT))
                     .toList();
             if (day.isBefore(to)) starts.addAll(available);
             if (next && nearest == null && !available.isEmpty()) nearest = available.getFirst();
             if (nearest != null && !day.plusDays(1).isBefore(to)) break;
         }
-        return new MoveAvailability(BUSINESS_ZONE.getId(), UNIT, visit.durationMinutes(), visit.bufferMinutes(),
-                visit.version(), starts, nearest);
+        return new MoveAvailability(BUSINESS_ZONE.getId(), StartGrid.SLOT.stepMinutes,
+                visit.durationMinutes(), visit.bufferMinutes(), visit.version(), starts, nearest);
     }
 
-    private List<LocalDateTime> requiredUnits(LocalDateTime start, BookedOffer snapshot, int startGrid, LocalDateTime now) {
-        int minutes = snapshot.getDurationMinutes() + snapshot.getBufferMinutes();
-        if (!fits(start, minutes, now, startGrid)) {
+    /** The write path needs a mutable list so a move can retain shared units without reinserting them. */
+    private List<LocalDateTime> requiredUnits(LocalDateTime start, BookedOffer snapshot,
+                                             StartGrid grid, LocalDateTime now) {
+        int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(
+                snapshot.getDurationMinutes(), snapshot.getBufferMinutes());
+        if (!timeRules.fitsSchedule(start, occupiedMinutes, now, grid)) {
             throw new IllegalArgumentException("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
         }
-        return units(start, minutes);
-    }
-
-    private boolean fits(LocalDateTime start, int minutes, LocalDateTime now, int startGrid) {
-        return start.isAfter(now) && start.getMinute() % startGrid == 0 && start.getSecond() == 0 && start.getNano() == 0
-                && hours.isWithinOpeningHours(start, start.plusMinutes(minutes));
-    }
-
-    private static List<LocalDateTime> units(LocalDateTime start, int minutes) {
-        var result = new ArrayList<LocalDateTime>(minutes / UNIT);
-        for (int offset = 0; offset < minutes; offset += UNIT) {
-            result.add(start.plusMinutes(offset));
-        }
-        return result;
+        return AppointmentTimeRules.unitStarts(start, occupiedMinutes).collect(Collectors.toCollection(ArrayList::new));
     }
 
     private void insert(Owner owner, List<LocalDateTime> times, LocalDateTime start) {
