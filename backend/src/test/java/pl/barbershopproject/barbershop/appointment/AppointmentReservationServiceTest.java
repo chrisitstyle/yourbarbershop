@@ -11,6 +11,9 @@ import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.order.Order;
+import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentMethod;
+import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -97,10 +100,16 @@ class AppointmentReservationServiceTest {
         var reservations = new AppointmentReservationService(
                 mockSlotStore, paymentRefundRepository, appointmentTimeRules, appointmentBookingPolicy);
         order.setVisitDate(LocalDateTime.parse("2026-12-28T09:00"));
+        order.setPayment(Payment.builder()
+                .idPayment(1L)
+                .paymentMethod(PaymentMethod.GOTOWKA)
+                .paymentStatus(PaymentStatus.NIE_WYMAGANA)
+                .build());
+
         LocalDateTime targetStart = order.getVisitDate().plusMinutes(15);
         doThrow(mock(AppointmentSlotStore.UnitConflict.class)).when(mockSlotStore).replace(any(), anyList());
 
-        assertThatThrownBy(() -> reservations.updateSlotReservation(order, targetStart, OrderStatus.NOWE, false))
+        assertThatThrownBy(() -> reservations.updateAdminSlots(order, targetStart, OrderStatus.NOWE, false))
                 .isInstanceOf(AppointmentSlotTakenException.class).hasMessage("Termin " + targetStart + " jest już zajęty");
     }
 
@@ -122,13 +131,14 @@ class AppointmentReservationServiceTest {
     }
 
     @Test
-    void historicalStatusChangeAndCancelledEditsDoNotRevalidateOrTouchSlots() {
+    void alreadyCancelledOrderSkipsValidationAndReleaseEvenAfterAServiceChange() {
         order.setVisitDate(LocalDateTime.parse("2026-12-21T09:00"));
-        service.updateSlotReservation(order, order.getVisitDate(), OrderStatus.ZREALIZOWANE, false);
         order.setOrderStatus(OrderStatus.ANULOWANE);
-        service.updateSlotReservation(order, order.getVisitDate(), OrderStatus.ANULOWANE, true);
+
+        service.updateAdminSlots(order, order.getVisitDate(), OrderStatus.ANULOWANE, true);
         service.releaseIfReserved(order);
-        verifyNoInteractions(jdbcTemplate);
+
+        verifyNoInteractions(paymentRefundRepository, jdbcTemplate);
     }
 
     @ParameterizedTest

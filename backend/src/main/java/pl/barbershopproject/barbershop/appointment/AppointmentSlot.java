@@ -1,35 +1,35 @@
 package pl.barbershopproject.barbershop.appointment;
 
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-@Getter
-@Setter
-@Table(name = "appointment_slot", uniqueConstraints = {@UniqueConstraint(
-        name = "uq_appointment_slot_visit_date",
-        columnNames = "visit_date"
-)
-}
-)
+/**
+ * Field-based JPA mapping for occupied unit queries.
+ * All changes to the units go through {@link AppointmentSlotStore}.
+ */
 @Entity
-public class AppointmentSlot {
+@Table(name = "appointment_slot", uniqueConstraints = @UniqueConstraint(
+        name = "uq_appointment_slot_visit_date", columnNames = "visit_date"))
+class AppointmentSlot {
 
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long idAppointmentSlot;
 
     /**
      * The unique slot key is the salon's local date and time. Direct JDBC binding
      * keeps the server's daylight saving gaps from shifting a reservation or its lookup.
      */
-    @Column(name = "visit_date", nullable = false, unique = true)
+    @Column(name = "visit_date", nullable = false)
     @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
     private LocalDateTime visitDate;
 
@@ -38,4 +38,7 @@ public class AppointmentSlot {
 
     @Column(name = "id_guest_order")
     private Long idGuestOrder;
+
+    protected AppointmentSlot() {
+    }
 }

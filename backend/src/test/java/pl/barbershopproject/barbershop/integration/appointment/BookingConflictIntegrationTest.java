@@ -18,7 +18,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
-import pl.barbershopproject.barbershop.appointment.AppointmentSlotRepository;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderRepository;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
@@ -64,8 +63,6 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
     private OrderRepository orderRepository;
     @Autowired
     private GuestOrderRepository guestOrderRepository;
-    @Autowired
-    private AppointmentSlotRepository appointmentSlotRepository;
 
     @BeforeEach
     void setup() {
@@ -126,7 +123,7 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(1, guestOrderRepository.count());
         assertEquals(0, orderRepository.count());
-        assertEquals(6, appointmentSlotRepository.count());
+        assertEquals(6, occupiedUnitCount());
     }
 
     @DisplayName("Should reject user order when guest order already reserved the same visit date")
@@ -169,7 +166,7 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(1, guestOrderRepository.count());
         assertEquals(0, orderRepository.count());
-        assertEquals(6, appointmentSlotRepository.count());
+        assertEquals(6, occupiedUnitCount());
     }
 
     @DisplayName("Should reject guest order when user order already reserved the same visit date")
@@ -212,7 +209,7 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(0, guestOrderRepository.count());
         assertEquals(1, orderRepository.count());
-        assertEquals(6, appointmentSlotRepository.count());
+        assertEquals(6, occupiedUnitCount());
     }
 
     @DisplayName("Should reject second user order when user order already reserved the same visit date")
@@ -249,7 +246,7 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(0, guestOrderRepository.count());
         assertEquals(1, orderRepository.count());
-        assertEquals(6, appointmentSlotRepository.count());
+        assertEquals(6, occupiedUnitCount());
     }
 
     private ObjectNode createUserOrderRequest(Long offerId, LocalDateTime visitDate) {
@@ -298,15 +295,20 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
         return FUTURE_VISIT_DATE;
     }
 
+    private long occupiedUnitCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Long.class);
+    }
+
     private void cleanBookingData() {
         guestOrderRepository.deleteAll();
         orderRepository.deleteAll();
-        appointmentSlotRepository.deleteAll();
+        jdbc.update("DELETE FROM appointment_slot");
     }
 
     private String idempotencyKey(String suffix) {
         return "booking-conflict-" + suffix;
     }
+
     @ParameterizedTest
     @CsvSource({"true,true", "true,false", "false,false"})
     void simultaneousOverlappingReservationsHaveOneWinner(boolean registeredA, boolean registeredB) throws Exception {
@@ -320,7 +322,7 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
                     .containsExactlyInAnyOrder(201, 409);
         }
         assertEquals(1, guestOrderRepository.count() + orderRepository.count());
-        assertEquals(6, appointmentSlotRepository.count());
+        assertEquals(6, occupiedUnitCount());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payment", Integer.class));
     }
 
@@ -392,7 +394,7 @@ class BookingConflictIntegrationTest extends BaseIntegrationTest {
         mockMvc.perform(request.content(valid)).andExpect(status().isCreated());
         mockMvc.perform(request.content(valid)).andExpect(status().isCreated());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment", Long.class)).isOne();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Long.class)).isEqualTo(6);
+        assertThat(occupiedUnitCount()).isEqualTo(6);
         mockMvc.perform(get(AVAILABILITY, id, "2027-12-31"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.slots[12].available").value(false));
     }

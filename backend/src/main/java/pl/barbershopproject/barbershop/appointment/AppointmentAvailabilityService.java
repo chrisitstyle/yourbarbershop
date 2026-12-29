@@ -204,7 +204,7 @@ public class AppointmentAvailabilityService {
 
     private Set<LocalDateTime> loadOccupiedStarts(LocalDate fromInclusive, LocalDate toExclusive) {
         var range = new AppointmentDateRange(fromInclusive, toExclusive);
-        return new HashSet<>(slotRepository.occupiedBetween(
+        return new HashSet<>(slotRepository.occupiedStartsBetween(
                 range.from().atStartOfDay(), range.toExclusive().atStartOfDay()));
     }
 

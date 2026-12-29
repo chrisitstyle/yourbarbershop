@@ -70,7 +70,7 @@ class AppointmentAvailabilityServiceTest {
         days.put(MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 5), of(11, 15)));
         var schedule = new SalonOpeningHoursService(new SalonOpeningHoursProperties(days));
         var slotRepository = mock(AppointmentSlotRepository.class);
-        when(slotRepository.occupiedBetween(any(), any()))
+        when(slotRepository.occupiedStartsBetween(any(), any()))
                 .thenReturn(List.of(monday.atTime(firstBusyUnit), monday.atTime(10, 30)));
         var offerQuery = mock(OfferQuery.class);
         when(offerQuery.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(20).bufferMinutes(10).build());
@@ -167,7 +167,7 @@ class AppointmentAvailabilityServiceTest {
         assertThat(nextAvailability.searchedThrough()).isEqualTo(today.plusDays(89));
         assertThat(nextAvailability.slot())
                 .isEqualTo(new AppointmentStartResponse(LocalDate.parse(expected), "09:00"));
-        verify(slotRepository).occupiedBetween(today.atStartOfDay(), today.plusDays(90).atStartOfDay());
+        verify(slotRepository).occupiedStartsBetween(today.atStartOfDay(), today.plusDays(90).atStartOfDay());
         verify(offerQuery).getRequiredOffer(1L);
     }
 }

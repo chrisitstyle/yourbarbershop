@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.appointment;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +49,49 @@ class AppointmentSlotStoreIntegrationTest extends BaseIntegrationTest {
         assertThatThrownBy(() -> store.insert(REGISTERED, List.of(START)))
                 .isInstanceOf(IllegalTransactionStateException.class);
         assertThat(starts(REGISTERED)).isEmpty();
+    }
+
+    @Test
+    void releasingAnOrderTwicePreservesTheGuestWithTheSameId() {
+        LocalDateTime guestStart = START.plusDays(1);
+        transactions.executeWithoutResult(tx -> {
+            store.insert(REGISTERED, List.of(START));
+            store.insert(GUEST, List.of(guestStart));
+        });
+        List<Long> originalIds = allIds();
+
+        transactions.executeWithoutResult(tx -> store.deleteAllOwnedBy(REGISTERED));
+
+        assertThat(starts(REGISTERED)).isEmpty();
+        assertThat(starts(GUEST)).containsExactly(guestStart);
+        assertThat(allIds()).containsExactly(originalIds.getLast());
+
+        transactions.executeWithoutResult(tx -> store.deleteAllOwnedBy(REGISTERED));
+
+        assertThat(starts(GUEST)).containsExactly(guestStart);
+        assertThat(allIds()).containsExactly(originalIds.getLast());
+    }
+
+    @Test
+    void replacementRemovesOnlyTheExactLocalTimeAndRetainsTheLaterUnit(@Autowired EntityManager entities) {
+        // Valid in Warsaw, but inside the spring gap when the JVM runs in New York.
+        var first = LocalDateTime.parse("2026-03-08T02:30:00");
+        LocalDateTime later = first.plusMinutes(45);
+        jdbc.update("INSERT INTO appointment_slot (visit_date, id_order) VALUES (?, 15), (?, 15)", later, first);
+
+        List<Long> originalIds = allIds();
+        assertThat(orderedUnitStarts(entities)).containsExactly(first, later);
+
+        transactions.executeWithoutResult(tx -> store.replace(REGISTERED, List.of(later)));
+
+        assertThat(orderedUnitStarts(entities)).containsExactly(later);
+        assertThat(allIds()).containsExactly(originalIds.getLast());
+    }
+
+    private List<LocalDateTime> orderedUnitStarts(EntityManager entities) {
+        return entities.createQuery("""
+                select s.visitDate from AppointmentSlot s order by s.visitDate
+                """, LocalDateTime.class).getResultList();
     }
 
     @Test

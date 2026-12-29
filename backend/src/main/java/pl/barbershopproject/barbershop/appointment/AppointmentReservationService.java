@@ -57,16 +57,11 @@ class AppointmentReservationService implements AppointmentReservation {
     }
 
     @Override
-    public void updateSlotReservation(OrderUpdateTarget order, LocalDateTime targetStart,
-                                      OrderStatus targetStatus, boolean offerChanged) {
-        BookingWindow bookingWindow = validatedBookingWindow(order, targetStart);
-        synchronizeUnits(order, targetStart, targetStatus, offerChanged, StartGrid.CUSTOMER, bookingWindow.now());
-    }
-
-    @Override
     public void updateAdminSlots(OrderUpdateTarget order, LocalDateTime targetStart,
                                  OrderStatus targetStatus, boolean offerChanged) {
-        BookingWindow bookingWindow = validatedBookingWindow(order, targetStart);
+        BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
+        bookingWindow.validateStartChange(order.getVisitDate(), targetStart);
+
         // Payment and refund eligibility restrict moves, not edits that keep the current start.
         if (!order.getVisitDate().equals(targetStart)) {
             var payment = order.getPayment();
@@ -78,31 +73,26 @@ class AppointmentReservationService implements AppointmentReservation {
                 throw new ReschedulingPolicy.Conflict(restriction);
             }
         }
-        synchronizeUnits(order, targetStart, targetStatus, offerChanged, StartGrid.SLOT, bookingWindow.now());
-    }
 
-    /** Unchanged legacy starts may exceed today's horizon. Reuse this clock reading for schedule checks. */
-    private BookingWindow validatedBookingWindow(OrderUpdateTarget order, LocalDateTime targetStart) {
-        BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
-        bookingWindow.validateStartChange(order.getVisitDate(), targetStart);
-        return bookingWindow;
+        synchronizeUnits(order, targetStart, targetStatus, offerChanged, bookingWindow.now());
     }
 
     private void synchronizeUnits(OrderUpdateTarget order, LocalDateTime targetStart, OrderStatus targetStatus,
-                                  boolean offerChanged, StartGrid startGrid, LocalDateTime now) {
+                                  boolean offerChanged, LocalDateTime now) {
         if (targetStatus == OrderStatus.ANULOWANE) {
             releaseIfReserved(order);
             return;
         }
+
         boolean retainsReservedStart = order.getOrderStatus() != OrderStatus.ANULOWANE
                 && order.getVisitDate().equals(targetStart);
         if (retainsReservedStart && !offerChanged) {
             return;
         }
-        // A service change can retain a five-minute start originally assigned by an administrator.
-        StartGrid effectiveStartGrid = retainsReservedStart ? StartGrid.SLOT : startGrid;
+
         List<LocalDateTime> unitStarts = validatedUnitStarts(
-                targetStart, order.getBookedOffer(), effectiveStartGrid, now);
+                targetStart, order.getBookedOffer(), StartGrid.SLOT, now);
+
         try {
             appointmentSlotStore.replace(AppointmentSlotOwner.of(order), unitStarts);
         } catch (AppointmentSlotStore.UnitConflict conflict) {

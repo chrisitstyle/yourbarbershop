@@ -47,6 +47,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -305,12 +306,23 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
             assertThat(unit.orderId()).isEqualTo(orderId);
             assertThat(unit.start()).isEqualTo(monday.atTime(9, 15).plusMinutes(5L * i));
         }
-        var updates = applicationEvents.stream(AuditEvent.class)
-                .filter(event -> event.action() == ActionType.ORDER_UPDATED).toList();
-        assertThat(updates).hasSize(1);
-        JsonNode auditDetails = json.readTree(updates.getFirst().detailsJson());
-        assertThat(auditDetails.get("notificationRequested").isBoolean()).isTrue();
-        assertThat(auditDetails.get("notificationRequested").booleanValue()).isFalse();
+
+        assertNotificationAudit(json, ActionType.ORDER_UPDATED, false);
+        assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
+        verifyNoInteractions(email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void guestMoveWithoutEmailSkipsNotification(boolean sendNotification, @Autowired ObjectMapper json)
+            throws Exception {
+        String path = booked("09:05", GUEST);
+
+        mvc.perform(move(path, "missing-email", "09:15", 0, sendNotification).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+
+        assertNotificationAudit(json, ActionType.GUEST_ORDER_UPDATED, false);
         assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
         verifyNoInteractions(email);
     }
@@ -334,7 +346,8 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({"false,false", "false,true", "true,false", "true,true"})
-    void moveNotifiesAnExistingRecipientOnlyWhenRequested(boolean guest, boolean sendNotification) throws Exception {
+    void moveNotifiesAnExistingRecipientOnlyWhenRequested(
+            boolean guest, boolean sendNotification, @Autowired ObjectMapper json) throws Exception {
         String guestWithEmail = """
                 {"type":"GUEST","firstName":"Alicja","lastName":"Kowal","phone":"500600700","email":"guest@example.com"}
                 """;
@@ -343,6 +356,9 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
 
         mvc.perform(move(path, "known-recipient", "09:15", 0, sendNotification).with(admin()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+
+        ActionType action = guest ? ActionType.GUEST_ORDER_UPDATED : ActionType.ORDER_UPDATED;
+        assertNotificationAudit(json, action, sendNotification);
 
         if (sendNotification) {
             assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class))
@@ -353,6 +369,33 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
             assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
             verifyNoInteractions(email);
         }
+    }
+
+    private void assertNotificationAudit(ObjectMapper json, ActionType action, boolean expected) {
+        var updates = applicationEvents.stream(AuditEvent.class)
+                .filter(event -> event.action() == action)
+                .toList();
+        assertThat(updates).hasSize(1);
+
+        AuditEvent update = updates.getFirst();
+        JsonNode auditDetails = json.readTree(update.detailsJson());
+        JsonNode notificationRequested = auditDetails.get("notificationRequested");
+
+        assertThat(notificationRequested).isNotNull();
+        assertThat(notificationRequested.isBoolean()).isTrue();
+        assertThat(notificationRequested.booleanValue()).isEqualTo(expected);
+        assertThat(auditDetails.has("shouldSendNotification")).isFalse();
+
+        // The listener persists the JSON asynchronously after commit.
+        await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> {
+            List<String> storedDetails = jdbc.queryForList("""
+                    SELECT details FROM audit_logs
+                    WHERE action = ? AND entity_id = ?
+                    """, String.class, action.name(), update.entityId());
+
+            assertThat(storedDetails).hasSize(1);
+            assertThat(json.readTree(storedDetails.getFirst())).isEqualTo(auditDetails);
+        });
     }
 
     @Test

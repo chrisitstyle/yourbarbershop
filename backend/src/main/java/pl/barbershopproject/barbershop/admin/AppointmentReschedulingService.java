@@ -111,12 +111,16 @@ class AppointmentReschedulingService {
                     ? Optional.ofNullable(registeredOrder.getUser()).map(User::getEmail).orElse(null)
                     : payment.getGuestOrder().getEmail();
         }
+
         boolean shouldSendNotification = recipientEmail != null && !recipientEmail.isBlank();
 
         events.publishEvent(new AuditEvent(admin.email(), registered ? ActionType.ORDER_UPDATED : ActionType.GUEST_ORDER_UPDATED,
                 registered ? EntityType.ORDER : EntityType.GUEST_ORDER, Long.toString(id),
-                json.createObjectNode().put("previousStart", previous.toString()).put("start", start.toString())
-                        .put("shouldSendNotification", shouldSendNotification).toString()));
+                json.createObjectNode()
+                        .put("previousStart", previous.toString())
+                        .put("start", start.toString())
+                        .put("notificationRequested", shouldSendNotification)
+                        .toString()));
 
         if (shouldSendNotification) {
             events.publishEvent(new AppointmentRescheduledEvent(recipientEmail, snapshot.getName(), previous, start));

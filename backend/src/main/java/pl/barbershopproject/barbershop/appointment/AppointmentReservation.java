@@ -37,22 +37,8 @@ public interface AppointmentReservation {
     void reserveAdminSlot(OrderUpdateTarget order, BookingWindow bookingWindow);
 
     /**
-     * Applies the customer grid to new starts. A service change may keep a previously reserved
-     * five-minute start. Only a changed start must satisfy the current booking horizon.
-     * Both administrator order edit endpoints use {@link #updateAdminSlots} instead.
-     * @param order locked order with original start and status but the target service snapshot
-     * @param targetStart proposed salon-local start
-     * @param targetStatus proposed status, with cancellation releasing the units
-     * @param offerChanged whether the booked service snapshot changed
-     * @throws IllegalTransactionStateException without an active transaction
-     * @throws IllegalArgumentException for an invalid start or interval
-     * @throws AppointmentSlotTakenException if another order occupies a required unit
-     */
-    void updateSlotReservation(OrderUpdateTarget order, LocalDateTime targetStart,
-                               OrderStatus targetStatus, boolean offerChanged);
-
-    /**
-     * Updates units on the administrator grid for order edits and dedicated moves.
+     * Updates units on the five-minute administrator grid for order edits and dedicated moves.
+     * A service change can keep an existing start even beyond the current booking horizon.
      * A changed start requires an eligible payment, no refund and a date within the current horizon.
      * @param order locked order with original start and status but the target service snapshot
      * @param targetStart proposed salon-local start

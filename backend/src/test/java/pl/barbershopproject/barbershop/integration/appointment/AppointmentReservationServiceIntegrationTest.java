@@ -65,8 +65,6 @@ class AppointmentReservationServiceIntegrationTest extends BaseIntegrationTest {
                 .isInstanceOf(IllegalTransactionStateException.class);
         assertThatThrownBy(() -> service.reserveAdminSlot(existing, bookingWindow))
                 .isInstanceOf(IllegalTransactionStateException.class);
-        assertThatThrownBy(() -> service.updateSlotReservation(existing, START, OrderStatus.NOWE, false))
-                .isInstanceOf(IllegalTransactionStateException.class);
         assertThatThrownBy(() -> service.updateAdminSlots(existing, START, OrderStatus.NOWE, false))
                 .isInstanceOf(IllegalTransactionStateException.class);
         assertThat(ids(1)).isEmpty();
@@ -148,31 +146,54 @@ class AppointmentReservationServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void movesKeepSharedIdsAndFailedExtensionPreservesOriginalUnits() {
-        var first = order(1, START, 30, 0);
-        var next = order(2, START.plusHours(1), 30, 0);
-        transactions.executeWithoutResult(tx -> {
-            service.reserveSlot(first, appointmentBookingPolicy.currentWindow());
-            service.reserveSlot(next, appointmentBookingPolicy.currentWindow());
-        });
-        var before = ids(1);
-        var moved = START.plusMinutes(15);
-        transactions.executeWithoutResult(tx -> service.updateSlotReservation(first, moved, OrderStatus.NOWE, false));
-        first.setVisitDate(moved);
-        assertThat(ids(1)).hasSize(6).startsWith(before.subList(3,6).toArray(Long[]::new));
-        var original = ids(1);
-        first.setBookedOffer(bookedOfferFor(45, 5));
+    void offGridAdminMovePreservesTheExistingUnits(@Autowired EntityManager entities) {
+        reservePaidOrder();
+        List<Long> originalIds = ids(1);
+        LocalDateTime offGridStart = START.plusMinutes(16);
+
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
-                service.updateSlotReservation(first, moved, OrderStatus.NOWE, true)))
+                service.updateAdminSlots(entities.find(Order.class, 1L), offGridStart, OrderStatus.NOWE, false)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("siatką godzin pracy salonu");
+
+        assertThat(ids(1)).hasSize(6).isEqualTo(originalIds);
+    }
+
+    @Test
+    void movesKeepSharedIdsAndFailedExtensionPreservesOriginalUnits(@Autowired EntityManager entities) {
+        reservePaidOrder();
+        var next = order(2, START.plusHours(1), 30, 0);
+        transactions.executeWithoutResult(tx -> service.reserveSlot(next, appointmentBookingPolicy.currentWindow()));
+
+        List<Long> before = ids(1);
+        LocalDateTime moved = START.plusMinutes(15);
+        transactions.executeWithoutResult(tx -> {
+            Order first = entities.find(Order.class, 1L);
+            service.updateAdminSlots(first, moved, OrderStatus.NOWE, false);
+            first.setVisitDate(moved);
+        });
+
+        List<Long> movedIds = ids(1);
+        assertThat(movedIds).hasSize(6).startsWith(before.subList(3, 6).toArray(Long[]::new));
+
+        assertThatThrownBy(() -> changeService(entities, bookedOfferFor(45, 5)))
                 .isInstanceOf(AppointmentSlotTakenException.class);
-        assertThat(ids(1)).isEqualTo(original);
-        first.setBookedOffer(bookedOfferFor(35, 10));
-        transactions.executeWithoutResult(tx -> service.updateSlotReservation(first, moved, OrderStatus.NOWE, true));
-        assertThat(ids(1)).hasSize(9).containsAll(original);
-        first.setBookedOffer(bookedOfferFor(15, 0));
-        transactions.executeWithoutResult(tx -> service.updateSlotReservation(first, moved, OrderStatus.NOWE, true));
-        assertThat(ids(1)).isEqualTo(original.subList(0, 3));
+        assertThat(ids(1)).isEqualTo(movedIds);
+
+        changeService(entities, bookedOfferFor(35, 10));
+        assertThat(ids(1)).hasSize(9).containsAll(movedIds);
+
+        changeService(entities, bookedOfferFor(15, 0));
+        assertThat(ids(1)).isEqualTo(movedIds.subList(0, 3));
         assertThat(ids(2)).hasSize(6);
+    }
+
+    private void changeService(EntityManager entities, BookedOffer bookedOffer) {
+        transactions.executeWithoutResult(tx -> {
+            Order first = entities.find(Order.class, 1L);
+            first.setBookedOffer(bookedOffer);
+            service.updateAdminSlots(first, first.getVisitDate(), OrderStatus.NOWE, true);
+        });
     }
 
     @Test
@@ -184,26 +205,37 @@ class AppointmentReservationServiceIntegrationTest extends BaseIntegrationTest {
             throw new IllegalStateException("payment creation failed");
         })).hasMessage("payment creation failed");
         assertThat(ids(1)).isEmpty();
+
         first.setOrderStatus(OrderStatus.ANULOWANE);
-        transactions.executeWithoutResult(tx -> service.updateSlotReservation(first, START, OrderStatus.NOWE, false));
+        transactions.executeWithoutResult(tx -> service.updateAdminSlots(first, START, OrderStatus.NOWE, false));
         assertThat(ids(1)).hasSize(42);
+
         first.setOrderStatus(OrderStatus.NOWE);
-        transactions.executeWithoutResult(tx -> service.updateSlotReservation(first, START, OrderStatus.ANULOWANE, false));
+        transactions.executeWithoutResult(tx -> service.updateAdminSlots(first, START, OrderStatus.ANULOWANE, false));
         assertThat(ids(1)).isEmpty();
     }
+
     @Test
-    void serviceChangeRetainsGrandfatheredFiveMinuteStartButNewStartsNeedQuarterHours() {
+    void serviceChangeRetainsFiveMinuteStartButNewCustomerBookingsStillRequireQuarterHours() {
         var legacy = order(1, START.plusMinutes(5), 30, 0);
-        for (int n=0; n<30; n+=5) {
-            jdbc.update("INSERT INTO appointment_slot(visit_date,id_order) VALUES (?,1)", legacy.getVisitDate().plusMinutes(n));
-        }
+        transactions.executeWithoutResult(tx ->
+                service.reserveAdminSlot(legacy, appointmentBookingPolicy.currentWindow()));
+        List<Long> originalIds = ids(1);
+
         legacy.setBookedOffer(bookedOfferFor(35, 10));
-        transactions.executeWithoutResult(tx -> service.updateSlotReservation(legacy, legacy.getVisitDate(), OrderStatus.NOWE, true));
-        assertThat(ids(1)).hasSize(9);
+        transactions.executeWithoutResult(tx ->
+                service.updateAdminSlots(legacy, legacy.getVisitDate(), OrderStatus.NOWE, true));
+
+        List<Long> extendedIds = ids(1);
+        assertThat(extendedIds).hasSize(9).containsAll(originalIds);
+
+        var customerOrder = order(2, START.plusMinutes(20), 30, 0);
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
-                service.updateSlotReservation(legacy, START.plusMinutes(20), OrderStatus.NOWE, false)))
+                service.reserveSlot(customerOrder, appointmentBookingPolicy.currentWindow())))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(ids(1)).hasSize(9);
+
+        assertThat(ids(1)).isEqualTo(extendedIds);
+        assertThat(ids(2)).isEmpty();
     }
 
     @ParameterizedTest
