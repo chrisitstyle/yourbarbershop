@@ -30,7 +30,7 @@ import java.time.LocalDate;
 @RequiredArgsConstructor
 @SecurityRequirement(name = "bearerAuth")
 public class AdminAppointmentCalendarController {
-    private final AppointmentCalendarService calendar;
+    private final AppointmentCalendarService calendarService;
 
     @Operation(summary = "Read the salon calendar for a half-open range of up to 42 days")
     @GetMapping("/admin/appointments/calendar")
@@ -38,18 +38,21 @@ public class AdminAppointmentCalendarController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
     ) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calendar.read(from, to));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(calendarService.getCalendar(from, to));
     }
 
     @PostMapping("/admin/appointments/calendar/search")
     public ResponseEntity<AppointmentCalendarSearchResponse> search(
             @Valid @RequestBody AppointmentCalendarSearchRequest request) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calendar.search(request));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(calendarService.searchAppointments(request));
     }
 
     @GetMapping("/admin/appointments/calendar/{type}/{id}")
     public ResponseEntity<AppointmentCalendarDetailsResponse> details(@PathVariable String type, @PathVariable long id) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calendar.details(type, id));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(calendarService.getAppointmentDetails(type, id));
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentNotValidException.class})

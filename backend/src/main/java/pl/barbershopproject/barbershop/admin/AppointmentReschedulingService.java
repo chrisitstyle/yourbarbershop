@@ -29,7 +29,7 @@ import java.util.NoSuchElementException;
 @Service
 @RequiredArgsConstructor
 class AppointmentReschedulingService {
-    private final AppointmentCalendarService calendar;
+    private final AppointmentCalendarService calendarService;
     private final AppointmentAvailabilityService availability;
     private final AppointmentReservation reservation;
     private final IdempotencyRequestManager idempotency;
@@ -58,7 +58,7 @@ class AppointmentReschedulingService {
     @Transactional(readOnly = true)
     public AppointmentMoveAvailabilityResponse availability(String type, long id, LocalDate from,
                                                              LocalDate to, boolean includeNext) {
-        AppointmentReschedulingContext context = calendar.reschedulingContext(type, id);
+        AppointmentReschedulingContext context = calendarService.getReschedulingContext(type, id);
         return availability.moveAvailability(context, from, to, includeNext);
     }
 

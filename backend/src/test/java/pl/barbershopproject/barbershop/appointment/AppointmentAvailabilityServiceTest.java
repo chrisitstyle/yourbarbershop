@@ -97,7 +97,8 @@ class AppointmentAvailabilityServiceTest {
         var availability = new AppointmentAvailabilityService(
                 slotRepository, appointmentTimeRules, null, appointmentBookingPolicy);
         var owner = new AppointmentSlotOwner(orderId, guestOrderId);
-        var context = new AppointmentReschedulingContext(owner, monday.atTime(9, 15), 35, 10, 7L);
+        var context = new AppointmentReschedulingContext(owner, monday.atTime(9, 15), 35, 10, 7L,
+                appointmentBookingPolicy.currentWindow().now());
         when(slotRepository.occupiedStartsBetweenExcludingOwner(monday.atStartOfDay(), monday.plusDays(1).atStartOfDay(),
                 orderId, guestOrderId)).thenReturn(List.of(monday.atTime(9, 45)));
 
@@ -108,6 +109,22 @@ class AppointmentAvailabilityServiceTest {
         assertThat(preview.starts()).doesNotContain(context.currentStart());
         assertThat(preview.starts()).contains(monday.atTime(9, 0), monday.atTime(9, 50))
                 .doesNotContain(monday.atTime(9, 5), monday.atTime(9, 45));
+    }
+
+    @Test
+    void movePreviewUsesTheEligibilityTimeEvenIfTheSalonYearHasSinceChanged() {
+        var referenceTime = LocalDate.of(2026, 12, 31).atTime(23, 59);
+        var context = new AppointmentReschedulingContext(new AppointmentSlotOwner(15L, null),
+                referenceTime.plusDays(5), 35, 10, 7L, referenceTime);
+        var nextYear = new AppointmentBookingPolicy(Clock.fixed(Instant.parse("2026-12-31T23:00:00Z"), ZoneOffset.UTC));
+        var slotRepository = mock(AppointmentSlotRepository.class);
+        var availability = new AppointmentAvailabilityService(slotRepository, appointmentTimeRules, null, nextYear);
+        var outsideHorizon = LocalDate.of(2028, 1, 1);
+
+        assertThatThrownBy(() -> availability.moveAvailability(
+                context, outsideHorizon, outsideHorizon.plusDays(1), false))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("31.12.2027");
+        verifyNoInteractions(slotRepository);
     }
 
     @Test

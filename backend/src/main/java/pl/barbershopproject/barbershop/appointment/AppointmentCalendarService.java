@@ -3,57 +3,110 @@ package pl.barbershopproject.barbershop.appointment;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pl.barbershopproject.barbershop.appointment.AppointmentCalendarReadRepository.DetailsRow;
+import pl.barbershopproject.barbershop.appointment.AppointmentCalendarReadRepository.VisitRow;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse.Customer;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse.CustomerType;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarOpeningHoursResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchRequest;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarVisitResponse;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
+/**
+ * Reads the calendar in a read-only transaction or joins the caller's transaction.
+ * Builds administrator calendar views and move contexts from historical bookings.
+ * Each operation evaluates rescheduling at one salon-local time, independently of the booking horizon.
+ */
 @Service
+@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class AppointmentCalendarService {
-    private final AppointmentCalendarQuery calendarQuery;
-    private final SalonOpeningHoursService openingHours;
+    private static final String BOOKED_PRICE_CURRENCY = "PLN";
+
+    private final AppointmentCalendarReadRepository calendarRepository;
+    private final SalonOpeningHoursService openingHoursService;
+    private final Clock clock;
 
     /**
      * Reads existing appointments independently of the booking horizon.
-     * @param from first included day
-     * @param to first excluded day
+     * @param fromInclusive first included day
+     * @param toExclusive first excluded day
      * @return the calendar and salon schedule
      * @throws IllegalArgumentException for an unsupported database range or more than 42 days
      */
-    @Transactional(readOnly = true)
-    public AppointmentCalendarResponse read(LocalDate from, LocalDate to) {
-        new AppointmentDateRange(from, to).validateOverlapQuery();
-        return new AppointmentCalendarResponse(BUSINESS_ZONE.getId(), schedule(from),
-                calendarQuery.findOverlapping(from.atStartOfDay(), to.atStartOfDay()));
+    public AppointmentCalendarResponse getCalendar(LocalDate fromInclusive, LocalDate toExclusive) {
+        new AppointmentDateRange(fromInclusive, toExclusive).validateOverlapQuery();
+        return new AppointmentCalendarResponse(BUSINESS_ZONE.getId(), buildWeeklySchedule(fromInclusive),
+                toVisitResponses(calendarRepository.findOverlapping(
+                        fromInclusive.atStartOfDay(), toExclusive.atStartOfDay())));
     }
 
     /**
-     * @param request filters and the same half-open range as {@link #read}, including legacy visits
+     * Searches visits while keeping the service selector independent of the other filters.
+     * @param request filters and the same half-open range as {@link #getCalendar}, including legacy visits
      * @return matching visits and the service names for the range
      * @throws IllegalArgumentException for invalid filters or an unsupported calendar range
      */
-    @Transactional(readOnly = true)
-    public AppointmentCalendarSearchResponse search(AppointmentCalendarSearchRequest request) {
+    public AppointmentCalendarSearchResponse searchAppointments(AppointmentCalendarSearchRequest request) {
         new AppointmentDateRange(request.from(), request.to()).validateOverlapQuery();
         validateFilters(request);
-        var from = request.from().atStartOfDay();
-        var to = request.to().atStartOfDay();
-        return new AppointmentCalendarSearchResponse(BUSINESS_ZONE.getId(), schedule(request.from()),
-                calendarQuery.findOverlapping(from, to, request),
-                calendarQuery.serviceNames(from, to, request.includeCancelled()));
+        var criteria = new AppointmentCalendarSearchCriteria(
+                request.query(), request.includeCancelled(), request.appointmentStatus(),
+                request.paymentStatus(), request.paymentMethod(), request.serviceName());
+        LocalDateTime fromInclusive = request.from().atStartOfDay();
+        LocalDateTime toExclusive = request.to().atStartOfDay();
+        return new AppointmentCalendarSearchResponse(BUSINESS_ZONE.getId(), buildWeeklySchedule(request.from()),
+                toVisitResponses(calendarRepository.findOverlapping(fromInclusive, toExclusive, criteria)),
+                calendarRepository.findServiceNames(fromInclusive, toExclusive, criteria.includeCancelled()));
+    }
+
+    /**
+     * Loads a registered or guest order independently of the booking horizon.
+     * @param orderType calendar source (order or guest-order)
+     * @param orderId positive order key in that source
+     * @return the visit and its rescheduling eligibility
+     * @throws IllegalArgumentException for an invalid source or key
+     * @throws NoSuchElementException if the appointment does not exist
+     */
+    public AppointmentCalendarDetailsResponse getAppointmentDetails(String orderType, long orderId) {
+        return toDetailsResponse(getRequiredDetails(orderType, orderId), currentSalonTime());
+    }
+
+    /**
+     * Uses the eligibility decision and booked service from a single calendar lookup.
+     * @param orderType calendar source (order or guest-order)
+     * @param orderId positive order key in that source
+     * @return the verified owner and timing needed to preview a move
+     * @throws IllegalArgumentException for an invalid source or key
+     * @throws NoSuchElementException if the appointment does not exist
+     * @throws ReschedulingPolicy.Conflict if the visit cannot be moved
+     */
+    public AppointmentReschedulingContext getReschedulingContext(String orderType, long orderId) {
+        DetailsRow details = getRequiredDetails(orderType, orderId);
+        VisitRow visit = details.visit();
+        LocalDateTime referenceTime = currentSalonTime();
+        String restriction = reschedulingRestriction(visit, referenceTime);
+        if (restriction != null) {
+            throw new ReschedulingPolicy.Conflict(restriction);
+        }
+        return new AppointmentReschedulingContext(details.owner(), visit.start(), visit.durationMinutes(),
+                visit.bufferMinutes(), visit.version(), referenceTime);
     }
 
     private static void validateFilters(AppointmentCalendarSearchRequest request) {
@@ -65,7 +118,7 @@ public class AppointmentCalendarService {
     }
 
     private static <T extends Enum<T>> void validatePaymentFilter(Class<T> type, String filter) {
-        if (filter == null || "MISSING".equals(filter)) {
+        if (filter == null || AppointmentCalendarSearchCriteria.MISSING_PAYMENT_VALUE.equals(filter)) {
             return;
         }
         try {
@@ -75,58 +128,76 @@ public class AppointmentCalendarService {
         }
     }
 
-    /**
-     * Loads a registered or guest order independently of the booking horizon.
-     * @param type calendar source (order or guest-order)
-     * @param id positive order key in that source
-     * @return the visit and its rescheduling eligibility
-     * @throws IllegalArgumentException for an invalid source or key
-     * @throws NoSuchElementException if the appointment does not exist
-     */
-    @Transactional(readOnly = true)
-    public AppointmentCalendarDetailsResponse details(String type, long id) {
-        if (id <= 0) {
+    private DetailsRow getRequiredDetails(String orderType, long orderId) {
+        if (orderId <= 0) {
             throw new IllegalArgumentException("Invalid appointment identifier");
         }
-        return calendarQuery.details(type, id)
+        return calendarRepository.findDetails(orderType, orderId)
                 .orElseThrow(() -> new NoSuchElementException("Appointment not found"));
     }
 
-    /**
-     * Uses the eligibility decision and booked service from a single calendar lookup.
-     * @param type calendar source (order or guest-order)
-     * @param id positive order key in that source
-     * @return the verified owner and timing needed to preview a move
-     * @throws IllegalArgumentException for an invalid source or key
-     * @throws NoSuchElementException if the appointment does not exist
-     * @throws ReschedulingPolicy.Conflict if the visit cannot be moved
-     */
-    @Transactional(readOnly = true)
-    public AppointmentReschedulingContext reschedulingContext(String type, long id) {
-        AppointmentCalendarDetailsResponse visit = details(type, id);
-        if (!visit.canReschedule()) {
-            throw new ReschedulingPolicy.Conflict(visit.restriction());
-        }
-        // The calendar key identifies the order, not the customer's account.
-        String calendarId = visit.id();
-        long orderId = Long.parseLong(calendarId.substring(calendarId.indexOf(':') + 1));
-        AppointmentSlotOwner owner = switch (visit.customerType()) {
-            case REGISTERED -> new AppointmentSlotOwner(orderId, null);
-            case GUEST -> new AppointmentSlotOwner(null, orderId);
-        };
-        return new AppointmentReschedulingContext(owner, visit.start(), visit.durationMinutes(),
-                visit.bufferMinutes(), visit.version());
+    private LocalDateTime currentSalonTime() {
+        return LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
     }
 
-    private Map<DayOfWeek, AppointmentCalendarOpeningHoursResponse> schedule(LocalDate from) {
-        var schedule = new EnumMap<DayOfWeek, AppointmentCalendarOpeningHoursResponse>(DayOfWeek.class);
+    private static String reschedulingRestriction(VisitRow visit, LocalDateTime referenceTime) {
+        return ReschedulingPolicy.restriction(visit.status(), visit.start(), referenceTime,
+                visit.paymentMethod(), visit.paymentStatus(), visit.hasRefund());
+    }
+
+    private static AppointmentCalendarDetailsResponse toDetailsResponse(
+            DetailsRow details, LocalDateTime referenceTime) {
+        VisitRow visit = details.visit();
+        String restriction = reschedulingRestriction(visit, referenceTime);
+        CustomerType customerType = details.owner().orderId() != null ? CustomerType.REGISTERED : CustomerType.GUEST;
+        var customer = new Customer(visit.firstName(), visit.lastName(), details.phone(), details.email());
+        return new AppointmentCalendarDetailsResponse(visit.calendarId(), customerType, customer, BUSINESS_ZONE.getId(),
+                visit.start(), calculateServiceEnd(visit), visit.durationMinutes(), visit.bufferMinutes(),
+                visit.serviceName(), details.bookedPrice(), BOOKED_PRICE_CURRENCY, visit.status(),
+                visit.paymentMethod(), visit.paymentStatus(), visit.version(), restriction == null, restriction);
+    }
+
+    private List<AppointmentCalendarVisitResponse> toVisitResponses(List<VisitRow> visits) {
+        LocalDateTime referenceTime = currentSalonTime();
+        return visits.stream().map(visit -> toVisitResponse(visit, referenceTime)).toList();
+    }
+
+    private static AppointmentCalendarVisitResponse toVisitResponse(
+            VisitRow visit, LocalDateTime referenceTime) {
+        LocalDateTime end = calculateServiceEnd(visit);
+        // Match the overlap query without changing the historical buffer shown in details.
+        LocalDateTime blockedUntil = visit.status() == OrderStatus.ANULOWANE
+                ? end : end.plusMinutes(visit.bufferMinutes());
+        String customerName = formatCustomerDisplayName(visit.firstName(), visit.lastName());
+        return new AppointmentCalendarVisitResponse(visit.calendarId(), customerName, visit.serviceName(),
+                visit.start(), end, blockedUntil, visit.status(), visit.version(),
+                reschedulingRestriction(visit, referenceTime) == null);
+    }
+
+    private static LocalDateTime calculateServiceEnd(VisitRow visit) {
+        return visit.start().plusMinutes(visit.durationMinutes());
+    }
+
+    private static String formatCustomerDisplayName(String firstName, String lastName) {
+        if (firstName == null || firstName.isBlank()) {
+            return null;
+        }
+        if (lastName == null || lastName.isBlank()) {
+            return firstName.strip();
+        }
+        String surname = lastName.strip();
+        return firstName.strip() + " " + surname.substring(0, surname.offsetByCodePoints(0, 1)) + ".";
+    }
+
+    private Map<DayOfWeek, AppointmentCalendarOpeningHoursResponse> buildWeeklySchedule(LocalDate fromInclusive) {
+        var weeklySchedule = new EnumMap<DayOfWeek, AppointmentCalendarOpeningHoursResponse>(DayOfWeek.class);
         // The first seven dates cover the recurring schedule, even for a shorter request.
         for (int offset = 0; offset < DayOfWeek.values().length; offset++) {
-            LocalDate date = from.plusDays(offset);
-            var hours = openingHours.hoursFor(date);
-            schedule.put(date.getDayOfWeek(), new AppointmentCalendarOpeningHoursResponse(
+            LocalDate date = fromInclusive.plusDays(offset);
+            var hours = openingHoursService.hoursFor(date);
+            weeklySchedule.put(date.getDayOfWeek(), new AppointmentCalendarOpeningHoursResponse(
                     hours.closed() ? Boolean.TRUE : null, hours.open(), hours.close()));
         }
-        return schedule;
+        return weeklySchedule;
     }
 }

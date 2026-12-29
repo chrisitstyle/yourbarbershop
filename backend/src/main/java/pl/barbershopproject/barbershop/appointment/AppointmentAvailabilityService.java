@@ -232,7 +232,7 @@ public class AppointmentAvailabilityService {
      * Finds alternatives using the booked duration and buffer. Only units actually owned
      * by this visit can be reused. Its current start is not an alternative.
      *
-     * @param context eligible visit supplied by {@link AppointmentCalendarService#reschedulingContext}
+     * @param context visit and reference time from {@link AppointmentCalendarService#getReschedulingContext}
      * @param fromInclusive first requested salon date
      * @param toExclusive first excluded day, at most one day past the last bookable date
      * @param includeNext also search from the first day for up to 90 days within the booking horizon
@@ -241,7 +241,7 @@ public class AppointmentAvailabilityService {
      */
     public AppointmentMoveAvailabilityResponse moveAvailability(
             AppointmentReschedulingContext context, LocalDate fromInclusive, LocalDate toExclusive, boolean includeNext) {
-        BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
+        BookingWindow bookingWindow = AppointmentBookingPolicy.windowAt(context.referenceTime());
         if (fromInclusive != null) {
             bookingWindow.validateBookingDate(fromInclusive);
         }

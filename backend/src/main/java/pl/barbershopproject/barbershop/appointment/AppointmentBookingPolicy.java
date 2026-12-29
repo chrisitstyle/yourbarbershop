@@ -27,7 +27,15 @@ public class AppointmentBookingPolicy {
      * @return the reference time and inclusive upper bound for this operation
      */
     public BookingWindow currentWindow() {
-        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
+        return windowAt(LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
+    }
+
+    /**
+     * Reuses an existing reference time when eligibility has already been evaluated for a move.
+     * @param now salon-local time of the operation
+     * @return the booking window with the same inclusive horizon as {@link #currentWindow()}
+     */
+    static BookingWindow windowAt(LocalDateTime now) {
         LocalDate lastBookableDate = now.toLocalDate().plusYears(1).with(TemporalAdjusters.lastDayOfYear());
         return new BookingWindow(now, lastBookableDate);
     }

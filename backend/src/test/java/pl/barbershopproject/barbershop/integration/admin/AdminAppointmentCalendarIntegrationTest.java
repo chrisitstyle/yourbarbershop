@@ -248,6 +248,52 @@ class AdminAppointmentCalendarIntegrationTest extends BaseIntegrationTest {
 
     @Test
     @WithMockUser(authorities = "ADMIN")
+    void missingPaymentFiltersMatchBothSourcesAndPreserveTheBookedBufferForCancelledDetails() throws Exception {
+        jdbc.update("""
+                INSERT INTO user_order(id_order,order_date,visit_date,booked_offer_name,booked_offer_price,order_status)
+                VALUES (42061,'2026-01-01','2026-12-28 11:00:00','Historical',49,'NOWE')
+                """);
+        insertGuest(42061, "2026-12-28 11:00:00", 35, 10, "ANULOWANE");
+        insertGuest(42062, "2026-12-28 12:00:00", 30, 0, "NOWE");
+        jdbc.update("""
+                INSERT INTO payment(id_guest_order,payment_method,payment_status,amount,currency,created_at)
+                VALUES (42062,'GOTOWKA','NIE_WYMAGANA',49,'PLN','2026-01-01')
+                """);
+
+        mvc.perform(post(PATH + "/search").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {%s,"includeCancelled":true,"paymentMethod":"MISSING","paymentStatus":"MISSING"}
+                                """.formatted(RANGE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.appointments[*].id", org.hamcrest.Matchers.contains(
+                        "guest-order:42061", "order:42061")))
+                .andExpect(jsonPath("$.appointments[0].blockedUntil").value("2026-12-28T11:35:00"))
+                .andExpect(jsonPath("$.appointments[1].customerDisplayName").isEmpty());
+        mvc.perform(get(PATH + "/guest-order/42061"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bufferMinutes").value(10))
+                .andExpect(jsonPath("$.restriction").value("APPOINTMENT_NOT_FUTURE_OR_PLANNED"));
+        mvc.perform(get(PATH + "/order/42061"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.restriction").value("PAYMENT_NOT_ELIGIBLE"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void maximumDurationWithBufferIncludesOnlyVisitsEndingAfterTheLowerBound() throws Exception {
+        insertGuest(42071, "2026-12-27 20:30:00", 180, 30, "NOWE");
+        insertGuest(42072, "2026-12-27 20:35:00", 180, 30, "ZREALIZOWANE");
+
+        mvc.perform(post(PATH + "/search").contentType(MediaType.APPLICATION_JSON)
+                        .content("{" + RANGE + ",\"includeCancelled\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.appointments.length()").value(1))
+                .andExpect(jsonPath("$.appointments[0].id").value("guest-order:42072"))
+                .andExpect(jsonPath("$.appointments[0].blockedUntil").value("2026-12-28T00:05:00"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
     void calendarReadsHaveBoundedSelectCounts(@Autowired TransactionTemplate transactions) {
         insertGuest(42051, "2026-12-28 09:00:00", 30, 0, "NOWE");
         insertGuest(42052, "2026-12-28 10:00:00", 30, 0, "NOWE");

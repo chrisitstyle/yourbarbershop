@@ -10,7 +10,9 @@ import java.time.LocalDateTime;
  * @param durationMinutes booked service duration, excluding the buffer
  * @param bufferMinutes additional time blocked after the service
  * @param version order version at the time of the preview
+ * @param referenceTime salon-local time shared by eligibility, horizon and available-start checks
  */
 public record AppointmentReschedulingContext(
-        AppointmentSlotOwner owner, LocalDateTime currentStart, int durationMinutes, int bufferMinutes, long version
+        AppointmentSlotOwner owner, LocalDateTime currentStart, int durationMinutes, int bufferMinutes,
+        long version, LocalDateTime referenceTime
 ) {}
