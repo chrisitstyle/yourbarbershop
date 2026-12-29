@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -108,6 +109,15 @@ class AppointmentTimeRulesTest {
         var occupied = Set.copyOf(AppointmentTimeRules.unitStarts(MONDAY.atTime(otherStart), occupiedMinutes).toList());
         assertThat(rules.isAvailable(MONDAY.atTime(10, 0), occupiedMinutes, BEFORE_OPENING, occupied,
                 StartGrid.CUSTOMER)).isEqualTo(available);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"30, 3", "35, 2", "65, 1"})
+    void independentCapacitySkipsOverlapsButAllowsTouchingVisits(int occupiedMinutes, int expectedCapacity) {
+        List<LocalDateTime> starts = List.of(MONDAY.atTime(9, 0), MONDAY.atTime(9, 15),
+                MONDAY.atTime(9, 30), MONDAY.atTime(10, 0));
+
+        assertThat(AppointmentTimeRules.independentCapacity(starts, occupiedMinutes)).isEqualTo(expectedCapacity);
     }
 
     @Test

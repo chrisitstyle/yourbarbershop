@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.DayOfWeek;
 import java.time.ZoneOffset;
@@ -63,6 +64,36 @@ class AppointmentAvailabilityServiceTest {
         assertThat(customer.slots()).noneMatch(AppointmentAvailability.Slot::available);
         assertThat(admin.slots()).filteredOn(AppointmentAvailability.Slot::available)
                 .containsExactly(new AppointmentAvailability.Slot("09:05", true));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"09:45, 10:00, AVAILABLE", "10:00, 09:30, LIMITED"})
+    void threeAvailableStartsMayFitOnlyTwoIndependentVisits(
+            LocalTime firstBusyUnit, String secondStart, MonthlyAppointmentAvailability.Status expectedStatus) {
+        var monday = LocalDate.of(2026, 12, 28);
+        var days = new EnumMap<DayOfWeek, SalonOpeningHoursProperties.DayHours>(DayOfWeek.class);
+        for (DayOfWeek day : DayOfWeek.values()) {
+            days.put(day, new SalonOpeningHoursProperties.DayHours(true, null, null));
+        }
+        days.put(MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 5), of(11, 15)));
+        var schedule = new SalonOpeningHoursService(new SalonOpeningHoursProperties(days));
+        var repository = mock(AppointmentSlotRepository.class);
+        when(repository.occupiedBetween(any(), any()))
+                .thenReturn(List.of(monday.atTime(firstBusyUnit), monday.atTime(10, 30)));
+        var offers = mock(OfferQuery.class);
+        when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(20).bufferMinutes(10).build());
+        var morning = Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC);
+        var availability = new AppointmentAvailabilityService(repository, jdbc, new AppointmentTimeRules(schedule),
+                offers, new AppointmentBookingPolicy(morning));
+
+        var daily = availability.availability(1L, monday);
+        var monthly = availability.monthlyAvailability(1L, YearMonth.from(monday), true);
+
+        // A 09:30 start overlaps the 09:15 visit. A 10:00 start fits between the other two visits.
+        assertThat(daily.slots()).filteredOn(AppointmentAvailability.Slot::available)
+                .extracting(AppointmentAvailability.Slot::time).containsExactly("09:15", secondStart, "10:45");
+        assertThat(monthly.days()).contains(new MonthlyAppointmentAvailability.Day(monday, expectedStatus, 3));
+        assertThat(monthly.nextAvailability().slot()).isEqualTo(new MonthlyAppointmentAvailability.Start(monday, "09:15"));
     }
 
     @ParameterizedTest

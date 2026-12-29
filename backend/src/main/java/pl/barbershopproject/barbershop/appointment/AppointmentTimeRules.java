@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -30,7 +31,6 @@ final class AppointmentTimeRules {
         }
     }
 
-
     private final SalonOpeningHoursService openingHoursService;
 
     /** @return whether the salon has no opening interval on this date */
@@ -49,12 +49,42 @@ final class AppointmentTimeRules {
      */
     Stream<LocalDateTime> candidateStarts(LocalDate date, StartGrid grid) {
         var openingHours = openingHoursService.hoursFor(date);
-        if (openingHours.closed()) return Stream.empty();
+        if (openingHours.closed()) {
+            return Stream.empty();
+        }
 
         LocalDateTime opening = date.atTime(openingHours.open());
         LocalDateTime closing = date.atTime(openingHours.close());
         LocalDateTime first = opening.plusMinutes(grid.minutesToBoundary(opening));
         return Stream.iterate(first, start -> start.isBefore(closing), start -> start.plusMinutes(grid.stepMinutes));
+    }
+
+    /** Returns feasible starts in chronological order, including overlapping alternatives. */
+    Stream<LocalDateTime> availableStarts(LocalDate date, int occupiedMinutes, LocalDateTime now,
+                                         Set<LocalDateTime> occupied, StartGrid grid) {
+        return candidateStarts(date, grid)
+                .filter(start -> isAvailable(start, occupiedMinutes, now, occupied, grid));
+    }
+
+    /**
+     * For equal-length visits the earliest start also finishes first, leaving the most room
+     * for later visits. A start exactly at the previous buffer's end can be used.
+     *
+     * @param availableStarts feasible starts in chronological order
+     * @param occupiedMinutes service duration including the technical buffer
+     * @return maximum number of non-overlapping visits
+     */
+    static int independentCapacity(List<LocalDateTime> availableStarts, int occupiedMinutes) {
+        LocalDateTime freeFrom = LocalDateTime.MIN;
+        int capacity = 0;
+        for (LocalDateTime start : availableStarts) {
+            if (start.isBefore(freeFrom)) {
+                continue;
+            }
+            capacity++;
+            freeFrom = start.plusMinutes(occupiedMinutes);
+        }
+        return capacity;
     }
 
     /**

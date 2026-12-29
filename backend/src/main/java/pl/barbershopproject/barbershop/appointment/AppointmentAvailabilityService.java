@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.StartGrid;
+import pl.barbershopproject.barbershop.appointment.MonthlyAppointmentAvailability.Status;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
@@ -19,7 +20,6 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -66,7 +66,7 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         boolean closed = timeRules.isClosed(date);
         Set<LocalDateTime> occupied = closed ? Set.of() : occupiedUnits(date, date.plusDays(1));
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
-        List<AppointmentAvailability.Slot> starts = startsFor(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER);
+        List<AppointmentAvailability.Slot> starts = dailySlots(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER);
         return new AppointmentAvailability(offerId, date, BUSINESS_ZONE.getId(),
                 StartGrid.CUSTOMER.stepMinutes, closed, starts);
     }
@@ -96,15 +96,12 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         boolean closed = timeRules.isClosed(date);
         LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(date, window) : date.plusDays(1);
         Set<LocalDateTime> occupied = !includeNext && closed ? Set.of() : occupiedUnits(date, searchEndExclusive);
-        List<AppointmentAvailability.Slot> starts = startsFor(date, occupiedMinutes, now, occupied, StartGrid.SLOT);
-        MonthlyAppointmentAvailability.Start nearest = includeNext ? date.datesUntil(searchEndExclusive)
-                .flatMap(dayDate -> timeRules.candidateStarts(dayDate, StartGrid.SLOT))
-                .filter(start -> timeRules.isAvailable(start, occupiedMinutes, now, occupied, StartGrid.SLOT))
-                .findFirst()
-                .map(start -> new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString()))
-                .orElse(null) : null;
+        List<AppointmentAvailability.Slot> starts = dailySlots(date, occupiedMinutes, now, occupied, StartGrid.SLOT);
+        LocalDateTime nearest = includeNext
+                ? firstAvailableStart(date, searchEndExclusive, occupiedMinutes, now, occupied, StartGrid.SLOT)
+                : null;
         return new AdminAvailability(offerId, date, BUSINESS_ZONE.getId(),
-                StartGrid.SLOT.stepMinutes, closed, starts, nearest);
+                StartGrid.SLOT.stepMinutes, closed, starts, toStartResponse(nearest));
     }
 
     /** One offer read and one covering range scan, regardless of the month's day count. */
@@ -114,6 +111,9 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     }
 
     /**
+     * Counts all available starts, including overlapping alternatives. The daily status reflects
+     * how many visits can fit independently. The month and optional search share one occupancy read.
+     *
      * @param offerId selected service
      * @param month salon month up to and including December of next year
      * @param includeNext also search from today for up to 90 days, only for the current month
@@ -135,48 +135,58 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         Offer offer = offers.getRequiredOffer(offerId);
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
         LocalDate today = now.toLocalDate();
-        LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(today, window) : month.atEndOfMonth().plusDays(1);
+        LocalDate monthEndExclusive = month.atEndOfMonth().plusDays(1);
+        LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(today, window) : monthEndExclusive;
         LocalDate firstDate = month.equals(currentMonth) ? today : month.atDay(1);
         Set<LocalDateTime> occupied = occupiedUnits(firstDate, searchEndExclusive);
-        var days = new ArrayList<MonthlyAppointmentAvailability.Day>();
-        MonthlyAppointmentAvailability.Start nearest = null;
-        for (int number = 1; number <= month.lengthOfMonth(); number++) {
-            LocalDate date = month.atDay(number);
-            var status = MonthlyAppointmentAvailability.Status.PAST;
-            int count = 0;
-            if (!date.isBefore(now.toLocalDate())) {
-                var starts = startsFor(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER).stream()
-                        .filter(AppointmentAvailability.Slot::available).toList();
-                count = starts.size();
-                if (includeNext && nearest == null && !starts.isEmpty()) {
-                    nearest = new MonthlyAppointmentAvailability.Start(date, starts.getFirst().time());
-                }
-                int capacity = 0;
-                LocalTime nextStart = null;
-                for (var slot : starts) {
-                    LocalTime start = LocalTime.parse(slot.time());
-                    if (nextStart == null || !start.isBefore(nextStart)) {
-                        capacity++;
-                        nextStart = start.plusMinutes(occupiedMinutes);
-                    }
-                }
-                status = timeRules.isClosed(date) ? MonthlyAppointmentAvailability.Status.CLOSED
-                        : count == 0 ? MonthlyAppointmentAvailability.Status.FULL
-                        : capacity <= LIMITED_CAPACITY ? MonthlyAppointmentAvailability.Status.LIMITED
-                        : MonthlyAppointmentAvailability.Status.AVAILABLE;
+
+        var days = new ArrayList<MonthlyAppointmentAvailability.Day>(month.lengthOfMonth());
+        LocalDateTime nearest = null;
+        for (LocalDate date = month.atDay(1); date.isBefore(monthEndExclusive); date = date.plusDays(1)) {
+            if (date.isBefore(today)) {
+                days.add(new MonthlyAppointmentAvailability.Day(date, Status.PAST, 0));
+                continue;
             }
-            days.add(new MonthlyAppointmentAvailability.Day(date, status, count));
+            List<LocalDateTime> starts = timeRules.availableStarts(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER)
+                    .toList();
+            if (includeNext && nearest == null && !starts.isEmpty()) {
+                nearest = starts.getFirst();
+            }
+            Status status = dayStatus(date, starts, occupiedMinutes);
+            days.add(new MonthlyAppointmentAvailability.Day(date, status, starts.size()));
         }
+
+        // Only search the remaining days if the current month had no available start.
         if (includeNext && nearest == null) {
-            nearest = month.atEndOfMonth().plusDays(1).datesUntil(searchEndExclusive)
-                    .flatMap(date -> timeRules.candidateStarts(date, StartGrid.CUSTOMER))
-                    .filter(start -> timeRules.isAvailable(start, occupiedMinutes, now, occupied, StartGrid.CUSTOMER))
-                    .findFirst()
-                    .map(start -> new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString()))
-                    .orElse(null);
+            nearest = firstAvailableStart(monthEndExclusive, searchEndExclusive, occupiedMinutes, now, occupied,
+                    StartGrid.CUSTOMER);
         }
-        var next = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(today, searchEndExclusive.minusDays(1), nearest) : null;
+        var next = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(
+                today, searchEndExclusive.minusDays(1), toStartResponse(nearest)) : null;
         return new MonthlyAppointmentAvailability(offerId, month.toString(), BUSINESS_ZONE.getId(), days, next);
+    }
+
+    /** Classifies today or a future day using the capacity of chronologically ordered starts. */
+    private Status dayStatus(LocalDate date, List<LocalDateTime> starts, int occupiedMinutes) {
+        if (starts.isEmpty()) {
+            return timeRules.isClosed(date) ? Status.CLOSED : Status.FULL;
+        }
+        int capacity = AppointmentTimeRules.independentCapacity(starts, occupiedMinutes);
+        return capacity <= LIMITED_CAPACITY ? Status.LIMITED : Status.AVAILABLE;
+    }
+
+    /** Searches the loaded half-open range in salon time, stopping at the first feasible start. */
+    private LocalDateTime firstAvailableStart(LocalDate from, LocalDate toExclusive, int occupiedMinutes,
+                                              LocalDateTime now, Set<LocalDateTime> occupied, StartGrid grid) {
+        return from.datesUntil(toExclusive)
+                .flatMap(date -> timeRules.availableStarts(date, occupiedMinutes, now, occupied, grid))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static MonthlyAppointmentAvailability.Start toStartResponse(LocalDateTime start) {
+        return start == null ? null
+                : new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString());
     }
 
     private Set<LocalDateTime> occupiedUnits(LocalDate from, LocalDate toExclusive) {
@@ -192,11 +202,13 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
     }
 
     /** Keeps unavailable grid times in the response for both customer and administrator previews. */
-    private List<AppointmentAvailability.Slot> startsFor(LocalDate date, int occupiedMinutes, LocalDateTime now,
-                                                        Set<LocalDateTime> occupied, StartGrid grid) {
+    private List<AppointmentAvailability.Slot> dailySlots(LocalDate date, int occupiedMinutes, LocalDateTime now,
+                                                         Set<LocalDateTime> occupied, StartGrid grid) {
         return timeRules.candidateStarts(date, grid)
-                .map(start -> new AppointmentAvailability.Slot(start.toLocalTime().toString(),
-                        timeRules.isAvailable(start, occupiedMinutes, now, occupied, grid)))
+                .map(start -> {
+                    boolean available = timeRules.isAvailable(start, occupiedMinutes, now, occupied, grid);
+                    return new AppointmentAvailability.Slot(start.toLocalTime().toString(), available);
+                })
                 .toList();
     }
 
