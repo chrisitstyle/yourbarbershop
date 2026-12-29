@@ -5,9 +5,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy.BookingWindow;
 import pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.StartGrid;
-import pl.barbershopproject.barbershop.appointment.MonthlyAppointmentAvailability.Status;
 import pl.barbershopproject.barbershop.appointment.dto.AdminAppointmentAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentAvailabilityResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentSlotResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentStartResponse;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Day;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.NextAvailability;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Status;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
@@ -50,7 +56,7 @@ public class AppointmentAvailabilityService {
      * @throws IllegalArgumentException for a past or unsupported day or a day beyond the booking horizon
      * @throws OfferNotFoundException if the service does not exist
      */
-    public AppointmentAvailability availability(long offerId, LocalDate date) {
+    public AppointmentAvailabilityResponse availability(long offerId, LocalDate date) {
         BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
         bookingWindow.validateBookingDate(date);
         LocalDateTime now = bookingWindow.now();
@@ -61,9 +67,9 @@ public class AppointmentAvailabilityService {
         boolean closed = appointmentTimeRules.isClosed(date);
         Set<LocalDateTime> occupiedStarts = closed ? Set.of() : loadOccupiedStarts(date, date.plusDays(1));
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
-        List<AppointmentAvailability.Slot> dailySlots = buildDailySlots(
+        List<AppointmentSlotResponse> dailySlots = buildDailySlots(
                 date, occupiedMinutes, now, occupiedStarts, StartGrid.CUSTOMER);
-        return new AppointmentAvailability(offerId, date, BUSINESS_ZONE.getId(),
+        return new AppointmentAvailabilityResponse(offerId, date, BUSINESS_ZONE.getId(),
                 StartGrid.CUSTOMER.stepMinutes, closed, dailySlots);
     }
 
@@ -91,7 +97,7 @@ public class AppointmentAvailabilityService {
         LocalDate searchEndExclusive = includeNext ? nearestSearchEndExclusive(date, bookingWindow) : date.plusDays(1);
         Set<LocalDateTime> occupiedStarts = !includeNext && closed
                 ? Set.of() : loadOccupiedStarts(date, searchEndExclusive);
-        List<AppointmentAvailability.Slot> dailySlots = buildDailySlots(
+        List<AppointmentSlotResponse> dailySlots = buildDailySlots(
                 date, occupiedMinutes, now, occupiedStarts, StartGrid.SLOT);
         LocalDateTime nearestAvailableStart = includeNext
                 ? firstAvailableStart(date, searchEndExclusive, occupiedMinutes, now, occupiedStarts, StartGrid.SLOT)
@@ -108,7 +114,7 @@ public class AppointmentAvailabilityService {
      * @throws IllegalArgumentException for an unsupported month
      * @throws OfferNotFoundException if the service does not exist
      */
-    public MonthlyAppointmentAvailability monthlyAvailability(long offerId, YearMonth month) {
+    public MonthlyAppointmentAvailabilityResponse monthlyAvailability(long offerId, YearMonth month) {
         return monthlyAvailability(offerId, month, false);
     }
 
@@ -123,7 +129,8 @@ public class AppointmentAvailabilityService {
      * @throws IllegalArgumentException for an unsupported month or search
      * @throws OfferNotFoundException if the service does not exist
      */
-    public MonthlyAppointmentAvailability monthlyAvailability(long offerId, YearMonth month, boolean includeNext) {
+    public MonthlyAppointmentAvailabilityResponse monthlyAvailability(
+            long offerId, YearMonth month, boolean includeNext) {
         BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
         bookingWindow.validateBookingMonth(month);
         LocalDateTime now = bookingWindow.now();
@@ -142,11 +149,11 @@ public class AppointmentAvailabilityService {
         LocalDate firstSearchDate = month.equals(currentMonth) ? today : month.atDay(1);
         Set<LocalDateTime> occupiedStarts = loadOccupiedStarts(firstSearchDate, searchEndExclusive);
 
-        var days = new ArrayList<MonthlyAppointmentAvailability.Day>(month.lengthOfMonth());
+        var days = new ArrayList<Day>(month.lengthOfMonth());
         LocalDateTime nearestAvailableStart = null;
         for (LocalDate date = month.atDay(1); date.isBefore(monthEndExclusive); date = date.plusDays(1)) {
             if (date.isBefore(today)) {
-                days.add(new MonthlyAppointmentAvailability.Day(date, Status.PAST, 0));
+                days.add(new Day(date, Status.PAST, 0));
                 continue;
             }
             List<LocalDateTime> availableStarts = appointmentTimeRules
@@ -156,7 +163,7 @@ public class AppointmentAvailabilityService {
                 nearestAvailableStart = availableStarts.getFirst();
             }
             Status status = dayStatus(date, availableStarts, occupiedMinutes);
-            days.add(new MonthlyAppointmentAvailability.Day(date, status, availableStarts.size()));
+            days.add(new Day(date, status, availableStarts.size()));
         }
 
         // Only search the remaining days if the current month had no available start.
@@ -164,9 +171,9 @@ public class AppointmentAvailabilityService {
             nearestAvailableStart = firstAvailableStart(monthEndExclusive, searchEndExclusive,
                     occupiedMinutes, now, occupiedStarts, StartGrid.CUSTOMER);
         }
-        var nextAvailability = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(
+        var nextAvailability = includeNext ? new NextAvailability(
                 today, searchEndExclusive.minusDays(1), toStartResponse(nearestAvailableStart)) : null;
-        return new MonthlyAppointmentAvailability(offerId, month.toString(), BUSINESS_ZONE.getId(),
+        return new MonthlyAppointmentAvailabilityResponse(offerId, month.toString(), BUSINESS_ZONE.getId(),
                 days, nextAvailability);
     }
 
@@ -190,9 +197,9 @@ public class AppointmentAvailabilityService {
                 .orElse(null);
     }
 
-    private static MonthlyAppointmentAvailability.Start toStartResponse(LocalDateTime start) {
+    private static AppointmentStartResponse toStartResponse(LocalDateTime start) {
         return start == null ? null
-                : new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString());
+                : new AppointmentStartResponse(start.toLocalDate(), start.toLocalTime().toString());
     }
 
     private Set<LocalDateTime> loadOccupiedStarts(LocalDate fromInclusive, LocalDate toExclusive) {
@@ -209,14 +216,14 @@ public class AppointmentAvailabilityService {
     }
 
     /** Keeps unavailable grid times in the response for both customer and administrator previews. */
-    private List<AppointmentAvailability.Slot> buildDailySlots(
+    private List<AppointmentSlotResponse> buildDailySlots(
             LocalDate date, int occupiedMinutes, LocalDateTime now,
             Set<LocalDateTime> occupiedStarts, StartGrid startGrid) {
         return appointmentTimeRules.candidateStarts(date, startGrid)
                 .map(start -> {
                     boolean available = appointmentTimeRules.isAvailable(
                             start, occupiedMinutes, now, occupiedStarts, startGrid);
-                    return new AppointmentAvailability.Slot(start.toLocalTime().toString(), available);
+                    return new AppointmentSlotResponse(start.toLocalTime().toString(), available);
                 })
                 .toList();
     }

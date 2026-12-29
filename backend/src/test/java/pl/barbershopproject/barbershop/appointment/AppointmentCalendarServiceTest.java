@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.appointment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;

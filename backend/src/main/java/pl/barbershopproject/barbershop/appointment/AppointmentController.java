@@ -8,6 +8,8 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -29,7 +31,7 @@ public class AppointmentController {
     @ApiResponse(responseCode = "200", description = "Daily availability counts and statuses")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/appointments/availability/monthly")
-    public MonthlyAppointmentAvailability monthlyAvailability(
+    public MonthlyAppointmentAvailabilityResponse monthlyAvailability(
             @RequestParam @Positive long offerId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
             @RequestParam(defaultValue = "false") boolean includeNext) {
@@ -46,7 +48,7 @@ public class AppointmentController {
     @ApiResponse(responseCode = "200", description = "Public quarter-hour starts")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/appointments/availability")
-    public AppointmentAvailability availability(
+    public AppointmentAvailabilityResponse availability(
             @RequestParam @Positive long offerId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return availability.availability(offerId, date);

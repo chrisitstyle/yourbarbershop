@@ -18,10 +18,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import pl.barbershopproject.barbershop.appointment.AppointmentCalendarResponse;
-import pl.barbershopproject.barbershop.appointment.AppointmentCalendarDetailsResponse;
-import pl.barbershopproject.barbershop.appointment.AppointmentCalendarSearchRequest;
 import pl.barbershopproject.barbershop.appointment.AppointmentCalendarService;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchRequest;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchResponse;
 
 import java.time.LocalDate;
 
@@ -41,7 +42,7 @@ public class AdminAppointmentCalendarController {
     }
 
     @PostMapping("/admin/appointments/calendar/search")
-    public ResponseEntity<AppointmentCalendarService.SearchResponse> search(
+    public ResponseEntity<AppointmentCalendarSearchResponse> search(
             @Valid @RequestBody AppointmentCalendarSearchRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calendar.search(request));
     }

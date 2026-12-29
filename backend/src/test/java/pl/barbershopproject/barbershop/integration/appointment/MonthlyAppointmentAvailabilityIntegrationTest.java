@@ -15,7 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
-import pl.barbershopproject.barbershop.appointment.MonthlyAppointmentAvailability.Status;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Status;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.integration.SqlStatementRecorder;
 import pl.barbershopproject.barbershop.offer.OfferRepository;

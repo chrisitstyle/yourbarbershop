@@ -290,6 +290,37 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void publicAvailabilityAndCalendarKeepExistingOpenApiSchemaReferences(@Autowired ObjectMapper json) throws Exception {
+        JsonNode docs = json.readTree(mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        JsonNode paths = docs.path("paths");
+        JsonNode schemas = docs.path("components").path("schemas");
+
+        assertThat(responseReference(paths, "/appointments/availability"))
+                .isEqualTo("#/components/schemas/AppointmentAvailability");
+        assertThat(responseReference(paths, "/appointments/availability/monthly"))
+                .isEqualTo("#/components/schemas/MonthlyAppointmentAvailability");
+        assertThat(schemas.at("/AppointmentAvailability/properties/slots/items/$ref").asString())
+                .isEqualTo("#/components/schemas/Slot");
+        assertThat(schemas.at("/NextAvailability/properties/slot/$ref").asString())
+                .isEqualTo("#/components/schemas/Start");
+        assertThat(schemas.at("/Day/properties/status/enum").values())
+                .extracting(JsonNode::asString)
+                .containsExactly("PAST", "CLOSED", "FULL", "LIMITED", "AVAILABLE");
+
+        assertThat(responseReference(paths, PATH + "/calendar"))
+                .isEqualTo("#/components/schemas/AppointmentCalendarResponse");
+        assertThat(paths.path(PATH + "/calendar/search").at("/post/responses/200/content")
+                .path("*/*").at("/schema/$ref").asString()).isEqualTo("#/components/schemas/SearchResponse");
+        for (String schema : List.of("AppointmentCalendarResponse", "SearchResponse")) {
+            JsonNode fields = schemas.path(schema).path("properties");
+            assertThat(fields.at("/openingHours/additionalProperties/$ref").asString())
+                    .isEqualTo("#/components/schemas/OpeningHours");
+            assertThat(fields.at("/appointments/items/$ref").asString()).isEqualTo("#/components/schemas/Visit");
+        }
+    }
+
+    @Test
     void availabilityOpenApiKeepsExistingResponseReferencesAndTypes(@Autowired ObjectMapper json) throws Exception {
         JsonNode docs = json.readTree(mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray());

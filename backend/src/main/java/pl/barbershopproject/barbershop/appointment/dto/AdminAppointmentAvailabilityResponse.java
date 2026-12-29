@@ -1,8 +1,6 @@
 package pl.barbershopproject.barbershop.appointment.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import pl.barbershopproject.barbershop.appointment.AppointmentAvailability;
-import pl.barbershopproject.barbershop.appointment.MonthlyAppointmentAvailability;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -21,5 +19,5 @@ import java.util.List;
 @Schema(name = "AdminAvailability")
 public record AdminAppointmentAvailabilityResponse(
         Long offerId, LocalDate date, String timeZone, int intervalMinutes, boolean closed,
-        List<AppointmentAvailability.Slot> slots, MonthlyAppointmentAvailability.Start nearest
+        List<AppointmentSlotResponse> slots, AppointmentStartResponse nearest
 ) {}

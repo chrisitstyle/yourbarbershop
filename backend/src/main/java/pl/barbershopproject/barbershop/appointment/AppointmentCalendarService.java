@@ -3,15 +3,21 @@ package pl.barbershopproject.barbershop.appointment;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarOpeningHoursResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchRequest;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchResponse;
+import pl.barbershopproject.barbershop.payment.PaymentMethod;
+import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
-import static pl.barbershopproject.barbershop.appointment.AppointmentCalendarResponse.OpeningHours;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 @Service
@@ -34,23 +40,39 @@ public class AppointmentCalendarService {
                 calendarQuery.findOverlapping(from.atStartOfDay(), to.atStartOfDay()));
     }
 
-    public record SearchResponse(String timeZone, Map<DayOfWeek, OpeningHours> openingHours,
-                                 List<AppointmentCalendarResponse.Visit> appointments, List<String> serviceNames) {}
-
     /**
      * @param request filters and the same half-open range as {@link #read}, including legacy visits
      * @return matching visits and the service names for the range
      * @throws IllegalArgumentException for invalid filters or an unsupported calendar range
      */
     @Transactional(readOnly = true)
-    public SearchResponse search(AppointmentCalendarSearchRequest request) {
+    public AppointmentCalendarSearchResponse search(AppointmentCalendarSearchRequest request) {
         new AppointmentDateRange(request.from(), request.to()).validateOverlapQuery();
-        request.validateFilters();
+        validateFilters(request);
         var from = request.from().atStartOfDay();
         var to = request.to().atStartOfDay();
-        return new SearchResponse(BUSINESS_ZONE.getId(), schedule(request.from()),
+        return new AppointmentCalendarSearchResponse(BUSINESS_ZONE.getId(), schedule(request.from()),
                 calendarQuery.findOverlapping(from, to, request),
                 calendarQuery.serviceNames(from, to, request.includeCancelled()));
+    }
+
+    private static void validateFilters(AppointmentCalendarSearchRequest request) {
+        validatePaymentFilter(PaymentStatus.class, request.paymentStatus());
+        validatePaymentFilter(PaymentMethod.class, request.paymentMethod());
+        if (request.appointmentStatus() == OrderStatus.ANULOWANE && !request.includeCancelled()) {
+            throw new IllegalArgumentException("Invalid calendar filters");
+        }
+    }
+
+    private static <T extends Enum<T>> void validatePaymentFilter(Class<T> type, String filter) {
+        if (filter == null || "MISSING".equals(filter)) {
+            return;
+        }
+        try {
+            Enum.valueOf(type, filter);
+        } catch (IllegalArgumentException ignored) {
+            throw new IllegalArgumentException("Invalid calendar filters");
+        }
     }
 
     /**
@@ -96,14 +118,14 @@ public class AppointmentCalendarService {
                 visit.bufferMinutes(), visit.version());
     }
 
-    private Map<DayOfWeek, OpeningHours> schedule(LocalDate from) {
-        var schedule = new EnumMap<DayOfWeek, OpeningHours>(DayOfWeek.class);
+    private Map<DayOfWeek, AppointmentCalendarOpeningHoursResponse> schedule(LocalDate from) {
+        var schedule = new EnumMap<DayOfWeek, AppointmentCalendarOpeningHoursResponse>(DayOfWeek.class);
         // The first seven dates cover the recurring schedule, even for a shorter request.
         for (int offset = 0; offset < DayOfWeek.values().length; offset++) {
             LocalDate date = from.plusDays(offset);
             var hours = openingHours.hoursFor(date);
-            schedule.put(date.getDayOfWeek(), new OpeningHours(hours.closed() ? Boolean.TRUE : null,
-                    hours.open(), hours.close()));
+            schedule.put(date.getDayOfWeek(), new AppointmentCalendarOpeningHoursResponse(
+                    hours.closed() ? Boolean.TRUE : null, hours.open(), hours.close()));
         }
         return schedule;
     }

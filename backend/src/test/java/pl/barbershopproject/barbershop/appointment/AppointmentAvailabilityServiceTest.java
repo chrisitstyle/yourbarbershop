@@ -3,6 +3,10 @@ package pl.barbershopproject.barbershop.appointment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentSlotResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentStartResponse;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Day;
+import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Status;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 
@@ -47,17 +51,17 @@ class AppointmentAvailabilityServiceTest {
         var customer = availability.availability(1L, monday);
         var admin = availability.adminAvailability(1L, monday, false);
 
-        assertThat(customer.slots()).extracting(AppointmentAvailability.Slot::time)
+        assertThat(customer.slots()).extracting(AppointmentSlotResponse::time)
                 .containsExactly("09:15", "09:30", "09:45");
-        assertThat(customer.slots()).noneMatch(AppointmentAvailability.Slot::available);
-        assertThat(admin.slots()).filteredOn(AppointmentAvailability.Slot::available)
-                .containsExactly(new AppointmentAvailability.Slot("09:05", true));
+        assertThat(customer.slots()).noneMatch(AppointmentSlotResponse::available);
+        assertThat(admin.slots()).filteredOn(AppointmentSlotResponse::available)
+                .containsExactly(new AppointmentSlotResponse("09:05", true));
     }
 
     @ParameterizedTest
     @CsvSource({"09:45, 10:00, AVAILABLE", "10:00, 09:30, LIMITED"})
     void threeAvailableStartsMayFitOnlyTwoIndependentVisits(
-            LocalTime firstBusyUnit, String secondStart, MonthlyAppointmentAvailability.Status expectedStatus) {
+            LocalTime firstBusyUnit, String secondStart, Status expectedStatus) {
         var monday = LocalDate.of(2026, 12, 28);
         var days = new EnumMap<DayOfWeek, SalonOpeningHoursProperties.DayHours>(DayOfWeek.class);
         for (DayOfWeek day : DayOfWeek.values()) {
@@ -78,10 +82,10 @@ class AppointmentAvailabilityServiceTest {
         var monthly = availability.monthlyAvailability(1L, YearMonth.from(monday), true);
 
         // A 09:30 start overlaps the 09:15 visit. A 10:00 start fits between the other two visits.
-        assertThat(daily.slots()).filteredOn(AppointmentAvailability.Slot::available)
-                .extracting(AppointmentAvailability.Slot::time).containsExactly("09:15", secondStart, "10:45");
-        assertThat(monthly.days()).contains(new MonthlyAppointmentAvailability.Day(monday, expectedStatus, 3));
-        assertThat(monthly.nextAvailability().slot()).isEqualTo(new MonthlyAppointmentAvailability.Start(monday, "09:15"));
+        assertThat(daily.slots()).filteredOn(AppointmentSlotResponse::available)
+                .extracting(AppointmentSlotResponse::time).containsExactly("09:15", secondStart, "10:45");
+        assertThat(monthly.days()).contains(new Day(monday, expectedStatus, 3));
+        assertThat(monthly.nextAvailability().slot()).isEqualTo(new AppointmentStartResponse(monday, "09:15"));
     }
 
     @ParameterizedTest
@@ -145,7 +149,7 @@ class AppointmentAvailabilityServiceTest {
         assertThat(nextAvailability.searchedFrom()).isEqualTo(today);
         assertThat(nextAvailability.searchedThrough()).isEqualTo(today.plusDays(89));
         assertThat(nextAvailability.slot())
-                .isEqualTo(new MonthlyAppointmentAvailability.Start(LocalDate.parse(expected), "09:00"));
+                .isEqualTo(new AppointmentStartResponse(LocalDate.parse(expected), "09:00"));
         verify(slotRepository).occupiedBetween(today.atStartOfDay(), today.plusDays(90).atStartOfDay());
         verify(offerQuery).getRequiredOffer(1L);
     }

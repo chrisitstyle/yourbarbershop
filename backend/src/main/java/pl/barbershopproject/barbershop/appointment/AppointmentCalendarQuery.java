@@ -3,6 +3,11 @@ package pl.barbershopproject.barbershop.appointment;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse.Customer;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse.CustomerType;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchRequest;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarVisitResponse;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -14,9 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static pl.barbershopproject.barbershop.appointment.AppointmentCalendarDetailsResponse.Customer;
-import static pl.barbershopproject.barbershop.appointment.AppointmentCalendarDetailsResponse.CustomerType;
-import static pl.barbershopproject.barbershop.appointment.AppointmentCalendarResponse.Visit;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 @Repository
@@ -68,11 +70,12 @@ class AppointmentCalendarQuery {
                 enumValue(PaymentStatus.class, row.getString("payment_status")), row.getBoolean("has_refund"));
     }
 
-    List<Visit> findOverlapping(LocalDateTime from, LocalDateTime to) {
+    List<AppointmentCalendarVisitResponse> findOverlapping(LocalDateTime from, LocalDateTime to) {
         return findOverlapping(from, to, null);
     }
 
-    List<Visit> findOverlapping(LocalDateTime from, LocalDateTime to, AppointmentCalendarSearchRequest filters) {
+    List<AppointmentCalendarVisitResponse> findOverlapping(
+            LocalDateTime from, LocalDateTime to, AppointmentCalendarSearchRequest filters) {
         boolean includeCancelled = filters != null && filters.includeCancelled();
         var parameters = rangeParameters(from, to, includeCancelled);
         var conditions = new ArrayList<String>();
@@ -96,7 +99,7 @@ class AppointmentCalendarQuery {
             LocalDateTime start = row.getObject("visit_date", LocalDateTime.class);
             LocalDateTime end = start.plusMinutes(row.getInt("booked_offer_duration_minutes"));
             OrderStatus status = OrderStatus.valueOf(row.getString("order_status"));
-            return new Visit(row.getString("calendar_id"),
+            return new AppointmentCalendarVisitResponse(row.getString("calendar_id"),
                     displayName(row.getString("firstname"), row.getString("lastname")),
                     row.getString("booked_offer_name"), start, end,
                     status == OrderStatus.ANULOWANE ? end : end.plusMinutes(row.getInt("booked_offer_buffer_minutes")),
