@@ -10,6 +10,7 @@ import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.order.Order;
+import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.math.BigDecimal;
@@ -35,12 +36,15 @@ import static org.mockito.Mockito.*;
 
 class AppointmentAvailabilityServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final AppointmentSlotStore slotStore = new AppointmentSlotStore(jdbc);
+    private final PaymentRefundRepository refunds = mock(PaymentRefundRepository.class);
     private final SalonOpeningHoursService hours = new SalonOpeningHoursService(new SalonOpeningHoursProperties(
             Map.of(MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 0), of(20, 0)))));
     private final AppointmentBookingPolicy policy = new AppointmentBookingPolicy(
             Clock.fixed(Instant.parse("2026-12-21T09:00:00Z"), ZoneOffset.UTC));
     private final AppointmentTimeRules rules = new AppointmentTimeRules(hours);
-    private final AppointmentAvailabilityService service = new AppointmentAvailabilityService(null, jdbc, rules, null, policy);
+    private final AppointmentAvailabilityService service = new AppointmentAvailabilityService(
+            null, slotStore, refunds, rules, null, policy);
     private final Order order = Order.builder().idOrder(1L).orderStatus(OrderStatus.NOWE)
             .bookedOffer(BookedOffer.from(Offer.builder().kind("Cut").cost(BigDecimal.TEN)
                     .durationMinutes(35).bufferMinutes(10).build())).build();
@@ -51,7 +55,7 @@ class AppointmentAvailabilityServiceTest {
                 MONDAY, new SalonOpeningHoursProperties.DayHours(false, of(9, 5), of(9, 50)))));
         var offers = mock(OfferQuery.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
-        var availability = new AppointmentAvailabilityService(mock(AppointmentSlotRepository.class), jdbc,
+        var availability = new AppointmentAvailabilityService(mock(AppointmentSlotRepository.class), slotStore, refunds,
                 new AppointmentTimeRules(schedule), offers,
                 new AppointmentBookingPolicy(Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC)));
         var monday = LocalDate.of(2026, 12, 28);
@@ -83,8 +87,8 @@ class AppointmentAvailabilityServiceTest {
         var offers = mock(OfferQuery.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(20).bufferMinutes(10).build());
         var morning = Clock.fixed(Instant.parse("2026-12-28T07:00:00Z"), ZoneOffset.UTC);
-        var availability = new AppointmentAvailabilityService(repository, jdbc, new AppointmentTimeRules(schedule),
-                offers, new AppointmentBookingPolicy(morning));
+        var availability = new AppointmentAvailabilityService(repository, slotStore, refunds,
+                new AppointmentTimeRules(schedule), offers, new AppointmentBookingPolicy(morning));
 
         var daily = availability.availability(1L, monday);
         var monthly = availability.monthlyAvailability(1L, YearMonth.from(monday), true);
@@ -97,12 +101,19 @@ class AppointmentAvailabilityServiceTest {
     }
 
     @ParameterizedTest
+    @CsvSource({",", "15, 15"})
+    void slotOwnerRequiresExactlyOneOrderKey(Long orderId, Long guestOrderId) {
+        assertThatThrownBy(() -> new AppointmentSlotOwner(orderId, guestOrderId))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
     @CsvSource({"order:15, REGISTERED, 15,", "guest-order:15, GUEST, ,15"})
     void movePreviewRespectsForeignUnitsEvenWhenOnlyTheBufferOverlaps(
             String calendarId, AppointmentCalendarDetailsResponse.CustomerType type, Long orderId, Long guestOrderId) {
         var monday = LocalDate.of(2026, 12, 28);
         var slots = mock(AppointmentSlotRepository.class);
-        var availability = new AppointmentAvailabilityService(slots, jdbc, rules, null, policy);
+        var availability = new AppointmentAvailabilityService(slots, slotStore, refunds, rules, null, policy);
         var visit = mock(AppointmentCalendarDetailsResponse.class);
         when(visit.id()).thenReturn(calendarId);
         when(visit.customerType()).thenReturn(type);
@@ -137,7 +148,7 @@ class AppointmentAvailabilityServiceTest {
         var slots = mock(AppointmentSlotRepository.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(30).bufferMinutes(0).build());
         var farFuture = new AppointmentBookingPolicy(Clock.fixed(Instant.parse("9998-01-01T10:00:00Z"), ZoneOffset.UTC));
-        var availability = new AppointmentAvailabilityService(slots, jdbc, rules, offers, farFuture);
+        var availability = new AppointmentAvailabilityService(slots, slotStore, refunds, rules, offers, farFuture);
 
         assertThatThrownBy(() -> availability.monthlyAvailability(1L, YearMonth.of(9999, 12)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -169,13 +180,15 @@ class AppointmentAvailabilityServiceTest {
         verifyNoInteractions(jdbc);
     }
 
-    @Test
-    void unrelatedUniqueViolationIsNotASlotConflict() {
+    @ParameterizedTest
+    @CsvSource({"1062, PRIMARY", "1062, uq_appointment_slot_visit_date_other", "1061, uq_appointment_slot_visit_date"})
+    void unrelatedUniqueViolationIsNotASlotConflict(int errorCode, String key) {
         order.setVisitDate(LocalDateTime.parse("2026-12-21T19:15"));
-        var failure = new DuplicateKeyException("PK", new SQLException("PRIMARY", "23000", 1062));
+        var failure = new DuplicateKeyException("Duplicate key", new SQLException(key, "23000", errorCode));
         doThrow(failure).when(jdbc).batchUpdate(anyString(), anyCollection(), eq(9), any());
         assertThatThrownBy(() -> service.reserveSlot(order, policy.currentWindow())).isSameAs(failure);
     }
+
     @ParameterizedTest
     @ValueSource(strings = {"2026-12-28T09:00", "2026-12-21T19:15"})
     void acceptsOpeningAndEndingExactlyAtClosing(String start) {
@@ -201,7 +214,8 @@ class AppointmentAvailabilityServiceTest {
         var offers = mock(OfferQuery.class);
         when(offers.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(35).bufferMinutes(10).build());
         var schedule = new SalonOpeningHoursService(new SalonOpeningHoursProperties(days));
-        var availability = new AppointmentAvailabilityService(repository, jdbc, new AppointmentTimeRules(schedule), offers,
+        var availability = new AppointmentAvailabilityService(repository, slotStore, refunds,
+                new AppointmentTimeRules(schedule), offers,
                 new AppointmentBookingPolicy(Clock.fixed(Instant.parse(instant), ZoneOffset.UTC)));
         var today = LocalDate.parse(salonDate);
         var nearest = availability.monthlyAvailability(1L, YearMonth.from(today), true).nextAvailability();

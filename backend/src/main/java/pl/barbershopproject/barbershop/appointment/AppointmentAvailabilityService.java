@@ -1,23 +1,19 @@
 package pl.barbershopproject.barbershop.appointment;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.StartGrid;
 import pl.barbershopproject.barbershop.appointment.MonthlyAppointmentAvailability.Status;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
-import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
-import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
+import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
@@ -25,7 +21,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import static pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.SLOT_UNIT_MINUTES;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
@@ -41,9 +36,9 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
 
     private static final int LIMITED_CAPACITY = 2;
     private static final int NEXT_SEARCH_DAYS = 90;
-    private static final String OWNER = " WHERE id_order = ? OR id_guest_order = ?";
     private final AppointmentSlotRepository slots;
-    private final JdbcTemplate jdbc;
+    private final AppointmentSlotStore slotStore;
+    private final PaymentRefundRepository refunds;
     private final AppointmentTimeRules timeRules;
     private final OfferQuery offers;
     private final AppointmentBookingPolicy bookingPolicy;
@@ -230,7 +225,11 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         }
         bookingWindow.validateBookingDate(start.toLocalDate());
         List<LocalDateTime> required = requiredUnits(start, order.getBookedOffer(), startGrid, bookingWindow.now());
-        insert(Owner.of(order), required, start);
+        try {
+            slotStore.insert(AppointmentSlotOwner.of(order), required);
+        } catch (AppointmentSlotStore.UnitConflict conflict) {
+            throw new AppointmentSlotTakenException(start);
+        }
     }
 
     /** The caller locks payment then order. Keep overlapping units and claim additions before deleting. */
@@ -249,11 +248,12 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         window.validateStartChange(order.getVisitDate(), targetVisitDate);
         if (!order.getVisitDate().equals(targetVisitDate)) {
             var payment = order.getPayment();
-            boolean refund = Boolean.TRUE.equals(jdbc.queryForObject(
-                    "SELECT EXISTS(SELECT 1 FROM payment_refund WHERE id_payment = ?)", Boolean.class, payment.getIdPayment()));
+            boolean hasRefund = refunds.existsByPayment_IdPayment(payment.getIdPayment());
             String reason = ReschedulingPolicy.restriction(order.getOrderStatus(), order.getVisitDate(), window.now(),
-                    payment.getPaymentMethod(), payment.getPaymentStatus(), refund);
-            if (reason != null) throw new ReschedulingPolicy.Conflict(reason);
+                    payment.getPaymentMethod(), payment.getPaymentStatus(), hasRefund);
+            if (reason != null) {
+                throw new ReschedulingPolicy.Conflict(reason);
+            }
         }
         updateUnits(order, targetVisitDate, targetStatus, offerChanged, StartGrid.SLOT, window.now());
     }
@@ -272,27 +272,17 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                 && order.getVisitDate().equals(targetVisitDate);
         StartGrid effectiveGrid = retainedStart ? StartGrid.SLOT : startGrid;
         List<LocalDateTime> required = requiredUnits(targetVisitDate, order.getBookedOffer(), effectiveGrid, now);
-        Owner owner = Owner.of(order);
-        Set<LocalDateTime> obsolete = new HashSet<>(jdbc.query(
-                "SELECT visit_date FROM appointment_slot" + OWNER + " FOR UPDATE",
-                (rs, row) -> rs.getObject(1, LocalDateTime.class), owner.orderId(), owner.guestId()));
-        required.removeIf(obsolete::remove);
-        insert(owner, required, targetVisitDate);
-        if (!obsolete.isEmpty()) {
-            jdbc.batchUpdate("DELETE FROM appointment_slot WHERE visit_date = ? AND (id_order = ? OR id_guest_order = ?)",
-                    obsolete, obsolete.size(), (ps, time) -> {
-                        ps.setObject(1, time);
-                        ps.setObject(2, owner.orderId());
-                        ps.setObject(3, owner.guestId());
-                    });
+        try {
+            slotStore.replace(AppointmentSlotOwner.of(order), required);
+        } catch (AppointmentSlotStore.UnitConflict conflict) {
+            throw new AppointmentSlotTakenException(targetVisitDate);
         }
     }
 
     @Override
     public void releaseIfReserved(OrderUpdateTarget order) {
         if (order.getOrderStatus() != OrderStatus.ANULOWANE) {
-            Owner owner = Owner.of(order);
-            jdbc.update("DELETE FROM appointment_slot" + OWNER, owner.orderId(), owner.guestId());
+            slotStore.deleteAllOwnedBy(AppointmentSlotOwner.of(order));
         }
     }
 
@@ -324,10 +314,10 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         AppointmentDateRange searchRange = next
                 ? new AppointmentDateRange(from, nearestSearchEnd(from, window)) : requested;
         LocalDateTime now = window.now();
-        Owner excludedOwner = Owner.of(visit);
+        AppointmentSlotOwner excludedOwner = AppointmentSlotOwner.of(visit);
         Set<LocalDateTime> occupied = new HashSet<>(slots.occupiedStartsBetweenExcludingOwner(
                 searchRange.from().atStartOfDay(), searchRange.toExclusive().atStartOfDay(),
-                excludedOwner.orderId(), excludedOwner.guestId()));
+                excludedOwner.orderId(), excludedOwner.guestOrderId()));
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(visit.durationMinutes(), visit.bufferMinutes());
         var starts = new ArrayList<LocalDateTime>();
         LocalDateTime nearest = null;
@@ -344,7 +334,7 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                 visit.durationMinutes(), visit.bufferMinutes(), visit.version(), starts, nearest);
     }
 
-    /** The write path needs a mutable list so a move can retain shared units without reinserting them. */
+    /** Validates the complete interval and returns its chronological five-minute unit starts. */
     private List<LocalDateTime> requiredUnits(LocalDateTime start, BookedOffer snapshot,
                                              StartGrid grid, LocalDateTime now) {
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(
@@ -352,46 +342,6 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         if (!timeRules.fitsSchedule(start, occupiedMinutes, now, grid)) {
             throw new IllegalArgumentException("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
         }
-        return AppointmentTimeRules.unitStarts(start, occupiedMinutes).collect(Collectors.toCollection(ArrayList::new));
-    }
-
-    private void insert(Owner owner, List<LocalDateTime> times, LocalDateTime start) {
-        if (times.isEmpty()) {
-            return;
-        }
-        try {
-            jdbc.batchUpdate("INSERT INTO appointment_slot (visit_date, id_order, id_guest_order) VALUES (?, ?, ?)",
-                    times, times.size(), (ps, time) -> {
-                        ps.setObject(1, time);
-                        ps.setObject(2, owner.orderId());
-                        ps.setObject(3, owner.guestId());
-                    });
-        } catch (DuplicateKeyException failure) {
-            if (failure.getMostSpecificCause() instanceof SQLException sql && sql.getErrorCode() == 1062
-                    && sql.getMessage().contains("uq_appointment_slot_visit_date")) {
-                throw new AppointmentSlotTakenException(start);
-            }
-            throw failure;
-        }
-    }
-
-    private record Owner(Long orderId, Long guestId) {
-        /** Calendar details supply a typed calendar ID (type:orderId), never a customer account ID. */
-        static Owner of(AppointmentCalendarDetailsResponse visit) {
-            String calendarId = visit.id();
-            long orderId = Long.parseLong(calendarId.substring(calendarId.indexOf(':') + 1));
-            return switch (visit.customerType()) {
-                case REGISTERED -> new Owner(orderId, null);
-                case GUEST -> new Owner(null, orderId);
-            };
-        }
-
-        static Owner of(OrderUpdateTarget order) {
-            return switch (order) {
-                case Order registered -> new Owner(registered.getIdOrder(), null);
-                case GuestOrder guest -> new Owner(null, guest.getIdGuestOrder());
-                default -> throw new IllegalArgumentException("Nieznany typ zamówienia");
-            };
-        }
+        return AppointmentTimeRules.unitStarts(start, occupiedMinutes).toList();
     }
 }
