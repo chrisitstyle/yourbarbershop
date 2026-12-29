@@ -23,7 +23,7 @@ import pl.barbershopproject.barbershop.security.UserPrincipal;
  */
 @Service
 @RequiredArgsConstructor
-class AdminAppointmentCommands {
+class AdminAppointmentCommandService {
 
     private final IdempotencyRequestHasher requestHasher;
     private final IdempotencyRequestManager requestManager;

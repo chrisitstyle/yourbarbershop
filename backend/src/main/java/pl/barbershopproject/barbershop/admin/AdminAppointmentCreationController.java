@@ -39,7 +39,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AdminAppointmentCreationController {
 
-    private final AdminAppointmentCommands commands;
+    private final AdminAppointmentCommandService commandService;
     private final AppointmentAvailabilityService availabilityService;
     private final AdminAppointmentCreationService creationService;
 
@@ -60,7 +60,8 @@ public class AdminAppointmentCreationController {
             @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String idempotencyKey,
             @AuthenticationPrincipal UserPrincipal adminPrincipal
     ) {
-        AdminAppointmentCreationResponse createdAppointment = commands.create(idempotencyKey, request, adminPrincipal);
+        AdminAppointmentCreationResponse createdAppointment =
+                commandService.create(idempotencyKey, request, adminPrincipal);
         URI location = URI.create("/admin/appointments/calendar/" + createdAppointment.id().replace(':', '/'));
 
         return ResponseEntity.created(location).cacheControl(CacheControl.noStore()).body(createdAppointment);

@@ -77,7 +77,7 @@ class AppointmentReschedulingService {
      * The request lock precedes payment and order locks. Replay returns the stored JSON
      * before checking the current version or producing any new side effects.
      *
-     * @param requestId idempotency request registered by {@link AdminAppointmentCommands}
+     * @param requestId idempotency request registered by {@link AdminAppointmentCommandService}
      * @param orderType registered or guest order source
      * @param orderId order key within that source
      * @param request proposed start, expected version and notification preference

@@ -28,7 +28,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Checks compatibility with pre-extraction hashes and limits collision retry to key registration. */
-class AdminAppointmentCommandsTest {
+class AdminAppointmentCommandServiceTest {
 
     private static final String IDEMPOTENCY_KEY = "admin-key";
     private static final UserPrincipal ADMIN_PRINCIPAL =
@@ -45,7 +45,7 @@ class AdminAppointmentCommandsTest {
     private final AdminAppointmentCreationService creationService = mock(AdminAppointmentCreationService.class);
     private final AppointmentReschedulingService reschedulingService = mock(AppointmentReschedulingService.class);
 
-    private final AdminAppointmentCommands commands = new AdminAppointmentCommands(
+    private final AdminAppointmentCommandService commandService = new AdminAppointmentCommandService(
             new IdempotencyRequestHasher(), requestManager, new IdempotencyRetryExecutor(),
             creationService, reschedulingService);
 
@@ -59,7 +59,7 @@ class AdminAppointmentCommandsTest {
                 .thenThrow(collision()).thenReturn(51L);
         when(creationService.create(51L, request, ADMIN_PRINCIPAL)).thenReturn(createdAppointment);
 
-        assertThat(commands.create(IDEMPOTENCY_KEY, request, ADMIN_PRINCIPAL)).isSameAs(createdAppointment);
+        assertThat(commandService.create(IDEMPOTENCY_KEY, request, ADMIN_PRINCIPAL)).isSameAs(createdAppointment);
 
         verify(requestManager, times(2)).registerAdminAppointment(
                 IDEMPOTENCY_KEY, REGISTERED_HASH, ADMIN_PRINCIPAL.userId());
@@ -73,7 +73,7 @@ class AdminAppointmentCommandsTest {
         when(requestManager.registerAdminAppointment(IDEMPOTENCY_KEY, GUEST_HASH, ADMIN_PRINCIPAL.userId()))
                 .thenReturn(52L);
 
-        commands.create(IDEMPOTENCY_KEY, request, ADMIN_PRINCIPAL);
+        commandService.create(IDEMPOTENCY_KEY, request, ADMIN_PRINCIPAL);
 
         verify(creationService).create(52L, request, ADMIN_PRINCIPAL);
     }
@@ -90,7 +90,7 @@ class AdminAppointmentCommandsTest {
         when(reschedulingService.move(53L, orderType, 42L, request, ADMIN_PRINCIPAL))
                 .thenReturn(rescheduledAppointment);
 
-        assertThat(commands.move(IDEMPOTENCY_KEY, orderType, 42L, request, ADMIN_PRINCIPAL))
+        assertThat(commandService.move(IDEMPOTENCY_KEY, orderType, 42L, request, ADMIN_PRINCIPAL))
                 .isSameAs(rescheduledAppointment);
 
         verify(requestManager, times(2)).registerRescheduling(IDEMPOTENCY_KEY, expectedHash, ADMIN_PRINCIPAL.userId());
@@ -103,7 +103,7 @@ class AdminAppointmentCommandsTest {
         when(requestManager.registerRescheduling(IDEMPOTENCY_KEY, ORDER_MOVE_HASH, ADMIN_PRINCIPAL.userId()))
                 .thenThrow(collision());
 
-        assertThatThrownBy(() -> commands.move(IDEMPOTENCY_KEY, "order", 42L, request, ADMIN_PRINCIPAL))
+        assertThatThrownBy(() -> commandService.move(IDEMPOTENCY_KEY, "order", 42L, request, ADMIN_PRINCIPAL))
                 .isInstanceOf(IdempotencyConflictException.class);
 
         verify(requestManager, times(2)).registerRescheduling(
@@ -119,7 +119,7 @@ class AdminAppointmentCommandsTest {
                 .thenReturn(54L);
         when(reschedulingService.move(54L, "order", 42L, request, ADMIN_PRINCIPAL)).thenThrow(failure);
 
-        assertThatThrownBy(() -> commands.move(IDEMPOTENCY_KEY, "order", 42L, request, ADMIN_PRINCIPAL))
+        assertThatThrownBy(() -> commandService.move(IDEMPOTENCY_KEY, "order", 42L, request, ADMIN_PRINCIPAL))
                 .isSameAs(failure);
 
         verify(requestManager).registerRescheduling(IDEMPOTENCY_KEY, ORDER_MOVE_HASH, ADMIN_PRINCIPAL.userId());

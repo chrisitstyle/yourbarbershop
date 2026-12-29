@@ -17,15 +17,16 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
+import pl.barbershopproject.barbershop.integration.SqlStatementRecorder;
 import pl.barbershopproject.barbershop.payment.*;
 import pl.barbershopproject.barbershop.payment.checkout.*;
 import pl.barbershopproject.barbershop.payment.checkout.exception.CheckoutIncidentConflictException;
@@ -35,9 +36,14 @@ import pl.barbershopproject.barbershop.payment.stripe.checkout.StripeCheckoutSer
 import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookService;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -49,9 +55,14 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Sql("/sql/payment/checkout-session-propagation-setup.sql")
 class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
+    private static final String INCIDENTS = "/admin/checkout-incidents";
     private static final long ID = 900001;
     private static final String COLLECTION = "/v1/checkout/sessions";
     private static final String SESSION = "cs_reconcile";
@@ -158,7 +169,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
                                 .contentType("application/json").content("""
                                         {"newStart":"2026-08-04T14:00:00","expectedVersion":0,"sendNotification":false}
                                         """))
-                        .andExpect(MockMvcResultMatchers.status().isConflict())));
+                        .andExpect(status().isConflict())));
 
         assertThat(payment().getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
         assertThat(jdbc.queryForObject("""
@@ -174,13 +185,13 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         String offerId = jdbc.queryForObject("SELECT id_offer FROM offer WHERE kind='dreadlocks'", String.class);
         mvc.perform(MockMvcRequestBuilders.get("/appointments/availability")
                         .param("offerId", offerId).param("date", "2026-08-04"))
-                .andExpect(MockMvcResultMatchers.status().isOk())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.slots[12].time").value("12:00"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.slots[12].available").value(noonAvailable));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[12].time").value("12:00"))
+                .andExpect(jsonPath("$.slots[12].available").value(noonAvailable));
         mvc.perform(MockMvcRequestBuilders.get("/appointments/availability/monthly")
                         .param("offerId", offerId).param("month", "2026-08"))
-                .andExpect(MockMvcResultMatchers.status().isOk())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.days[3].availableStartCount").value(startCount));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[3].availableStartCount").value(startCount));
     }
 
     @Test
@@ -354,31 +365,32 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
     @Test
     @WithMockUser(authorities = "USER")
     void customerCannotListOrResolveIncidents() throws Exception {
-        var mvc = MockMvcBuilders.webAppContextSetup(context)
-                .apply(SecurityMockMvcConfigurers.springSecurity()).build();
-        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents"))
-                .andExpect(MockMvcResultMatchers.status().isForbidden());
-        mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/900001/confirm-absence")
+        MockMvc mvc = incidentMvc();
+
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS))
+                .andExpect(status().isForbidden());
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID)).andExpect(status().isForbidden());
+        mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/900001/confirm-absence")
                         .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
-                .andExpect(MockMvcResultMatchers.status().isForbidden());
+                .andExpect(status().isForbidden());
         assertThat(slots()).isEqualTo(6);
     }
 
     @Test
     @WithMockUser(authorities = "ADMIN")
     void prematureManualResolutionPreservesServletConflictAndReservation() throws Exception {
-        var mvc = MockMvcBuilders.webAppContextSetup(context)
-                .apply(SecurityMockMvcConfigurers.springSecurity()).build();
-        mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/{id}/confirm-absence", ID)
+        MockMvc mvc = incidentMvc();
+
+        mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/confirm-absence", ID)
                         .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
-                .andExpect(MockMvcResultMatchers.status().isConflict())
-                .andExpect(MockMvcResultMatchers.status().reason("Brak podstaw do ręcznego zamknięcia płatności"))
-                .andExpect(MockMvcResultMatchers.content().string(""));
-        mvc.perform(MockMvcRequestBuilders.post("/admin/checkout-incidents/{id}/verify-session", ID)
+                .andExpect(status().isConflict())
+                .andExpect(status().reason("Brak podstaw do ręcznego zamknięcia płatności"))
+                .andExpect(content().string(""));
+        mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/verify-session", ID)
                         .contentType("application/json").content("{\"sessionId\":\"cs_test\"}"))
-                .andExpect(MockMvcResultMatchers.status().isConflict())
-                .andExpect(MockMvcResultMatchers.status().reason("Brak incydentu po terminie płatności"))
-                .andExpect(MockMvcResultMatchers.content().string(""));
+                .andExpect(status().isConflict())
+                .andExpect(status().reason("Brak incydentu po terminie płatności"))
+                .andExpect(content().string(""));
         api.verify(0, anyRequestedFor(anyUrl()));
         assertThat(slots()).isEqualTo(6);
     }
@@ -389,28 +401,173 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         jdbc.update("UPDATE payment SET checkout_attempt_started_at='2025-01-01' WHERE id_payment=?", ID);
         due();
         scheduler.reconcileDuePayments();
-        var mvc = MockMvcBuilders.webAppContextSetup(context)
-                .apply(SecurityMockMvcConfigurers.springSecurity()).build();
-        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents").param("size", "1"))
-                .andExpect(MockMvcResultMatchers.status().isOk())
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].idPayment").value(ID))
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutReviewDueAt").exists())
-                .andExpect(MockMvcResultMatchers.header().string("X-Total-Count", "1"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].reservationType").value("GUEST_ORDER"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].detectedAt").exists())
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].captured").value(false))
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].absenceAvailable").value(true))
-                .andExpect(MockMvcResultMatchers.jsonPath("$[0].checkoutOriginalForm").doesNotExist());
-        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents").param("reservationId", "1"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
+        MockMvc mvc = incidentMvc();
+
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS).param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].idPayment").value(ID))
+                .andExpect(jsonPath("$[0].checkoutReviewDueAt").exists())
+                .andExpect(header().string("X-Total-Count", "1"))
+                .andExpect(jsonPath("$[0].reservationType").value("GUEST_ORDER"))
+                .andExpect(jsonPath("$[0].detectedAt").exists())
+                .andExpect(jsonPath("$[0].captured").value(false))
+                .andExpect(jsonPath("$[0].absenceAvailable").value(true))
+                .andExpect(jsonPath("$[0].checkoutOriginalForm").doesNotExist());
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS).param("reservationId", "1"))
+                .andExpect(jsonPath("$").isEmpty());
         assertThat(slots()).isEqualTo(6);
         attempts.confirmNoSession(ID, "admin", "CASE-123456");
-        mvc.perform(MockMvcRequestBuilders.get("/admin/checkout-incidents/{id}", ID))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.paymentStatus").value("WYGASLA"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.reservationStatus").value("ANULOWANE"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.absenceAvailable").value(false));
+
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Total-Count", "0"))
+                .andExpect(content().json("[]"));
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID))
+                .andExpect(jsonPath("$.paymentStatus").value("WYGASLA"))
+                .andExpect(jsonPath("$.reservationStatus").value("ANULOWANE"))
+                .andExpect(jsonPath("$.absenceAvailable").value(false));
         api.verify(0, anyRequestedFor(anyUrl()));
         assertThat(slots()).isZero();
+    }
+
+    @Test
+    void anonymousRequestsCannotReadIncidents() throws Exception {
+        MockMvc mvc = incidentMvc();
+
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS)).andExpect(status().isUnauthorized());
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void unreviewedAndUnknownPaymentsHaveNoIncidentDetails() throws Exception {
+        MockMvc mvc = incidentMvc();
+
+        var emptyPage = SqlStatementRecorder.measure(() -> mvc.perform(MockMvcRequestBuilders.get(INCIDENTS))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Total-Count", "0"))
+                .andExpect(content().json("[]")).andReturn());
+
+        assertThat(emptyPage.statements()).hasSize(1);
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID)).andExpect(status().isNotFound());
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID + 1)).andExpect(status().isNotFound());
+        api.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, false", "0, true", "-1, true"})
+    @WithMockUser(authorities = "ADMIN")
+    void absenceBecomesAvailableExactlyAt48HoursOnBothReads(long attemptOffsetMicros, boolean available)
+            throws Exception {
+        // DATETIME(6) distinguishes the two instants immediately adjacent to the inclusive cutoff.
+        Instant cutoff = clock.instant().minus(Duration.ofHours(48));
+        escalatePayment(cutoff.plus(attemptOffsetMicros, ChronoUnit.MICROS));
+        MockMvc mvc = incidentMvc();
+
+        String expectedIncident = """
+                {
+                  "idPayment": 900001, "reservationId": 900001, "reservationType": "GUEST_ORDER",
+                  "reservationStatus": "NOWE", "paymentMethod": "KARTA_ONLINE",
+                  "paymentStatus": "OCZEKUJE_NA_PLATNOSC", "amount": 120.00, "currency": "PLN",
+                  "detectedAt": "2026-01-16T12:00:00Z", "attemptCount": 0, "paymentIntentId": null,
+                  "absenceAvailable": %b, "captured": false, "stripeCheckoutSessionId": null,
+                  "checkoutHoldUntil": "2026-01-16T11:59:00Z", "checkoutReviewDueAt": "2026-01-16T13:00:00Z",
+                  "checkoutReviewReason": "RETRY_LIMIT"
+                }
+                """.formatted(available);
+
+        var page = SqlStatementRecorder.measure(() -> mvc.perform(MockMvcRequestBuilders.get(INCIDENTS)
+                        .param("paymentMethod", "KARTA_ONLINE").param("reservationId", Long.toString(ID)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Total-Count", "1"))
+                .andExpect(header().string("Access-Control-Expose-Headers", "X-Total-Count"))
+                .andExpect(content().json("[" + expectedIncident + "]", JsonCompareMode.STRICT))
+                .andReturn());
+
+        var details = SqlStatementRecorder.measure(() -> mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID))
+                .andExpect(status().isOk())
+                .andExpect(content().json(expectedIncident, JsonCompareMode.STRICT))
+                .andReturn());
+
+        assertThat(page.statements()).hasSize(1);
+        assertThat(details.statements()).hasSize(1);
+        api.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void fullPageCountsAllMatchesAndOrdersByDeadlineThenPaymentId() throws Exception {
+        escalatePayment(null);
+        jdbc.update("""
+                INSERT INTO user_order(id_order, id_user, order_date, visit_date, booked_offer_name,
+                                       booked_offer_price, order_status)
+                SELECT id_guest_order, (SELECT MIN(id_user) FROM user), order_date, visit_date,
+                       booked_offer_name, booked_offer_price, order_status
+                FROM guest_order WHERE id_guest_order = ?
+                """, ID);
+        jdbc.update("""
+                INSERT INTO payment(id_payment, id_order, payment_method, payment_status, amount, currency,
+                                    created_at, checkout_review_due_at)
+                SELECT ?, id_guest_order, 'BLIK_ONLINE', payment_status, amount, currency,
+                       created_at, checkout_review_due_at
+                FROM payment WHERE id_payment = ?
+                """, ID + 1, ID);
+        MockMvc mvc = incidentMvc();
+
+        var page = SqlStatementRecorder.measure(() -> mvc.perform(MockMvcRequestBuilders.get(INCIDENTS)
+                        .param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Total-Count", "2"))
+                .andExpect(jsonPath("$[0].idPayment").value(ID))
+                .andExpect(jsonPath("$[0].absenceAvailable").value(false))
+                .andExpect(jsonPath("$[1].reservationType").value("ORDER"))
+                .andExpect(jsonPath("$[1].idPayment").value(ID + 1))
+                .andReturn());
+
+        assertThat(page.statements()).hasSize(2);
+        jdbc.update("UPDATE payment SET checkout_review_due_at = '2026-01-15' WHERE id_payment = ?", ID + 1);
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS).param("size", "1"))
+                .andExpect(header().string("X-Total-Count", "2"))
+                .andExpect(jsonPath("$[0].idPayment").value(ID + 1));
+        mvc.perform(MockMvcRequestBuilders.get(INCIDENTS).param("paymentMethod", "BLIK_ONLINE"))
+                .andExpect(header().string("X-Total-Count", "1"))
+                .andExpect(jsonPath("$[0].idPayment").value(ID + 1));
+        api.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void incidentReadsShareTheCheckoutIncidentSchema(@Autowired ObjectMapper json) throws Exception {
+        JsonNode docs = json.readTree(incidentMvc().perform(MockMvcRequestBuilders.get("/v3/api-docs"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        JsonNode paths = docs.path("paths");
+        String responseSchema = "/get/responses/200/content/*~1*/schema";
+
+        assertThat(paths.path(INCIDENTS).at(responseSchema + "/items/$ref").asString())
+                .isEqualTo("#/components/schemas/CheckoutIncident");
+        assertThat(paths.path(INCIDENTS + "/{id}").at(responseSchema + "/$ref").asString())
+                .isEqualTo("#/components/schemas/CheckoutIncident");
+        assertThat(docs.at("/components/schemas/CheckoutIncident/properties").propertyNames())
+                .containsExactlyInAnyOrder("idPayment", "reservationId", "reservationType", "reservationStatus",
+                        "paymentMethod", "paymentStatus", "amount", "currency", "detectedAt", "attemptCount",
+                        "paymentIntentId", "absenceAvailable", "captured", "stripeCheckoutSessionId",
+                        "checkoutHoldUntil", "checkoutReviewDueAt", "checkoutReviewReason");
+    }
+
+    private MockMvc incidentMvc() {
+        return MockMvcBuilders.webAppContextSetup(context)
+                .apply(SecurityMockMvcConfigurers.springSecurity()).build();
+    }
+
+    private void escalatePayment(Instant attemptStartedAt) {
+        Payment payment = payment();
+        payment.setCheckoutAttemptStartedAt(attemptStartedAt);
+        payment.setCheckoutNextCheckAt(null);
+        payment.setCheckoutHoldUntil(clock.instant().minusSeconds(60));
+        payment.setCheckoutReviewStartedAt(clock.instant());
+        payment.setCheckoutReviewDueAt(clock.instant().plusSeconds(3600));
+        payment.setCheckoutReviewReason("RETRY_LIMIT");
+        payments.saveAndFlush(payment);
     }
 
     private void known() {

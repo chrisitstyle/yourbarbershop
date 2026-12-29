@@ -30,7 +30,7 @@ import java.time.LocalDate;
 @RequestMapping("/admin/appointments/{type:order|guest-order}/{id}/reschedule")
 class AdminReschedulingController {
 
-    private final AdminAppointmentCommands commands;
+    private final AdminAppointmentCommandService commandService;
     private final AppointmentReschedulingService reschedulingService;
 
     /**
@@ -92,6 +92,6 @@ class AdminReschedulingController {
             @AuthenticationPrincipal UserPrincipal adminPrincipal
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(commands.move(idempotencyKey, type, id, request, adminPrincipal));
+                .body(commandService.move(idempotencyKey, type, id, request, adminPrincipal));
     }
 }

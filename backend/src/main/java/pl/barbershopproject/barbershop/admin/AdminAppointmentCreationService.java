@@ -76,7 +76,7 @@ class AdminAppointmentCreationService {
      * Locks the registered request before creating an order and completing the key
      * in the same transaction. Replay loads the current appointment by payment ID.
      *
-     * @param requestId idempotency request registered by {@link AdminAppointmentCommands}
+     * @param requestId idempotency request registered by {@link AdminAppointmentCommandService}
      * @param request validated booking data
      * @param adminPrincipal authenticated administrator
      * @return the current state of the new or previously created appointment

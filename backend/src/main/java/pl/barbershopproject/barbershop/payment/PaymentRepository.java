@@ -22,7 +22,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             """)
     List<Long> findDueCheckouts(Instant now, Pageable page);
 
-    interface CheckoutIncident {
+    /**
+     * Scalar snapshot of a reviewed payment and its linked order. The left joins retain
+     * payments with missing order data. No entity is loaded during response mapping.
+     */
+    interface CheckoutIncidentProjection {
         Long getIdPayment();
         Long getReservationId();
         String getReservationType();
@@ -34,8 +38,13 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
         Instant getDetectedAt();
         int getAttemptCount();
         String getPaymentIntentId();
+
+        /** @return whether a pending online payment meets the wait and has no known session, intent or capture */
         boolean getAbsenceAvailable();
+
+        /** @return whether the payment has a recorded payment timestamp */
         boolean getCaptured();
+
         String getStripeCheckoutSessionId();
         Instant getCheckoutHoldUntil();
         Instant getCheckoutReviewDueAt();
@@ -59,16 +68,29 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             from Payment p left join p.order o left join p.guestOrder g where p.checkoutReviewDueAt is not null
             """;
 
+    /**
+     * @param reservationId optional identifier matched against either order source
+     * @param method optional payment method
+     * @param absenceCutoff inclusive latest attempt start for manual absence confirmation
+     * @param page page and size for this query
+     * @return pending incidents ordered by intervention deadline, with payment ID breaking ties
+     */
     @Query(INCIDENT_PROJECTION + """
             and p.paymentStatus = OCZEKUJE_NA_PLATNOSC
             and (:reservationId is null or coalesce(o.idOrder, g.idGuestOrder) = :reservationId)
             and (:method is null or p.paymentMethod = :method)
             order by p.checkoutReviewDueAt, p.idPayment
             """)
-    Page<CheckoutIncident> findCheckoutIncidents(Long reservationId, PaymentMethod method, Instant absenceCutoff, Pageable page);
+    Page<CheckoutIncidentProjection> findCheckoutIncidents(
+            Long reservationId, PaymentMethod method, Instant absenceCutoff, Pageable page);
 
+    /**
+     * @param paymentId payment identifier
+     * @param absenceCutoff inclusive latest attempt start for manual absence confirmation
+     * @return a previously escalated payment regardless of its current status, if found
+     */
     @Query(INCIDENT_PROJECTION + " and p.idPayment = :paymentId")
-    Optional<CheckoutIncident> findCheckoutIncident(long paymentId, Instant absenceCutoff);
+    Optional<CheckoutIncidentProjection> findCheckoutIncident(long paymentId, Instant absenceCutoff);
 
     // A scalar snapshot avoids stale entities retained by Open EntityManager in View across a Stripe call.
     @Query("""

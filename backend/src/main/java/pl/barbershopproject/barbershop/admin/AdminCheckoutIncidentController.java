@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -19,49 +20,72 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
+import pl.barbershopproject.barbershop.admin.dto.AdminCheckoutIncidentResponseDTO;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
-import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationService;
 import pl.barbershopproject.barbershop.payment.checkout.exception.CheckoutIncidentConflictException;
 import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookService.CheckoutOutcome;
 
 import java.security.Principal;
-import java.time.Clock;
 import java.util.List;
 
+/** Administrator HTTP endpoints for inspecting and resolving Checkout incidents. */
 @RestController
 @RequestMapping("/admin/checkout-incidents")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "bearerAuth")
 public class AdminCheckoutIncidentController {
-    private final Clock clock;
-    private final PaymentRepository payments;
-    private final CheckoutAttemptStore attempts;
-    private final CheckoutReconciliationService reconciliation;
+
+    private static final String TOTAL_COUNT_HEADER = "X-Total-Count";
+
+    private final AdminCheckoutIncidentQueryService incidentQueryService;
+    private final CheckoutAttemptStore checkoutAttemptStore;
+    private final CheckoutReconciliationService reconciliationService;
 
     public record Session(@NotBlank @Pattern(regexp = "cs_[a-zA-Z0-9_]{1,250}") String sessionId) {}
     public record AbsenceEvidence(@NotBlank @Size(max = 160) String stripeSupportCase) {}
 
+    /**
+     * Lists unresolved incidents and exposes the filtered total to browser clients.
+     *
+     * @param page zero-based page index
+     * @param size maximum number of incidents on the page
+     * @param reservationId optional order identifier
+     * @param paymentMethod optional payment method filter
+     * @param response receives the total number of matching open incidents
+     * @return the requested page as a JSON array
+     */
     @GetMapping
     @Operation(summary = "List unresolved Checkout incidents by intervention deadline")
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true, description = "Open incidents matching the filters",
-            headers = @Header(name = "X-Total-Count", description = "Total number of matching open incidents"))
-    public List<PaymentRepository.CheckoutIncident> incidents(@RequestParam(defaultValue = "0") @Min(0) int page,
+            headers = @Header(name = TOTAL_COUNT_HEADER, description = "Total number of matching open incidents"))
+    public List<AdminCheckoutIncidentResponseDTO> incidents(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size,
             @RequestParam(required = false) @Min(1) Long reservationId,
-            @RequestParam(required = false) PaymentMethod paymentMethod, HttpServletResponse response) {
-        var incidents = payments.findCheckoutIncidents(reservationId, paymentMethod,
-                clock.instant().minus(CheckoutAttemptStore.ABSENCE_WAIT), PageRequest.of(page, size));
-        response.setHeader("X-Total-Count", Long.toString(incidents.getTotalElements()));
-        response.addHeader("Access-Control-Expose-Headers", "X-Total-Count");
+            @RequestParam(required = false) PaymentMethod paymentMethod,
+            HttpServletResponse response
+    ) {
+        Page<AdminCheckoutIncidentResponseDTO> incidents = incidentQueryService.findOpenIncidents(
+                reservationId, paymentMethod, PageRequest.of(page, size));
+
+        response.setHeader(TOTAL_COUNT_HEADER, Long.toString(incidents.getTotalElements()));
+        response.addHeader("Access-Control-Expose-Headers", TOTAL_COUNT_HEADER);
         return incidents.getContent();
     }
 
+    /**
+     * Reads the current payment and reservation states for an escalated payment.
+     *
+     * @param id payment identifier
+     * @return an open or previously resolved incident
+     * @throws ResponseStatusException with HTTP 404 if no incident exists for this payment
+     */
     @GetMapping("/{id}")
     @Operation(summary = "Read the current payment and reservation states for an open or previously escalated Checkout incident")
-    public PaymentRepository.CheckoutIncident detail(@PathVariable @Min(1) long id) {
-        return payments.findCheckoutIncident(id, clock.instant().minus(CheckoutAttemptStore.ABSENCE_WAIT))
+    public AdminCheckoutIncidentResponseDTO detail(@PathVariable @Min(1) long id) {
+        return incidentQueryService.findIncident(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
@@ -82,7 +106,7 @@ public class AdminCheckoutIncidentController {
     @Operation(summary = "Verify session ownership and payment in Stripe, expiring an open session after the deadline")
     public CheckoutOutcome verify(@PathVariable long id, @Valid @RequestBody Session input) {
         try {
-            return reconciliation.resolveIncident(id, input.sessionId());
+            return reconciliationService.resolveIncident(id, input.sessionId());
         } catch (CheckoutIncidentConflictException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
         }
@@ -92,7 +116,7 @@ public class AdminCheckoutIncidentController {
     @Operation(summary = "Record Stripe Support confirmation that no payable session or charge exists; minimum wait 48h")
     public void confirmAbsence(@PathVariable long id, @Valid @RequestBody AbsenceEvidence input, Principal principal) {
         try {
-            attempts.confirmNoSession(id, principal.getName(), input.stripeSupportCase());
+            checkoutAttemptStore.confirmNoSession(id, principal.getName(), input.stripeSupportCase());
         } catch (CheckoutIncidentConflictException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
         }
