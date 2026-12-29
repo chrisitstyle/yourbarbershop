@@ -6,7 +6,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -25,9 +24,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
 import pl.barbershopproject.barbershop.appointment.dto.AdminAppointmentAvailabilityResponse;
-import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
-import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
-import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 
@@ -35,32 +31,35 @@ import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 
+/** HTTP endpoints for administrator bookings and their availability and customer previews. */
 @RestController
 @RequestMapping("/admin/appointments")
 @RequiredArgsConstructor
 public class AdminAppointmentCreationController {
-    private final AppointmentAvailabilityService availability;
-    private final AdminAppointmentCreationService creation;
-    private final IdempotencyRequestManager idempotency;
-    private final IdempotencyRequestHasher hasher;
-    private final IdempotencyRetryExecutor retry;
 
-    /** Creates a registered or guest visit through December 31 of next year in Europe/Warsaw, inclusive. */
+    private final AdminAppointmentCommands commands;
+    private final AppointmentAvailabilityService availabilityService;
+    private final AdminAppointmentCreationService creationService;
+
+    /**
+     * Books a visit through December 31 of next year in Europe/Warsaw, inclusive.
+     *
+     * @param request service, start, customer and confirmation preference
+     * @param key idempotency key supplied by the administrator
+     * @param admin authenticated administrator
+     * @return the booking and its calendar location, including on replay
+     */
     @Operation(summary = "Book a customer or guest visit on the five-minute grid")
     @ApiResponse(responseCode = "201", description = "Appointment created or replayed")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
-    @CacheEvict(value = "guestOrders", allEntries = true, condition = "#request.customer().type().name() == 'GUEST'")
     public ResponseEntity<AdminAppointmentCreationService.CreatedAppointment> create(
             @Valid @RequestBody AdminAppointmentCreationRequest request,
             @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String key,
             @AuthenticationPrincipal UserPrincipal admin
     ) {
-        var customer = request.customer();
-        String hash = hasher.hash(request.offerId(), request.start(), request.sendConfirmation(),
-                customer.type(), customer.userId(), customer.firstName(), customer.lastName(), customer.phone(), customer.email());
-        long requestId = retry.executeWithCollisionRetry(() -> idempotency.registerAdminAppointment(key, hash, admin.userId()));
-        var created = creation.create(requestId, request, admin);
+        var created = commands.create(key, request, admin);
+
         return ResponseEntity.created(URI.create("/admin/appointments/calendar/" + created.id().replace(':', '/')))
                 .cacheControl(CacheControl.noStore()).body(created);
     }
@@ -82,16 +81,21 @@ public class AdminAppointmentCreationController {
             @RequestParam(defaultValue = "false") boolean includeNext
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(availability.adminAvailability(offerId, date, includeNext));
+                .body(availabilityService.adminAvailability(offerId, date, includeNext));
     }
 
+    /** Finds registered customers by name or email without exposing their full addresses. */
     @PostMapping("/customers/search")
-    public ResponseEntity<List<AdminAppointmentCreationService.CustomerMatch>> search(@Valid @RequestBody CustomerSearch request) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(creation.searchCustomers(request.query()));
+    public ResponseEntity<List<AdminAppointmentCreationService.CustomerMatch>> search(
+            @Valid @RequestBody CustomerSearch request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(creationService.searchCustomers(request.query()));
     }
 
     record CustomerSearch(@NotBlank @Size(min = 2, max = 128) String query) {}
 
+    /** Returns the same client error for unreadable and invalid request bodies. */
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentNotValidException.class})
     public ProblemDetail invalidRequest() {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid administrator appointment request");

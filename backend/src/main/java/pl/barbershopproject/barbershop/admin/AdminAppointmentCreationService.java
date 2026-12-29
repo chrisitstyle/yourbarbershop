@@ -61,6 +61,16 @@ class AdminAppointmentCreationService {
 
     record CustomerMatch(long id, String displayName, String maskedEmail, boolean canNotify) {}
 
+    /**
+     * Locks the registered request before creating an order and completing the key
+     * in the same transaction. Replay loads the current appointment by payment ID.
+     *
+     * @param requestId idempotency request registered by {@link AdminAppointmentCommands}
+     * @param request validated booking data
+     * @param admin authenticated administrator
+     * @return the current state of the new or previously created appointment
+     * @throws NoSuchElementException if the registered customer or original payment is missing
+     */
     @Transactional
     @RetryOnDeadlock
     public CreatedAppointment create(long requestId, AdminAppointmentCreationRequest request, UserPrincipal admin) {

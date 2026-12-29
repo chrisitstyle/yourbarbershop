@@ -14,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,6 +32,8 @@ import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.email.AppointmentRescheduledEvent;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
+import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
+import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
@@ -42,6 +45,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -143,6 +147,168 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         throw new AssertionError("Stream closed before change");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void adminCommandsAcceptLegacyKeysAndKeepDistinctReplaySemantics(
+            boolean guest, @Autowired IdempotencyRequestHasher hasher, @Autowired IdempotencyRequestManager requests)
+            throws Exception {
+        String orderType = guest ? "guest-order" : "order";
+        String customer = guest ? GUEST : registered();
+        String body = payload("09:05", customer, false);
+        String key = "legacy-admin-key";
+
+        // Use the pre-extraction field order and the same key in two independent operation scopes.
+        LocalDateTime start = monday.atTime(9, 5);
+        String creationHash = guest
+                ? hasher.hash(offerId, start, false, "GUEST", null, "Alicja", "Kowal", "500600700", null)
+                : hasher.hash(offerId, start, false, "REGISTERED", customerId, null, null, null, null);
+        requests.registerAdminAppointment(key, creationHash, adminId);
+
+        String location = mvc.perform(create(key, body).with(admin()))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.start").value(monday + "T09:05:00"))
+                .andReturn().getResponse().getHeader("Location");
+
+        long orderId = guest ? units().getFirst().guestId() : units().getFirst().orderId();
+        assertThat(location).isEqualTo(PATH + "/calendar/" + orderType + "/" + orderId);
+
+        String path = PATH + "/" + orderType + "/" + orderId + "/reschedule";
+        String moveHash = hasher.hash(orderType, orderId, monday.atTime(10, 5), 0L, false);
+        requests.registerRescheduling(key, moveHash, adminId);
+
+        String moved = mvc.perform(move(path, key, "10:05", 0, false).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.version").value(1))
+                .andReturn().getResponse().getContentAsString();
+
+        mvc.perform(move(path, "later-move", "11:05", 1, false).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+        List<Unit> finalUnits = units();
+
+        // Creation reads the current appointment, whereas a move replays the original JSON.
+        mvc.perform(create(key, body).with(admin()))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", location))
+                .andExpect(jsonPath("$.start").value(monday + "T11:05:00"));
+
+        mvc.perform(move(path, key, "10:05", 0, false).with(admin()))
+                .andExpect(status().isOk()).andExpect(content().json(moved));
+
+        mvc.perform(move(path, key, "10:05", 0, true).with(admin())).andExpect(status().isConflict());
+
+        assertThat(units()).hasSize(9).isEqualTo(finalUnits);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment", Long.class)).isOne();
+        assertThat(jdbc.queryForList("""
+                SELECT request_hash FROM idempotency_request
+                WHERE idempotency_key = ? AND owner_user_id = ? AND status = 'COMPLETED'
+                """, String.class, key, adminId)).containsExactlyInAnyOrder(creationHash, moveHash);
+        verifyNoInteractions(email);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void guestCacheIsClearedForGuestCreationAndAllMovesIncludingReplay(boolean guest) throws Exception {
+        Cache guestOrders = Objects.requireNonNull(cacheManager.getCache("guestOrders"));
+        String key = "admin-guest-cache";
+        String body = payload("09:05", guest ? GUEST : registered(), false);
+
+        primeGuestCache(guestOrders, key, "before-create");
+        String location = mvc.perform(create(key, body).with(admin()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        assertGuestCache(guestOrders, key, guest ? null : "before-create");
+
+        String path = location.replace("/calendar/", "/") + "/reschedule";
+        primeGuestCache(guestOrders, key, "before-move");
+        mvc.perform(move(path, key, "10:05", 0, false).with(admin())).andExpect(status().isOk());
+        assertGuestCache(guestOrders, key, null);
+
+        primeGuestCache(guestOrders, key, "before-later-move");
+        mvc.perform(move(path, "later-move", "11:05", 1, false).with(admin())).andExpect(status().isOk());
+        assertGuestCache(guestOrders, key, null);
+
+        primeGuestCache(guestOrders, key, "before-replay");
+        mvc.perform(create(key, body).with(admin())).andExpect(status().isCreated());
+        assertGuestCache(guestOrders, key, guest ? null : "before-replay");
+
+        primeGuestCache(guestOrders, key, "before-move-replay");
+        mvc.perform(move(path, key, "10:05", 0, false).with(admin())).andExpect(status().isOk());
+        assertGuestCache(guestOrders, key, null);
+
+        primeGuestCache(guestOrders, key, "before-conflict");
+        mvc.perform(move(path, key, "10:05", 0, true).with(admin())).andExpect(status().isConflict());
+        assertGuestCache(guestOrders, key, "before-conflict");
+        guestOrders.evictIfPresent(key);
+    }
+
+    private void primeGuestCache(Cache cache, String key, String marker) {
+        cache.put(key, marker);
+        assertGuestCache(cache, key, marker);
+    }
+
+    private void assertGuestCache(Cache cache, String key, String expected) {
+        // Spring Data Redis may defer both writes and cache-wide eviction.
+        await().atMost(3, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(cache.get(key, String.class)).isEqualTo(expected));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"expectedVersion\":0}",
+            "{\"newStart\":\"2026-02-02T09:05:00\"}",
+            "{\"newStart\":\"2026-02-02T09:05:00\",\"expectedVersion\":-1}"
+    })
+    void invalidMoveIsRejectedBeforeKeyRegistration(String body) throws Exception {
+        mvc.perform(post(PATH + "/order/1/reschedule").with(admin())
+                        .header("Idempotency-Key", "invalid-move")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_request", Integer.class)).isZero();
+    }
+
+    @Test
+    void moveRequiresAdministratorAndAValidKeyBeforeRegistration() throws Exception {
+        String path = PATH + "/order/1/reschedule";
+
+        mvc.perform(move(path, "anonymous", "10:05", 0)).andExpect(status().isUnauthorized());
+        mvc.perform(move(path, "customer", "10:05", 0).with(customer())).andExpect(status().isForbidden());
+        mvc.perform(move(path, " ", "10:05", 0).with(admin())).andExpect(status().isBadRequest());
+        mvc.perform(create(" ", payload("09:05", GUEST, false)).with(admin())).andExpect(status().isBadRequest());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_request", Integer.class)).isZero();
+    }
+
+    @Test
+    void commandOpenApiKeepsRequestAndResponseSchemas(@Autowired ObjectMapper json) throws Exception {
+        JsonNode docs = json.readTree(mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        JsonNode paths = docs.path("paths");
+        JsonNode schemas = docs.path("components").path("schemas");
+
+        JsonNode creation = paths.path(PATH).path("post");
+        JsonNode move = paths.path(PATH + "/{type}/{id}/reschedule").path("post");
+
+        assertThat(creation.at("/requestBody/content/application~1json/schema/$ref").asString())
+                .isEqualTo("#/components/schemas/AdminAppointmentCreationRequest");
+        assertThat(creation.at("/responses/201/content/*~1*/schema/$ref").asString())
+                .isEqualTo("#/components/schemas/CreatedAppointment");
+        assertThat(move.at("/requestBody/content/application~1json/schema/$ref").asString())
+                .isEqualTo("#/components/schemas/Request");
+        assertThat(move.at("/responses/200/content/*~1*/schema/$ref").asString())
+                .isEqualTo("#/components/schemas/Result");
+
+        JsonNode request = schemas.path("Request");
+        assertThat(request.path("properties").propertyNames())
+                .containsExactlyInAnyOrder("newStart", "expectedVersion", "sendNotification");
+        assertThat(request.path("required").values()).extracting(JsonNode::asString)
+                .containsExactlyInAnyOrder("newStart", "expectedVersion");
+        assertThat(request.at("/properties/newStart/format").asString()).isEqualTo("date-time");
+        assertThat(request.at("/properties/expectedVersion/format").asString()).isEqualTo("int64");
+        assertThat(request.at("/properties/sendNotification/type").asString()).isEqualTo("boolean");
+    }
+
     @Test
     void guestWithoutEmailUsesRealDurationBufferAndDurableKey() throws Exception {
         var body = payload("09:05", GUEST, true);
@@ -175,7 +341,7 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     @Test
     void registeredConfirmationIsSentOnceAndHoursRespectSurfaceGrid() throws Exception {
         var body = payload("10:05", registered(), true);
-        var orders = java.util.Objects.requireNonNull(cacheManager.getCache("orders"));
+        var orders = Objects.requireNonNull(cacheManager.getCache("orders"));
         orders.put("cached-before-admin-creation", "stale");
         mvc.perform(create("registered", body).with(admin())).andExpect(status().isCreated());
         assertThat(orders.get("cached-before-admin-creation")).isNull();

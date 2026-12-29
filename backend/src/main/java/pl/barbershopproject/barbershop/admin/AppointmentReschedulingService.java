@@ -1,15 +1,21 @@
 package pl.barbershopproject.barbershop.admin;
 
-import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
-import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent.Kind;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import pl.barbershopproject.barbershop.appointment.*;
+import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
+import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
+import pl.barbershopproject.barbershop.appointment.AppointmentCalendarService;
+import pl.barbershopproject.barbershop.appointment.AppointmentReschedulingContext;
+import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
+import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
+import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent.Kind;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
@@ -29,9 +35,11 @@ import java.time.LocalDateTime;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 
+/** Reads move previews and applies registered moves in separate service transactions. */
 @Service
 @RequiredArgsConstructor
 class AppointmentReschedulingService {
+
     private final AppointmentCalendarService calendarService;
     private final AppointmentAvailabilityService availability;
     private final AppointmentReservation reservation;
@@ -68,7 +76,10 @@ class AppointmentReschedulingService {
     /**
      * Moves the locked order and its units atomically, or replays the original result.
      * A missing user or email only suppresses the optional after-commit notification.
-     * @param requestId registered idempotency request
+     * The request lock precedes payment and order locks. Replay returns the stored JSON
+     * before checking the current version or producing any new side effects.
+     *
+     * @param requestId idempotency request registered by {@link AdminAppointmentCommands}
      * @param type registered or guest order source
      * @param id order key within that source
      * @param request proposed start, expected version and notification preference
@@ -81,9 +92,12 @@ class AppointmentReschedulingService {
      */
     @Transactional
     @RetryOnDeadlock
-    public Result move(long requestId, String type, long id, AdminReschedulingController.Request request, UserPrincipal admin) {
+    public Result move(
+            long requestId, String type, long id, AdminReschedulingRequest request, UserPrincipal admin) {
         String replay = idempotency.lockRescheduling(requestId);
-        if (replay != null) return json.readValue(replay, Result.class);
+        if (replay != null) {
+            return json.readValue(replay, Result.class);
+        }
 
         boolean registered = type.equals("order");
         var payment = (registered ? payments.findForUpdateByOrder_IdOrder(id)
@@ -91,9 +105,13 @@ class AppointmentReschedulingService {
         OrderUpdateTarget order = registered ? orders.findForUpdateByIdOrder(id).orElseThrow()
                 : guests.findForUpdateByIdGuestOrder(id).orElseThrow();
         ReschedulingPolicy.checkVersion(order, request.expectedVersion());
-        var previous = order.getVisitDate();
-        var start = request.newStart();
-        if (previous.equals(start)) throw new IllegalArgumentException("Unchanged appointment time");
+
+        LocalDateTime previous = order.getVisitDate();
+        LocalDateTime start = request.newStart();
+        if (previous.equals(start)) {
+            throw new IllegalArgumentException("Unchanged appointment time");
+        }
+
         reservation.updateAdminSlots(order, start, order.getOrderStatus(), false);
         AppointmentCalendarChangedEvent.track(events, order, Kind.RESCHEDULED);
         order.setVisitDate(start);
