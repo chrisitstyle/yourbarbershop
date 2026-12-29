@@ -6,12 +6,16 @@ import java.time.temporal.ChronoUnit;
 /**
  * Half-open salon dates whose two midnight parameters can be bound to MySQL DATETIME.
  * Storage bounds also apply to historical queries, independently of the booking horizon.
+ *
+ * @param from first included salon date
+ * @param toExclusive first excluded salon date
  */
 record AppointmentDateRange(LocalDate from, LocalDate toExclusive) {
     private static final LocalDate FIRST_SQL_DATE = LocalDate.of(1000, 1, 1);
     private static final LocalDate LAST_SQL_DATE = LocalDate.of(9999, 12, 31);
     private static final int MAX_CALENDAR_DAYS = 42;
 
+    /** @throws IllegalArgumentException for missing, empty, reversed or unbindable bounds */
     AppointmentDateRange {
         if (from == null || toExclusive == null || !from.isBefore(toExclusive)
                 || from.isBefore(FIRST_SQL_DATE) || toExclusive.isAfter(LAST_SQL_DATE)) {

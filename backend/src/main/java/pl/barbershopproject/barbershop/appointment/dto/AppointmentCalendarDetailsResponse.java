@@ -39,7 +39,7 @@ public record AppointmentCalendarDetailsResponse(
 ) {
     /** Distinguishes orders whose numeric IDs may coincide. */
     public enum CustomerType {
-        /** Order associated with a registered account. */
+        /** Registered order, even when the account link is missing. */
         REGISTERED,
         /** Order placed for a guest. */
         GUEST

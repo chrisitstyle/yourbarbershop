@@ -17,12 +17,15 @@ import java.util.stream.Stream;
 @Component
 @RequiredArgsConstructor
 final class AppointmentTimeRules {
+
+    /** Duration of one occupied unit and alignment of opening hours, independent of customer start spacing. */
     static final int SLOT_UNIT_MINUTES = 5;
 
     /** Customers start on quarter hours. Administrators and retained starts may use every slot boundary. */
     @RequiredArgsConstructor
     enum StartGrid {
-        CUSTOMER(15), SLOT(SLOT_UNIT_MINUTES);
+        CUSTOMER(15),
+        SLOT(SLOT_UNIT_MINUTES);
 
         final int stepMinutes;
 
@@ -47,7 +50,7 @@ final class AppointmentTimeRules {
      * Rounds opening up to the first grid boundary and excludes closing.
      * Elapsed and unavailable starts still belong in the daily view.
      */
-    Stream<LocalDateTime> candidateStarts(LocalDate date, StartGrid grid) {
+    Stream<LocalDateTime> candidateStarts(LocalDate date, StartGrid startGrid) {
         var openingHours = openingHoursService.hoursFor(date);
         if (openingHours.closed()) {
             return Stream.empty();
@@ -55,15 +58,15 @@ final class AppointmentTimeRules {
 
         LocalDateTime opening = date.atTime(openingHours.open());
         LocalDateTime closing = date.atTime(openingHours.close());
-        LocalDateTime first = opening.plusMinutes(grid.minutesToBoundary(opening));
-        return Stream.iterate(first, start -> start.isBefore(closing), start -> start.plusMinutes(grid.stepMinutes));
+        LocalDateTime first = opening.plusMinutes(startGrid.minutesToBoundary(opening));
+        return Stream.iterate(first, start -> start.isBefore(closing), start -> start.plusMinutes(startGrid.stepMinutes));
     }
 
     /** Returns feasible starts in chronological order, including overlapping alternatives. */
     Stream<LocalDateTime> availableStarts(LocalDate date, int occupiedMinutes, LocalDateTime now,
-                                         Set<LocalDateTime> occupied, StartGrid grid) {
-        return candidateStarts(date, grid)
-                .filter(start -> isAvailable(start, occupiedMinutes, now, occupied, grid));
+                                         Set<LocalDateTime> occupiedStarts, StartGrid startGrid) {
+        return candidateStarts(date, startGrid)
+                .filter(start -> isAvailable(start, occupiedMinutes, now, occupiedStarts, startGrid));
     }
 
     /**
@@ -91,17 +94,17 @@ final class AppointmentTimeRules {
      * Requires a strictly future, minute-exact start on the requested grid.
      * The service and buffer must fit in one opening interval, possibly ending at closing.
      */
-    boolean fitsSchedule(LocalDateTime start, int occupiedMinutes, LocalDateTime now, StartGrid grid) {
-        return start.isAfter(now) && grid.minutesToBoundary(start) == 0
+    boolean fitsSchedule(LocalDateTime start, int occupiedMinutes, LocalDateTime now, StartGrid startGrid) {
+        return start.isAfter(now) && startGrid.minutesToBoundary(start) == 0
                 && start.getSecond() == 0 && start.getNano() == 0
                 && openingHoursService.isWithinOpeningHours(start, start.plusMinutes(occupiedMinutes));
     }
 
     /** Checks the schedule and the supplied snapshot of occupied unit starts without modifying it. */
     boolean isAvailable(LocalDateTime start, int occupiedMinutes, LocalDateTime now,
-                        Set<LocalDateTime> occupied, StartGrid grid) {
-        return fitsSchedule(start, occupiedMinutes, now, grid)
-                && unitStarts(start, occupiedMinutes).noneMatch(occupied::contains);
+                        Set<LocalDateTime> occupiedStarts, StartGrid startGrid) {
+        return fitsSchedule(start, occupiedMinutes, now, startGrid)
+                && unitStarts(start, occupiedMinutes).noneMatch(occupiedStarts::contains);
     }
 
     /**

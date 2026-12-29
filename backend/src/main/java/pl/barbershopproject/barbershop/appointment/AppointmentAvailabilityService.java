@@ -63,14 +63,15 @@ public class AppointmentAvailabilityService {
         if (date.isBefore(now.toLocalDate())) {
             throw new IllegalArgumentException("Data wizyty nie może być przeszła");
         }
+
         Offer offer = offerQuery.getRequiredOffer(offerId);
         boolean closed = appointmentTimeRules.isClosed(date);
         Set<LocalDateTime> occupiedStarts = closed ? Set.of() : loadOccupiedStarts(date, date.plusDays(1));
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
-        List<AppointmentSlotResponse> dailySlots = buildDailySlots(
-                date, occupiedMinutes, now, occupiedStarts, StartGrid.CUSTOMER);
+        DailySlots dailySlots = buildDailySlots(date, occupiedMinutes, now, occupiedStarts, StartGrid.CUSTOMER);
+
         return new AppointmentAvailabilityResponse(offerId, date, BUSINESS_ZONE.getId(),
-                StartGrid.CUSTOMER.stepMinutes, closed, dailySlots);
+                StartGrid.CUSTOMER.stepMinutes, closed, dailySlots.slots());
     }
 
     /**
@@ -90,20 +91,26 @@ public class AppointmentAvailabilityService {
         if (date.isBefore(now.toLocalDate()) || (includeNext && offerId == null)) {
             throw new IllegalArgumentException("Invalid appointment availability date or offer");
         }
+
         Offer offer = offerId == null ? null : offerQuery.getRequiredOffer(offerId);
         int occupiedMinutes = offer == null ? SLOT_UNIT_MINUTES
                 : AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
+
         boolean closed = appointmentTimeRules.isClosed(date);
         LocalDate searchEndExclusive = includeNext ? nearestSearchEndExclusive(date, bookingWindow) : date.plusDays(1);
         Set<LocalDateTime> occupiedStarts = !includeNext && closed
                 ? Set.of() : loadOccupiedStarts(date, searchEndExclusive);
-        List<AppointmentSlotResponse> dailySlots = buildDailySlots(
-                date, occupiedMinutes, now, occupiedStarts, StartGrid.SLOT);
-        LocalDateTime nearestAvailableStart = includeNext
-                ? firstAvailableStart(date, searchEndExclusive, occupiedMinutes, now, occupiedStarts, StartGrid.SLOT)
-                : null;
+
+        DailySlots dailySlots = buildDailySlots(date, occupiedMinutes, now, occupiedStarts, StartGrid.SLOT);
+        LocalDateTime nearestAvailableStart = includeNext ? dailySlots.firstAvailableStart() : null;
+
+        if (includeNext && nearestAvailableStart == null) {
+            nearestAvailableStart = firstAvailableStart(date.plusDays(1), searchEndExclusive,
+                    occupiedMinutes, now, occupiedStarts, StartGrid.SLOT);
+        }
+
         return new AdminAppointmentAvailabilityResponse(offerId, date, BUSINESS_ZONE.getId(),
-                StartGrid.SLOT.stepMinutes, closed, dailySlots, toStartResponse(nearestAvailableStart));
+                StartGrid.SLOT.stepMinutes, closed, dailySlots.slots(), toStartResponse(nearestAvailableStart));
     }
 
     /**
@@ -215,17 +222,33 @@ public class AppointmentAvailabilityService {
         return searchEndExclusive.isBefore(horizonEndExclusive) ? searchEndExclusive : horizonEndExclusive;
     }
 
-    /** Keeps unavailable grid times in the response for both customer and administrator previews. */
-    private List<AppointmentSlotResponse> buildDailySlots(
+    /**
+     * @param slots all daily candidates in chronological order, including unavailable times
+     * @param firstAvailableStart earliest feasible start before formatting, or null if none fit
+     */
+    private record DailySlots(List<AppointmentSlotResponse> slots, LocalDateTime firstAvailableStart) {}
+
+    /** Evaluate each candidate once so a nearest-start search can resume on the following day. */
+    private DailySlots buildDailySlots(
             LocalDate date, int occupiedMinutes, LocalDateTime now,
             Set<LocalDateTime> occupiedStarts, StartGrid startGrid) {
-        return appointmentTimeRules.candidateStarts(date, startGrid)
-                .map(start -> {
-                    boolean available = appointmentTimeRules.isAvailable(
-                            start, occupiedMinutes, now, occupiedStarts, startGrid);
-                    return new AppointmentSlotResponse(start.toLocalTime().toString(), available);
-                })
-                .toList();
+        var slots = new ArrayList<AppointmentSlotResponse>();
+        LocalDateTime firstAvailableStart = null;
+        var candidates = appointmentTimeRules.candidateStarts(date, startGrid).iterator();
+
+        while (candidates.hasNext()) {
+            LocalDateTime start = candidates.next();
+            boolean available = appointmentTimeRules.isAvailable(
+                    start, occupiedMinutes, now, occupiedStarts, startGrid);
+
+            if (available && firstAvailableStart == null) {
+                firstAvailableStart = start;
+            }
+
+            slots.add(new AppointmentSlotResponse(start.toLocalTime().toString(), available));
+        }
+
+        return new DailySlots(List.copyOf(slots), firstAvailableStart);
     }
 
     /**
@@ -258,6 +281,7 @@ public class AppointmentAvailabilityService {
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(context.durationMinutes(), context.bufferMinutes());
         var availableStarts = new ArrayList<LocalDateTime>();
         LocalDateTime nearestAvailableStart = null;
+
         // A nearest-start search may continue beyond the requested range without extending the response list.
         for (LocalDate day = fromInclusive; day.isBefore(searchRange.toExclusive()); day = day.plusDays(1)) {
             List<LocalDateTime> dailyAvailableStarts = appointmentTimeRules

@@ -24,6 +24,8 @@ public record AppointmentCalendarSearchRequest(
         @Size(max = 32) String paymentStatus, @Size(max = 32) String paymentMethod,
         @Size(max = 255) String serviceName
 ) {
+
+    /** Only an explicit true includes cancelled appointments when the filter is optional. */
     public AppointmentCalendarSearchRequest {
         includeCancelled = Boolean.TRUE.equals(includeCancelled);
     }

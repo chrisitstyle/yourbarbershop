@@ -19,7 +19,10 @@ import java.sql.SQLException;
 @Retention(RetentionPolicy.RUNTIME)
 @Retryable(predicate = RetryOnDeadlock.MySqlDeadlock.class, maxRetries = 1, delay = 25)
 public @interface RetryOnDeadlock {
+
+    /** Matches MySQL error 1213 anywhere in the cause chain only after leaving the transaction. */
     class MySqlDeadlock implements MethodRetryPredicate {
+
         @Override
         public boolean shouldRetry(Method method, Throwable failure) {
             if (TransactionSynchronizationManager.isActualTransactionActive()) {

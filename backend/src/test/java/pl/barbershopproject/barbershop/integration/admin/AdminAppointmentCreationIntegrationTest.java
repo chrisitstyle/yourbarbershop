@@ -908,6 +908,27 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void adminSearchFromClosedSundayReadsOfferAndOccupancyOnce(@Autowired TransactionTemplate transactions) {
+        LocalDate sunday = monday.minusDays(1);
+
+        transactions.executeWithoutResult(transaction -> {
+            long before = selectCount();
+
+            assertDoesNotThrow(() -> mvc.perform(get(PATH + "/availability").with(admin())
+                            .param("date", sunday.toString())
+                            .param("offerId", Long.toString(offerId))
+                            .param("includeNext", "true"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.closed").value(true))
+                    .andExpect(jsonPath("$.slots").isEmpty())
+                    .andExpect(jsonPath("$.nearest.date").value(monday.toString()))
+                    .andExpect(jsonPath("$.nearest.time").value("09:00")));
+
+            assertThat(selectCount() - before).isEqualTo(2);
+        });
+    }
+
+    @Test
     void movePreviewReadsDetailsAndOccupiedStartsOnce(@Autowired TransactionTemplate transactions) throws Exception {
         String path = booked("09:05", registered());
         booked("11:00", GUEST);

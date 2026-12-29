@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.appointment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentSlotResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentStartResponse;
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Day;
@@ -56,6 +57,34 @@ class AppointmentAvailabilityServiceTest {
         assertThat(customer.slots()).noneMatch(AppointmentSlotResponse::available);
         assertThat(admin.slots()).filteredOn(AppointmentSlotResponse::available)
                 .containsExactly(new AppointmentSlotResponse("09:05", true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 89, 90, 91})
+    void adminSearchIncludesTheDisplayedDayAndStopsAfterNinetyDays(int firstFreeDay) {
+        var firstDate = LocalDate.of(2026, 12, 28);
+        LocalDate firstFreeDate = firstDate.plusDays(firstFreeDay - 1L);
+        var days = new EnumMap<DayOfWeek, SalonOpeningHoursProperties.DayHours>(DayOfWeek.class);
+        for (DayOfWeek weekday : DayOfWeek.values()) {
+            days.put(weekday, new SalonOpeningHoursProperties.DayHours(false, of(9, 5), of(9, 10)));
+        }
+
+        var schedule = new SalonOpeningHoursService(new SalonOpeningHoursProperties(days));
+        var slotRepository = mock(AppointmentSlotRepository.class);
+        var offerQuery = mock(OfferQuery.class);
+        when(offerQuery.getRequiredOffer(1L)).thenReturn(Offer.builder().durationMinutes(5).bufferMinutes(0).build());
+        when(slotRepository.occupiedStartsBetween(any(), any()))
+                .thenReturn(firstDate.datesUntil(firstFreeDate).map(date -> date.atTime(9, 5)).toList());
+
+        var availability = new AppointmentAvailabilityService(
+                slotRepository, new AppointmentTimeRules(schedule), offerQuery, appointmentBookingPolicy);
+
+        var preview = availability.adminAvailability(1L, firstDate, true);
+
+        assertThat(preview.slots()).containsExactly(new AppointmentSlotResponse("09:05", firstFreeDay == 1));
+        assertThat(preview.nearest()).isEqualTo(firstFreeDay <= 90
+                ? new AppointmentStartResponse(firstFreeDate, "09:05") : null);
+        verify(slotRepository).occupiedStartsBetween(firstDate.atStartOfDay(), firstDate.plusDays(90).atStartOfDay());
     }
 
     @ParameterizedTest

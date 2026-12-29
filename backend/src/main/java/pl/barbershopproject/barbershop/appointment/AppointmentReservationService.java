@@ -16,8 +16,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Coordinates slot changes inside the caller's order transaction. Existing appointments
- * are locked by the caller (payment, then order) before the store locks their units.
+ * Coordinates unit changes within the transaction and locking protocol of {@link AppointmentReservation}.
  * Only a timestamp collision becomes a business conflict. Other failures propagate
  * to the transaction boundary for rollback and, where applicable, deadlock retry.
  */
@@ -46,9 +45,11 @@ class AppointmentReservationService implements AppointmentReservation {
         if (start == null) {
             throw new IllegalArgumentException("Termin wizyty jest wymagany");
         }
+
         bookingWindow.validateBookingDate(start.toLocalDate());
         List<LocalDateTime> unitStarts = validatedUnitStarts(
                 start, order.getBookedOffer(), startGrid, bookingWindow.now());
+
         try {
             appointmentSlotStore.insert(AppointmentSlotOwner.of(order), unitStarts);
         } catch (AppointmentSlotStore.UnitConflict conflict) {
@@ -69,6 +70,7 @@ class AppointmentReservationService implements AppointmentReservation {
             String restriction = ReschedulingPolicy.restriction(
                     order.getOrderStatus(), order.getVisitDate(), bookingWindow.now(),
                     payment.getPaymentMethod(), payment.getPaymentStatus(), hasRefund);
+
             if (restriction != null) {
                 throw new ReschedulingPolicy.Conflict(restriction);
             }
@@ -112,9 +114,11 @@ class AppointmentReservationService implements AppointmentReservation {
                                                     StartGrid startGrid, LocalDateTime now) {
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(
                 bookedOffer.getDurationMinutes(), bookedOffer.getBufferMinutes());
+
         if (!appointmentTimeRules.fitsSchedule(start, occupiedMinutes, now, startGrid)) {
             throw new IllegalArgumentException("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
         }
+
         return AppointmentTimeRules.unitStarts(start, occupiedMinutes).toList();
     }
 }

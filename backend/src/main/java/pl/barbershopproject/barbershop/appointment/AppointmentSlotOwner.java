@@ -7,9 +7,13 @@ import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 /**
  * Identifies an appointment for both move previews and slot writes.
  * Exactly one order key is present, since the two tables can assign the same numeric ID.
+ *
+ * @param orderId registered order key, null for a guest
+ * @param guestOrderId guest order key, null for a registered order
  */
 record AppointmentSlotOwner(Long orderId, Long guestOrderId) {
 
+    /** @throws IllegalArgumentException if both keys or neither key are supplied */
     AppointmentSlotOwner {
         if ((orderId == null) == (guestOrderId == null)) {
             throw new IllegalArgumentException("Exactly one appointment order ID is required");

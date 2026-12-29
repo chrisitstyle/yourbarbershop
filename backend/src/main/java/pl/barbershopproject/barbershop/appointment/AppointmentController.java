@@ -10,20 +10,27 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentAvailabilityResponse;
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
 
+/** Public, read-only previews for a selected service in the salon time zone. */
 @RestController
 @RequiredArgsConstructor
 public class AppointmentController {
-    private final AppointmentAvailabilityService availability;
+
+    private final AppointmentAvailabilityService availabilityService;
 
     /**
+     * Lists daily capacity and optionally searches beyond the displayed month.
+     *
      * @param offerId service to book
      * @param month salon month up to and including December of next year
-     * @param includeNext search at most 90 days from today in the current salon month
+     * @param includeNext search up to 90 days including today, permitted only when requesting the current month
      * @return counts and capacity for each day, plus the optional nearest start
+     * @throws IllegalArgumentException for an unsupported month or nearest-start request
+     * @throws OfferNotFoundException if the service does not exist
      */
     @Operation(summary = "Monthly public availability summary for one service",
             description = "From the current salon month through December of next year, inclusive. "
@@ -35,13 +42,17 @@ public class AppointmentController {
             @RequestParam @Positive long offerId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
             @RequestParam(defaultValue = "false") boolean includeNext) {
-        return availability.monthlyAvailability(offerId, month, includeNext);
+        return availabilityService.monthlyAvailability(offerId, month, includeNext);
     }
 
     /**
+     * Lists quarter-hour candidates, including unavailable starts.
+     *
      * @param offerId selected service
      * @param date salon-local day through December 31 of next year in Europe/Warsaw, inclusive
      * @return customer starts rechecked at booking time
+     * @throws IllegalArgumentException for a past day or a day beyond the booking horizon
+     * @throws OfferNotFoundException if the service does not exist
      */
     @Operation(summary = "List salon-local starts for a service. Availability is rechecked when booking.",
             description = "Available through December 31 of next year in Europe/Warsaw, inclusive.")
@@ -51,6 +62,6 @@ public class AppointmentController {
     public AppointmentAvailabilityResponse availability(
             @RequestParam @Positive long offerId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return availability.availability(offerId, date);
+        return availabilityService.availability(offerId, date);
     }
 }

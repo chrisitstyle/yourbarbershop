@@ -16,16 +16,29 @@ public class SalonOpeningHoursService {
 
     private final SalonOpeningHoursProperties properties;
 
+    /**
+     * Looks up the weekly schedule without applying the booking horizon.
+     *
+     * @param date calendar date in the salon time zone
+     * @return the recurring hours for its weekday, including an explicit closure
+     */
     public DayHours hoursFor(LocalDate date) {
         return properties.days().get(date.getDayOfWeek());
     }
 
-    /** Checks a non-empty interval including any buffer. The end may equal closing time. */
+    /**
+     * Checks only the opening interval, independently of grid alignment and occupancy.
+     *
+     * @param start salon-local visit start
+     * @param end end of service including any buffer
+     * @return true for a non-empty interval contained in one open day, including an end at closing
+     */
     public boolean isWithinOpeningHours(LocalDateTime start, LocalDateTime end) {
         LocalDate date = start.toLocalDate();
-        DayHours hours = hoursFor(date);
-        return !hours.closed() && start.isBefore(end)
-                && !start.isBefore(date.atTime(hours.open()))
-                && !end.isAfter(date.atTime(hours.close()));
+        DayHours openingHours = hoursFor(date);
+
+        return !openingHours.closed() && start.isBefore(end)
+                && !start.isBefore(date.atTime(openingHours.open()))
+                && !end.isAfter(date.atTime(openingHours.close()));
     }
 }

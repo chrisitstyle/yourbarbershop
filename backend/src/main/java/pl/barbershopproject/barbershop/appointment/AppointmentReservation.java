@@ -10,14 +10,17 @@ import java.time.LocalDateTime;
 
 /**
  * Changes five-minute units for registered and guest orders in the caller's write transaction.
- * For existing visits the caller locks the payment before the order and applies the new start
- * and status only after the unit change succeeds. Let failures propagate so the transaction
- * rolls back both the order and its units.
+ * The caller persists a new order before claiming units. For edits, moves, explicit cancellations
+ * and deletions, it requests the payment lock before the order lock, then changes the units.
+ * Checkout expiry holds the payment write lock and uses its associated order without a separate
+ * order lock query. In both paths release precedes marking the order cancelled.
+ * Let failures propagate so order and unit changes roll back together.
  */
 public interface AppointmentReservation {
 
     /**
      * Claims the service and buffer for a customer booking on the quarter-hour grid.
+     *
      * @param order persisted order with the start and service snapshot
      * @param bookingWindow same salon time and horizon used before inserting the order
      * @throws IllegalTransactionStateException without an active transaction
@@ -28,6 +31,7 @@ public interface AppointmentReservation {
 
     /**
      * Claims the service and buffer for an administrator booking on the five-minute grid.
+     *
      * @param order persisted order with the start and service snapshot
      * @param bookingWindow same salon time and horizon used before inserting the order
      * @throws IllegalTransactionStateException without an active transaction
@@ -40,6 +44,7 @@ public interface AppointmentReservation {
      * Updates units on the five-minute administrator grid for order edits and dedicated moves.
      * A service change can keep an existing start even beyond the current booking horizon.
      * A changed start requires an eligible payment, no refund and a date within the current horizon.
+     *
      * @param order locked order with original start and status but the target service snapshot
      * @param targetStart proposed salon-local start
      * @param targetStatus proposed status, with cancellation releasing the units
@@ -54,7 +59,9 @@ public interface AppointmentReservation {
 
     /**
      * Releases only this order's units, including its buffer. Already cancelled orders are skipped.
-     * @param order locked order before changing its status or deleting it
+     * The caller serializes the operation as described in {@link AppointmentReservation}.
+     *
+     * @param order current order before cancellation or deletion
      * @throws IllegalTransactionStateException without an active transaction
      */
     void releaseIfReserved(OrderUpdateTarget order);

@@ -24,6 +24,7 @@ import java.util.Optional;
 @Repository
 @RequiredArgsConstructor
 class AppointmentCalendarReadRepository {
+
     // V15 caps duration and buffer in both tables. This bounds the index scan without losing
     // visits that started before the range and overlap it only through their buffer.
     private static final int MAX_OCCUPIED_MINUTES = 180 + 30;
@@ -31,6 +32,7 @@ class AppointmentCalendarReadRepository {
             OrderStatus.NOWE.name(), OrderStatus.ZREALIZOWANE.name());
     private static final List<String> ALL_STATUSES = List.of(
             OrderStatus.NOWE.name(), OrderStatus.ZREALIZOWANE.name(), OrderStatus.ANULOWANE.name());
+
     // Cancelled visits retain the booked buffer in details but overlap only for the service itself.
     private static final String OVERLAPPING_VISITS_CONDITION = """
             WHERE o.visit_date >= :earliest AND o.visit_date < :toExclusive
@@ -46,9 +48,10 @@ class AppointmentCalendarReadRepository {
             EXISTS(SELECT 1 FROM payment_refund r WHERE r.id_payment = p.id_payment) AS has_refund
             """;
 
-    // All interpolated identifiers come from these fixed schema definitions.
+    /** Fixed table, alias and join fragments used to interpolate SQL identifiers independently of user input. */
     private record Source(String orderType, String table, String orderIdColumn, String customer,
                           String customerJoin, String phone) {
+
         String fromClause() {
             return " FROM " + table + " o " + customerJoin
                     + " LEFT JOIN payment p ON p." + orderIdColumn + " = o." + orderIdColumn + "\n";

@@ -47,6 +47,8 @@ public class AppointmentBookingPolicy {
      */
     public record BookingWindow(LocalDateTime now, LocalDate lastBookableDate) {
         /**
+         * Checks the inclusive upper bound only. Earlier dates are handled by the caller.
+         *
          * @param requestedDate proposed salon-local visit date
          * @throws IllegalArgumentException if the date exceeds the booking horizon
          */
@@ -58,6 +60,8 @@ public class AppointmentBookingPolicy {
         }
 
         /**
+         * Applies the same upper bound to a complete calendar month.
+         *
          * @param requestedMonth salon month, always either wholly within or wholly beyond the upper bound
          * @throws IllegalArgumentException if it is later than December of next year
          */

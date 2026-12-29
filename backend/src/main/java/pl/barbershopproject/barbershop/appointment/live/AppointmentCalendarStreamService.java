@@ -16,7 +16,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.*;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -24,55 +29,113 @@ import static org.springframework.transaction.event.TransactionPhase.AFTER_COMMI
 import static pl.barbershopproject.barbershop.audit.enums.ActionType.USER_DELETED;
 import static pl.barbershopproject.barbershop.audit.enums.ActionType.USER_UPDATED;
 
+/**
+ * Streams committed calendar changes to authenticated administrators on this application instance.
+ * Each connection has its own bounded queue and writer. Role checks cover all connected users
+ * in one query and close the checked connections if authorization cannot be verified.
+ */
 @Service
 @Slf4j
 public class AppointmentCalendarStreamService {
+
     private static final int MAX_PER_ADMIN = 5;
     private static final int MAX_CONNECTIONS = 256;
+    private static final int QUEUE_CAPACITY = 32;
+    private static final int ROLE_CHECK_SECONDS = 30;
+    private static final int HEARTBEAT_SECONDS = 15;
+
     private static final Frame RESYNC = new Frame("resync", "");
     private static final Frame CLOSE = new Frame("close", "");
+
     private final boolean enabled;
     private final Clock clock;
-    private final UserRepository users;
+    private final UserRepository userRepository;
     private final Set<Client> clients = ConcurrentHashMap.newKeySet();
-    private final ScheduledExecutorService checks = Executors.newSingleThreadScheduledExecutor(
+    private final ScheduledExecutorService roleChecks = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("calendar-role-check").factory());
     private final ExecutorService writers = Executors.newVirtualThreadPerTaskExecutor();
 
+    /**
+     * Starts periodic role checks only when calendar streaming is enabled.
+     *
+     * @param enabled whether this instance accepts streams and periodically rechecks roles
+     * @param clock time source for token expiry and emitter timeouts
+     * @param userRepository source of current administrator IDs
+     */
     public AppointmentCalendarStreamService(@Value("${application.calendar.sse.enabled:true}") boolean enabled,
-                                             Clock clock, UserRepository users) {
+                                             Clock clock, UserRepository userRepository) {
         this.enabled = enabled;
         this.clock = clock;
-        this.users = users;
-        if (enabled) checks.scheduleWithFixedDelay(this::checkRoles, 30, 30, SECONDS);
+        this.userRepository = userRepository;
+
+        if (enabled) {
+            roleChecks.scheduleWithFixedDelay(this::checkRoles, ROLE_CHECK_SECONDS, ROLE_CHECK_SECONDS, SECONDS);
+        }
     }
 
+    /**
+     * Checks the feature flag independently of remaining connection capacity.
+     *
+     * @return true when this instance is configured to stream calendar changes
+     */
     public boolean enabled() {
         return enabled;
     }
 
-    public synchronized SseEmitter open(long userId, Instant expires) {
-        if (!enabled || writers.isShutdown() || clients.size() >= MAX_CONNECTIONS ||
-                clients.stream().filter(c -> c.userId == userId).count() >= MAX_PER_ADMIN) return null;
-        var client = new Client(userId, expires);
+    /**
+     * Opens a stream for an administrator authenticated by the caller. The token lifetime
+     * bounds the emitter timeout (minimum one millisecond). The writer checks expiration
+     * before each send, so an already expired token receives no events.
+     *
+     * @param userId authenticated administrator ID
+     * @param expiresAt expiration instant of the token used to open the connection
+     * @return the emitter, or null when disabled, shut down, or at the limit of
+     *         {@value #MAX_PER_ADMIN} streams per administrator or {@value #MAX_CONNECTIONS} per instance
+     */
+    public synchronized SseEmitter open(long userId, Instant expiresAt) {
+        if (!enabled || writers.isShutdown() || clients.size() >= MAX_CONNECTIONS
+                || clients.stream().filter(client -> client.userId == userId).count() >= MAX_PER_ADMIN) {
+            return null;
+        }
+
+        var client = new Client(userId, expiresAt);
         client.emitter.onCompletion(client::disconnect);
         client.emitter.onTimeout(client::disconnect);
         client.emitter.onError(error -> client.disconnect());
+
         clients.add(client);
         writers.execute(client::write);
         return client.emitter;
     }
 
+    /**
+     * Broadcasts a committed appointment change when there are subscribers.
+     * Edits without a version or payment change produce no frame.
+     *
+     * @param event changes aggregated for one appointment in the committed transaction
+     */
     @TransactionalEventListener(phase = AFTER_COMMIT)
     public void changed(AppointmentCalendarChangedEvent event) {
-        if (clients.isEmpty()) return;
+        if (clients.isEmpty()) {
+            return;
+        }
+
         var change = event.committed();
-        if (change != null) broadcast(new Frame("appointment-changed", change));
+        if (change != null) {
+            broadcast(new Frame("appointment-changed", change));
+        }
     }
 
+    /**
+     * Requests a fresh calendar after a user update or deletion commits.
+     *
+     * @param event audit event whose action determines whether to request a refresh
+     */
     @TransactionalEventListener(phase = AFTER_COMMIT)
     public void profileChanged(AuditEvent event) {
-        if (event.action() == USER_UPDATED || event.action() == USER_DELETED) broadcast(RESYNC);
+        if (event.action() == USER_UPDATED || event.action() == USER_DELETED) {
+            broadcast(RESYNC);
+        }
     }
 
     void broadcast(Frame frame) {
@@ -80,47 +143,62 @@ public class AppointmentCalendarStreamService {
     }
 
     void checkRoles() {
-        var snapshot = Set.copyOf(clients);
-        if (snapshot.isEmpty()) return;
+        Set<Client> connectedClients = Set.copyOf(clients);
+        if (connectedClients.isEmpty()) {
+            return;
+        }
+
         try {
-            var ids = snapshot.stream().map(c -> c.userId).collect(Collectors.toSet());
-            var admins = Set.copyOf(users.findIdsWithRole(ids, Role.ADMIN));
-            snapshot.stream().filter(c -> !admins.contains(c.userId)).forEach(Client::disconnect);
+            Set<Long> connectedUserIds = connectedClients.stream()
+                    .map(client -> client.userId)
+                    .collect(Collectors.toSet());
+            Set<Long> adminIds = Set.copyOf(userRepository.findIdsWithRole(connectedUserIds, Role.ADMIN));
+
+            connectedClients.stream()
+                    .filter(client -> !adminIds.contains(client.userId))
+                    .forEach(Client::disconnect);
         } catch (RuntimeException error) {
             log.warn("Closing calendar streams after role check failed", error);
-            snapshot.forEach(Client::disconnect);
+            connectedClients.forEach(Client::disconnect);
         }
     }
 
     @PreDestroy
     synchronized void close() {
-        checks.shutdownNow();
+        roleChecks.shutdownNow();
         clients.forEach(Client::disconnect);
         writers.shutdownNow();
     }
 
+    /** Named SSE payload or an internal signal to the connection writer. */
     record Frame(String name, Object data) {}
 
-    // Admission bounds the number of writers. Only the client's own virtual thread performs I/O.
+    /** Only the connection's own virtual thread writes to its emitter. */
     private final class Client {
+
         private final long userId;
-        private final Instant expires;
+        private final Instant expiresAt;
         private final SseEmitter emitter;
-        private final BlockingQueue<Frame> queue = new ArrayBlockingQueue<>(32);
+        private final BlockingQueue<Frame> queue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
         private volatile boolean closed;
 
-        Client(long userId, Instant expires) {
+        Client(long userId, Instant expiresAt) {
             this.userId = userId;
-            this.expires = expires;
-            emitter = new SseEmitter(Math.max(1, Duration.between(clock.instant(), expires).toMillis()));
+            this.expiresAt = expiresAt;
+            emitter = new SseEmitter(Math.max(1, Duration.between(clock.instant(), expiresAt).toMillis()));
         }
 
+        /** Replace a full backlog with a refresh request. Disconnect if that request also stalls. */
         synchronized void enqueue(Frame frame) {
-            if (closed || queue.offer(frame)) return;
+            if (closed || queue.offer(frame)) {
+                return;
+            }
+
             if (queue.contains(RESYNC)) {
                 disconnect();
                 return;
             }
+
             queue.clear();
             queue.offer(RESYNC);
         }
@@ -135,15 +213,20 @@ public class AppointmentCalendarStreamService {
             boolean failed = false;
             try {
                 Frame frame = new Frame("ready", "");
-                while (!closed && clock.instant().isBefore(expires)) {
-                    if (frame == CLOSE) break;
-                    if (frame == null) frame = new Frame("heartbeat", "");
+                while (!closed && clock.instant().isBefore(expiresAt)) {
+                    if (frame == CLOSE) {
+                        break;
+                    }
+                    if (frame == null) {
+                        frame = new Frame("heartbeat", "");
+                    }
+
                     var item = SseEmitter.event().name(frame.name()).data(frame.data());
                     if (frame.data() instanceof AppointmentCalendarChangedEvent.Change) {
                         item.id(UUID.randomUUID().toString());
                     }
                     emitter.send(item);
-                    frame = queue.poll(15, SECONDS);
+                    frame = queue.poll(HEARTBEAT_SECONDS, SECONDS);
                 }
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
@@ -152,7 +235,9 @@ public class AppointmentCalendarStreamService {
                 failed = true;
             } finally {
                 clients.remove(this);
-                if (!failed) emitter.complete();
+                if (!failed) {
+                    emitter.complete();
+                }
             }
         }
     }
