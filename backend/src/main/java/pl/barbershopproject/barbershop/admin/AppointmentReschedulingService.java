@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.*;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
@@ -20,11 +21,13 @@ import pl.barbershopproject.barbershop.order.OrderRepository;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
+import pl.barbershopproject.barbershop.user.User;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -62,6 +65,20 @@ class AppointmentReschedulingService {
         return availability.moveAvailability(context, from, to, includeNext);
     }
 
+    /**
+     * Moves the locked order and its units atomically, or replays the original result.
+     * A missing user or email only suppresses the optional after-commit notification.
+     * @param requestId registered idempotency request
+     * @param type registered or guest order source
+     * @param id order key within that source
+     * @param request proposed start, expected version and notification preference
+     * @param admin administrator requesting the change
+     * @return the updated visit times and version or the previously stored result
+     * @throws NoSuchElementException if the order or payment is missing
+     * @throws IllegalArgumentException if the new start is unchanged or invalid
+     * @throws ReschedulingPolicy.Conflict if the version is stale or the visit is ineligible
+     * @throws AppointmentSlotTakenException if another appointment occupies the requested time
+     */
     @Transactional
     @RetryOnDeadlock
     public Result move(long requestId, String type, long id, AdminReschedulingController.Request request, UserPrincipal admin) {
@@ -86,13 +103,24 @@ class AppointmentReschedulingService {
         var end = start.plusMinutes(snapshot.getDurationMinutes());
         var result = new Result(type + ":" + id, previous, start, end, end.plusMinutes(snapshot.getBufferMinutes()), order.getVersion());
         idempotency.completeRescheduling(requestId, json.writeValueAsString(result));
-        String email = order instanceof Order customer ? customer.getUser().getEmail() : payment.getGuestOrder().getEmail();
-        boolean notify = request.sendNotification() && email != null && !email.isBlank();
+
+        String recipientEmail = null;
+
+        if (request.sendNotification()) {
+            recipientEmail = order instanceof Order registeredOrder
+                    ? Optional.ofNullable(registeredOrder.getUser()).map(User::getEmail).orElse(null)
+                    : payment.getGuestOrder().getEmail();
+        }
+        boolean shouldSendNotification = recipientEmail != null && !recipientEmail.isBlank();
+
         events.publishEvent(new AuditEvent(admin.email(), registered ? ActionType.ORDER_UPDATED : ActionType.GUEST_ORDER_UPDATED,
                 registered ? EntityType.ORDER : EntityType.GUEST_ORDER, Long.toString(id),
                 json.createObjectNode().put("previousStart", previous.toString()).put("start", start.toString())
-                        .put("notificationRequested", notify).toString()));
-        if (notify) events.publishEvent(new AppointmentRescheduledEvent(email, snapshot.getName(), previous, start));
+                        .put("shouldSendNotification", shouldSendNotification).toString()));
+
+        if (shouldSendNotification) {
+            events.publishEvent(new AppointmentRescheduledEvent(recipientEmail, snapshot.getName(), previous, start));
+        }
         return result;
     }
 }

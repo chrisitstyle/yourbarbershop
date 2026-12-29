@@ -19,12 +19,17 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.audit.enums.ActionType;
+import pl.barbershopproject.barbershop.audit.event.AuditEvent;
+import pl.barbershopproject.barbershop.email.AppointmentRescheduledEvent;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -48,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -58,6 +64,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
+@RecordApplicationEvents
 class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     private static final String PATH = "/admin/appointments";
     private static final String HORIZON_MESSAGE = "Rezerwacja jest możliwa maksymalnie do 31.12.2027.";
@@ -69,6 +76,7 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private WebApplicationContext context;
     @Autowired private CacheManager cacheManager;
+    @Autowired private ApplicationEvents applicationEvents;
     @MockitoBean private EmailSenderService email;
     private MockMvc mvc;
     private long offerId;
@@ -249,9 +257,135 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder move(String path, String key, String time, int version) {
+        return move(path, key, time, version, true);
+    }
+
+    private MockHttpServletRequestBuilder move(
+            String path, String key, String time, int version, boolean sendNotification) {
         return post(path).header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content("""
-                {"newStart":"%sT%s:00","expectedVersion":%d,"sendNotification":true}
-                """.formatted(monday, time, version));
+                {"newStart":"%sT%s:00","expectedVersion":%d,"sendNotification":%b}
+                """.formatted(monday, time, version, sendNotification));
+    }
+
+    /** Simulates a historical order without deleting the account or its dependent records. */
+    private long detachUserFromOnlyRegisteredOrder() {
+        long orderId = jdbc.queryForObject("SELECT id_order FROM user_order", Long.class);
+        assertThat(jdbc.update("UPDATE user_order SET id_user = NULL WHERE id_order = ?", orderId)).isOne();
+        return orderId;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void movesWithoutLinkedUserKeepPaymentAndSkipNotification(
+            boolean sendNotification, @Autowired ObjectMapper json) throws Exception {
+        String path = booked("09:05", registered());
+        long orderId = detachUserFromOnlyRegisteredOrder();
+        var payment = jdbc.queryForMap("SELECT * FROM payment WHERE id_order = ?", orderId);
+        assertThat(payment).containsEntry("payment_method", "GOTOWKA").containsEntry("payment_status", "NIE_WYMAGANA");
+
+        mvc.perform(get(path + "/availability").param("date", monday.toString()).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.starts", hasItem(monday + "T09:15:00")));
+        String response = mvc.perform(move(path, "missing-user", "09:15", 0, sendNotification).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.start").value(monday + "T09:15:00"))
+                .andReturn().getResponse().getContentAsString();
+        List<Unit> movedUnits = units();
+        mvc.perform(move(path, "missing-user", "09:15", 0, sendNotification).with(admin()))
+                .andExpect(status().isOk()).andExpect(content().json(response));
+
+        assertThat(jdbc.queryForObject("SELECT visit_date FROM user_order WHERE id_order = ?",
+                LocalDateTime.class, orderId)).isEqualTo(monday.atTime(9, 15));
+        assertThat(jdbc.queryForObject("SELECT version FROM user_order WHERE id_order = ?", Long.class, orderId)).isOne();
+        assertThat(jdbc.queryForMap("SELECT * FROM payment WHERE id_order = ?", orderId)).isEqualTo(payment);
+        assertThat(units()).isEqualTo(movedUnits).hasSize(9);
+        for (int i = 0; i < movedUnits.size(); i++) {
+            Unit unit = movedUnits.get(i);
+            assertThat(unit.orderId()).isEqualTo(orderId);
+            assertThat(unit.start()).isEqualTo(monday.atTime(9, 15).plusMinutes(5L * i));
+        }
+        var updates = applicationEvents.stream(AuditEvent.class)
+                .filter(event -> event.action() == ActionType.ORDER_UPDATED).toList();
+        assertThat(updates).hasSize(1);
+        JsonNode auditDetails = json.readTree(updates.getFirst().detailsJson());
+        assertThat(auditDetails.get("notificationRequested").isBoolean()).isTrue();
+        assertThat(auditDetails.get("notificationRequested").booleanValue()).isFalse();
+        assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
+        verifyNoInteractions(email);
+    }
+
+    @Test
+    void missingUserDoesNotOverrideMissingPaymentRestrictions() throws Exception {
+        String path = booked("09:05", registered());
+        List<Unit> original = units();
+        long orderId = detachUserFromOnlyRegisteredOrder();
+        assertThat(jdbc.update("DELETE FROM payment WHERE id_order = ?", orderId)).isOne();
+
+        mvc.perform(get(path + "/availability").param("date", monday.toString()).with(admin()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_NOT_ELIGIBLE"));
+        mvc.perform(move(path, "missing-payment", "09:15", 0).with(admin())).andExpect(status().isNotFound());
+
+        assertThat(units()).isEqualTo(original);
+        assertThat(jdbc.queryForObject("SELECT version FROM user_order WHERE id_order = ?", Long.class, orderId)).isZero();
+        assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
+        verifyNoInteractions(email);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void moveNotifiesAnExistingRecipientOnlyWhenRequested(boolean guest, boolean sendNotification) throws Exception {
+        String guestWithEmail = """
+                {"type":"GUEST","firstName":"Alicja","lastName":"Kowal","phone":"500600700","email":"guest@example.com"}
+                """;
+        String path = booked("09:05", guest ? guestWithEmail : registered());
+        String recipient = guest ? "guest@example.com" : "johndoe@example.com";
+
+        mvc.perform(move(path, "known-recipient", "09:15", 0, sendNotification).with(admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+
+        if (sendNotification) {
+            assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class))
+                    .extracting(AppointmentRescheduledEvent::email).containsExactly(recipient);
+            verify(email, timeout(3000)).sendHtmlEmail(
+                    eq(recipient), eq("Zmiana terminu wizyty"), anyString(), anyString());
+        } else {
+            assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
+            verifyNoInteractions(email);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void missingUserMovePublishesOnlyTheCommittedRetry(@LocalServerPort int port, @Autowired JwtService jwt)
+            throws Exception {
+        String path = booked("09:05", registered());
+        long orderId = detachUserFromOnlyRegisteredOrder();
+        String other = booked("11:00", GUEST);
+        List<Unit> original = units();
+
+        try (var client = HttpClient.newHttpClient();
+             var lines = client.send(calendarStream(port, jwt), HttpResponse.BodyHandlers.ofLines()).body()) {
+            var reader = lines.iterator();
+            assertThat(reader.next()).isEqualTo("event:ready");
+            mvc.perform(move(path, "retry-missing-user", "10:20", 0).with(admin()))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
+            assertThat(units()).isEqualTo(original);
+            assertThat(jdbc.queryForObject("SELECT version FROM user_order", Long.class)).isZero();
+
+            mvc.perform(move(other, "release", "12:00", 0).with(admin())).andExpect(status().isOk());
+            for (int attempt = 0; attempt < 2; attempt++) {
+                mvc.perform(move(path, "retry-missing-user", "10:20", 0).with(admin()))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+            }
+            // A subsequent booking bounds the stream so a duplicate move cannot go unnoticed.
+            booked("15:00", GUEST);
+            assertThat(nextChange(reader)).contains("RESCHEDULED", "guest-order:", "12:00:00");
+            assertThat(nextChange(reader)).contains("RESCHEDULED", "order:" + orderId, "09:05:00", "10:20:00");
+            assertThat(nextChange(reader)).contains("CREATED", "15:00:00");
+        }
+        assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
+        verifyNoInteractions(email);
     }
 
     @Test
@@ -272,6 +406,7 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(move(path, "first", "09:15", 0).with(admin())).andExpect(status().isOk()).andExpect(content().json(first));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot", Integer.class)).isEqualTo(9);
         assertThat(jdbc.queryForObject("SELECT version FROM guest_order", Long.class)).isEqualTo(2L);
+        assertThat(applicationEvents.stream(AppointmentRescheduledEvent.class)).isEmpty();
         verifyNoInteractions(email);
     }
 
