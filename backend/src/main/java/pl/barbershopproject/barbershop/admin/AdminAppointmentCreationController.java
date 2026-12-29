@@ -3,8 +3,6 @@ package pl.barbershopproject.barbershop.admin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
@@ -22,6 +20,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationResponse;
+import pl.barbershopproject.barbershop.admin.dto.AdminCustomerMatchResponse;
+import pl.barbershopproject.barbershop.admin.dto.AdminCustomerSearchRequest;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
 import pl.barbershopproject.barbershop.appointment.dto.AdminAppointmentAvailabilityResponse;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
@@ -45,23 +47,23 @@ public class AdminAppointmentCreationController {
      * Books a visit through December 31 of next year in Europe/Warsaw, inclusive.
      *
      * @param request service, start, customer and confirmation preference
-     * @param key idempotency key supplied by the administrator
-     * @param admin authenticated administrator
+     * @param idempotencyKey idempotency key supplied by the administrator
+     * @param adminPrincipal authenticated administrator
      * @return the booking and its calendar location, including on replay
      */
     @Operation(summary = "Book a customer or guest visit on the five-minute grid")
     @ApiResponse(responseCode = "201", description = "Appointment created or replayed")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
-    public ResponseEntity<AdminAppointmentCreationService.CreatedAppointment> create(
+    public ResponseEntity<AdminAppointmentCreationResponse> create(
             @Valid @RequestBody AdminAppointmentCreationRequest request,
-            @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String key,
-            @AuthenticationPrincipal UserPrincipal admin
+            @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @AuthenticationPrincipal UserPrincipal adminPrincipal
     ) {
-        var created = commands.create(key, request, admin);
+        AdminAppointmentCreationResponse createdAppointment = commands.create(idempotencyKey, request, adminPrincipal);
+        URI location = URI.create("/admin/appointments/calendar/" + createdAppointment.id().replace(':', '/'));
 
-        return ResponseEntity.created(URI.create("/admin/appointments/calendar/" + created.id().replace(':', '/')))
-                .cacheControl(CacheControl.noStore()).body(created);
+        return ResponseEntity.created(location).cacheControl(CacheControl.noStore()).body(createdAppointment);
     }
 
     /**
@@ -84,16 +86,19 @@ public class AdminAppointmentCreationController {
                 .body(availabilityService.adminAvailability(offerId, date, includeNext));
     }
 
-    /** Finds registered customers by name or email without exposing their full addresses. */
+    /**
+     * Finds registered customers without exposing their full email addresses.
+     *
+     * @param request name or email fragment
+     * @return up to ten matching customers
+     */
     @PostMapping("/customers/search")
-    public ResponseEntity<List<AdminAppointmentCreationService.CustomerMatch>> search(
-            @Valid @RequestBody CustomerSearch request
+    public ResponseEntity<List<AdminCustomerMatchResponse>> search(
+            @Valid @RequestBody AdminCustomerSearchRequest request
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(creationService.searchCustomers(request.query()));
     }
-
-    record CustomerSearch(@NotBlank @Size(min = 2, max = 128) String query) {}
 
     /** Returns the same client error for unreadable and invalid request bodies. */
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentNotValidException.class})

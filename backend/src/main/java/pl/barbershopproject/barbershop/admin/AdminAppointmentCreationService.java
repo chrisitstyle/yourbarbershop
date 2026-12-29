@@ -1,10 +1,12 @@
 package pl.barbershopproject.barbershop.admin;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationResponse;
+import pl.barbershopproject.barbershop.admin.dto.AdminCustomerMatchResponse;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderCreationTransaction;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
@@ -16,20 +18,19 @@ import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
-import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.UserRepository;
-import pl.barbershopproject.barbershop.utils.OrderStatus;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+/** Searches registered customers and creates administrator bookings under a registered idempotency key. */
 @Service
 @RequiredArgsConstructor
 class AdminAppointmentCreationService {
+
     private final IdempotencyRequestManager idempotency;
     private final UserRepository users;
     private final OrderCreationTransaction orders;
@@ -37,10 +38,18 @@ class AdminAppointmentCreationService {
     private final PaymentRepository payments;
     private final JdbcClient jdbc;
 
+    /**
+     * @param searchText name or email fragment, matched after stripping surrounding whitespace
+     * @return up to ten customers with masked email addresses
+     * @throws IllegalArgumentException if the stripped query contains fewer than two characters
+     */
     @Transactional(readOnly = true)
-    public List<CustomerMatch> searchCustomers(String text) {
-        String query = text.strip();
-        if (query.length() < 2) throw new IllegalArgumentException("Invalid customer search");
+    public List<AdminCustomerMatchResponse> searchCustomers(String searchText) {
+        String query = searchText.strip();
+        if (query.length() < 2) {
+            throw new IllegalArgumentException("Invalid customer search");
+        }
+
         return jdbc.sql("""
                 SELECT id_user, CONCAT_WS(' ', firstname, lastname) AS display_name, email
                 FROM `user`
@@ -53,13 +62,15 @@ class AdminAppointmentCreationService {
                 LIMIT 10
                 """).param("query", query).query((row, number) -> {
             String email = row.getString("email");
-            int at = email == null ? -1 : email.indexOf('@');
-            String maskedEmail = at > 0 ? email.substring(0, email.offsetByCodePoints(0, 1)) + "•••" + email.substring(at) : null;
-            return new CustomerMatch(row.getLong("id_user"), row.getString("display_name"), maskedEmail, at > 0);
+            int atIndex = email == null ? -1 : email.indexOf('@');
+            String maskedEmail = atIndex > 0
+                    ? email.substring(0, email.offsetByCodePoints(0, 1)) + "•••" + email.substring(atIndex)
+                    : null;
+
+            return new AdminCustomerMatchResponse(
+                    row.getLong("id_user"), row.getString("display_name"), maskedEmail, atIndex > 0);
         }).list();
     }
-
-    record CustomerMatch(long id, String displayName, String maskedEmail, boolean canNotify) {}
 
     /**
      * Locks the registered request before creating an order and completing the key
@@ -67,16 +78,17 @@ class AdminAppointmentCreationService {
      *
      * @param requestId idempotency request registered by {@link AdminAppointmentCommands}
      * @param request validated booking data
-     * @param admin authenticated administrator
+     * @param adminPrincipal authenticated administrator
      * @return the current state of the new or previously created appointment
      * @throws NoSuchElementException if the registered customer or original payment is missing
      */
     @Transactional
     @RetryOnDeadlock
-    public CreatedAppointment create(long requestId, AdminAppointmentCreationRequest request, UserPrincipal admin) {
-        Long existingPayment = idempotency.lockAdminAppointment(requestId);
-        if (existingPayment != null) {
-            return response(payments.findById(existingPayment)
+    public AdminAppointmentCreationResponse create(
+            long requestId, AdminAppointmentCreationRequest request, UserPrincipal adminPrincipal) {
+        Long existingPaymentId = idempotency.lockAdminAppointment(requestId);
+        if (existingPaymentId != null) {
+            return toCreationResponse(payments.findById(existingPaymentId)
                     .orElseThrow(() -> new NoSuchElementException("Appointment not found")));
         }
 
@@ -86,21 +98,21 @@ class AdminAppointmentCreationService {
                 var user = users.findById(customer.userId()).filter(candidate -> candidate.getRole() == Role.USER)
                         .orElseThrow(() -> new NoSuchElementException("Customer not found"));
                 var order = new OrderCreationDTO(request.offerId(), request.start(), PaymentMethod.GOTOWKA);
-                yield orders.bookForAdmin(order, user, admin.email(), request.sendConfirmation());
+                yield orders.bookForAdmin(order, user, adminPrincipal.email(), request.sendConfirmation());
             }
             case GUEST -> {
                 String email = customer.email();
                 var order = new GuestOrderCreationDTO(customer.firstName().strip(), customer.lastName().strip(),
                         customer.phone().strip(), email == null || email.isBlank() ? null : email.strip(),
                         request.offerId(), request.start(), PaymentMethod.GOTOWKA);
-                yield guests.bookForAdmin(order, admin.email(), request.sendConfirmation());
+                yield guests.bookForAdmin(order, adminPrincipal.email(), request.sendConfirmation());
             }
         };
         idempotency.completeAdminAppointment(requestId, booking.checkoutRequest());
-        return response(booking.payment());
+        return toCreationResponse(booking.payment());
     }
 
-    private static CreatedAppointment response(Payment payment) {
+    private static AdminAppointmentCreationResponse toCreationResponse(Payment payment) {
         var registered = payment.getOrder();
         var guest = payment.getGuestOrder();
         OrderUpdateTarget appointment = registered != null ? registered : guest;
@@ -108,17 +120,9 @@ class AdminAppointmentCreationService {
         BookedOffer offer = appointment.getBookedOffer();
         LocalDateTime start = appointment.getVisitDate();
         LocalDateTime end = start.plusMinutes(offer.getDurationMinutes());
-        return new CreatedAppointment(id, start, end, end.plusMinutes(offer.getBufferMinutes()),
+
+        return new AdminAppointmentCreationResponse(id, start, end, end.plusMinutes(offer.getBufferMinutes()),
                 offer.getName(), offer.getPrice(), payment.getCurrency(), appointment.getOrderStatus(),
                 payment.getPaymentMethod(), payment.getPaymentStatus());
     }
-
-    record CreatedAppointment(
-            String id,
-            @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime start,
-            @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime end,
-            @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime blockedUntil,
-            String serviceName, BigDecimal bookedPrice, String currency, OrderStatus appointmentStatus,
-            PaymentMethod paymentMethod, PaymentStatus paymentStatus
-    ) {}
 }

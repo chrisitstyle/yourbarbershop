@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -75,22 +76,22 @@ class AdminReschedulingController {
      * @param type registered or guest order source
      * @param id order key within that source
      * @param request proposed start, version and notification preference
-     * @param key idempotency key supplied by the administrator
-     * @param admin authenticated administrator
+     * @param idempotencyKey idempotency key supplied by the administrator
+     * @param adminPrincipal authenticated administrator
      * @return the original result of the move, including on replay
      */
     @Operation(summary = "Reschedule a visit without changing its service or payment")
     @ApiResponse(responseCode = "200", description = "Rescheduled visit or original replay result")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
-    public ResponseEntity<AppointmentReschedulingService.Result> move(
+    public ResponseEntity<AdminReschedulingResponse> move(
             @PathVariable String type,
             @PathVariable @Positive long id,
             @Valid @RequestBody AdminReschedulingRequest request,
-            @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String key,
-            @AuthenticationPrincipal UserPrincipal admin
+            @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @AuthenticationPrincipal UserPrincipal adminPrincipal
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(commands.move(key, type, id, request, admin));
+                .body(commands.move(idempotencyKey, type, id, request, adminPrincipal));
     }
 }

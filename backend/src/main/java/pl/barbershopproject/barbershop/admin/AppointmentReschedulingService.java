@@ -6,6 +6,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingResponse;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
 import pl.barbershopproject.barbershop.appointment.AppointmentCalendarService;
 import pl.barbershopproject.barbershop.appointment.AppointmentReschedulingContext;
@@ -41,7 +42,7 @@ import java.util.Optional;
 class AppointmentReschedulingService {
 
     private final AppointmentCalendarService calendarService;
-    private final AppointmentAvailabilityService availability;
+    private final AppointmentAvailabilityService availabilityService;
     private final AppointmentReservation reservation;
     private final IdempotencyRequestManager idempotency;
     private final PaymentRepository payments;
@@ -51,13 +52,10 @@ class AppointmentReschedulingService {
     private final ApplicationEventPublisher events;
     private final ObjectMapper json;
 
-    record Result(String id, LocalDateTime previousStart, LocalDateTime start, LocalDateTime end,
-                  LocalDateTime blockedUntil, long version) {}
-
     /**
      * Reads eligibility and occupancy in the same transaction without locking units.
-     * @param type registered or guest order source
-     * @param id order key within that source
+     * @param orderType registered or guest order source
+     * @param orderId order key within that source
      * @param from first requested salon date
      * @param to first excluded salon date
      * @param includeNext also search for the nearest alternative
@@ -67,10 +65,10 @@ class AppointmentReschedulingService {
      * @throws ReschedulingPolicy.Conflict if the visit cannot be moved
      */
     @Transactional(readOnly = true)
-    public AppointmentMoveAvailabilityResponse availability(String type, long id, LocalDate from,
-                                                             LocalDate to, boolean includeNext) {
-        AppointmentReschedulingContext context = calendarService.getReschedulingContext(type, id);
-        return availability.moveAvailability(context, from, to, includeNext);
+    public AppointmentMoveAvailabilityResponse availability(
+            String orderType, long orderId, LocalDate from, LocalDate to, boolean includeNext) {
+        AppointmentReschedulingContext context = calendarService.getReschedulingContext(orderType, orderId);
+        return availabilityService.moveAvailability(context, from, to, includeNext);
     }
 
     /**
@@ -80,10 +78,10 @@ class AppointmentReschedulingService {
      * before checking the current version or producing any new side effects.
      *
      * @param requestId idempotency request registered by {@link AdminAppointmentCommands}
-     * @param type registered or guest order source
-     * @param id order key within that source
+     * @param orderType registered or guest order source
+     * @param orderId order key within that source
      * @param request proposed start, expected version and notification preference
-     * @param admin administrator requesting the change
+     * @param adminPrincipal administrator requesting the change
      * @return the updated visit times and version or the previously stored result
      * @throws NoSuchElementException if the order or payment is missing
      * @throws IllegalArgumentException if the new start is unchanged or invalid
@@ -92,23 +90,28 @@ class AppointmentReschedulingService {
      */
     @Transactional
     @RetryOnDeadlock
-    public Result move(
-            long requestId, String type, long id, AdminReschedulingRequest request, UserPrincipal admin) {
+    public AdminReschedulingResponse move(
+            long requestId,
+            String orderType,
+            long orderId,
+            AdminReschedulingRequest request,
+            UserPrincipal adminPrincipal
+    ) {
         String replay = idempotency.lockRescheduling(requestId);
         if (replay != null) {
-            return json.readValue(replay, Result.class);
+            return json.readValue(replay, AdminReschedulingResponse.class);
         }
 
-        boolean registered = type.equals("order");
-        var payment = (registered ? payments.findForUpdateByOrder_IdOrder(id)
-                : payments.findForUpdateByGuestOrder_IdGuestOrder(id)).orElseThrow(NoSuchElementException::new);
-        OrderUpdateTarget order = registered ? orders.findForUpdateByIdOrder(id).orElseThrow()
-                : guests.findForUpdateByIdGuestOrder(id).orElseThrow();
+        boolean registered = orderType.equals("order");
+        var payment = (registered ? payments.findForUpdateByOrder_IdOrder(orderId)
+                : payments.findForUpdateByGuestOrder_IdGuestOrder(orderId)).orElseThrow(NoSuchElementException::new);
+        OrderUpdateTarget order = registered ? orders.findForUpdateByIdOrder(orderId).orElseThrow()
+                : guests.findForUpdateByIdGuestOrder(orderId).orElseThrow();
         ReschedulingPolicy.checkVersion(order, request.expectedVersion());
 
-        LocalDateTime previous = order.getVisitDate();
+        LocalDateTime previousStart = order.getVisitDate();
         LocalDateTime start = request.newStart();
-        if (previous.equals(start)) {
+        if (previousStart.equals(start)) {
             throw new IllegalArgumentException("Unchanged appointment time");
         }
 
@@ -117,10 +120,12 @@ class AppointmentReschedulingService {
         order.setVisitDate(start);
         entityManager.flush();
 
-        var snapshot = order.getBookedOffer();
-        var end = start.plusMinutes(snapshot.getDurationMinutes());
-        var result = new Result(type + ":" + id, previous, start, end, end.plusMinutes(snapshot.getBufferMinutes()), order.getVersion());
-        idempotency.completeRescheduling(requestId, json.writeValueAsString(result));
+        var bookedOffer = order.getBookedOffer();
+        LocalDateTime end = start.plusMinutes(bookedOffer.getDurationMinutes());
+        LocalDateTime blockedUntil = end.plusMinutes(bookedOffer.getBufferMinutes());
+        var rescheduledAppointment = new AdminReschedulingResponse(
+                orderType + ":" + orderId, previousStart, start, end, blockedUntil, order.getVersion());
+        idempotency.completeRescheduling(requestId, json.writeValueAsString(rescheduledAppointment));
 
         String recipientEmail = null;
 
@@ -132,17 +137,20 @@ class AppointmentReschedulingService {
 
         boolean shouldSendNotification = recipientEmail != null && !recipientEmail.isBlank();
 
-        events.publishEvent(new AuditEvent(admin.email(), registered ? ActionType.ORDER_UPDATED : ActionType.GUEST_ORDER_UPDATED,
-                registered ? EntityType.ORDER : EntityType.GUEST_ORDER, Long.toString(id),
+        events.publishEvent(new AuditEvent(adminPrincipal.email(),
+                registered ? ActionType.ORDER_UPDATED : ActionType.GUEST_ORDER_UPDATED,
+                registered ? EntityType.ORDER : EntityType.GUEST_ORDER, Long.toString(orderId),
                 json.createObjectNode()
-                        .put("previousStart", previous.toString())
+                        .put("previousStart", previousStart.toString())
                         .put("start", start.toString())
                         .put("notificationRequested", shouldSendNotification)
                         .toString()));
 
         if (shouldSendNotification) {
-            events.publishEvent(new AppointmentRescheduledEvent(recipientEmail, snapshot.getName(), previous, start));
+            events.publishEvent(new AppointmentRescheduledEvent(
+                    recipientEmail, bookedOffer.getName(), previousStart, start));
         }
-        return result;
+
+        return rescheduledAppointment;
     }
 }

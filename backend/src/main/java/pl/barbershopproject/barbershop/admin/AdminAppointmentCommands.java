@@ -3,7 +3,10 @@ package pl.barbershopproject.barbershop.admin;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationResponse;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingResponse;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
@@ -31,14 +34,14 @@ class AdminAppointmentCommands {
     /**
      * Registers a booking before attempting to reserve its units.
      *
-     * @param key idempotency key scoped to administrator appointment creation
+     * @param idempotencyKey idempotency key scoped to administrator appointment creation
      * @param request validated booking data
-     * @param admin authenticated administrator
+     * @param adminPrincipal authenticated administrator
      * @return the new appointment or its current state read via the original payment ID
      */
     @CacheEvict(value = "guestOrders", allEntries = true, condition = "#request.customer().type().name() == 'GUEST'")
-    public AdminAppointmentCreationService.CreatedAppointment create(
-            String key, AdminAppointmentCreationRequest request, UserPrincipal admin) {
+    public AdminAppointmentCreationResponse create(
+            String idempotencyKey, AdminAppointmentCreationRequest request, UserPrincipal adminPrincipal) {
         var customer = request.customer();
         String requestHash = requestHasher.hash(
                 request.offerId(), request.start(), request.sendConfirmation(),
@@ -46,30 +49,35 @@ class AdminAppointmentCommands {
                 customer.phone(), customer.email());
 
         long requestId = retryExecutor.executeWithCollisionRetry(
-                () -> requestManager.registerAdminAppointment(key, requestHash, admin.userId()));
+                () -> requestManager.registerAdminAppointment(idempotencyKey, requestHash, adminPrincipal.userId()));
 
-        return creationService.create(requestId, request, admin);
+        return creationService.create(requestId, request, adminPrincipal);
     }
 
     /**
      * Registers a move before checking the version of the locked appointment.
      *
-     * @param key idempotency key scoped to administrator rescheduling
+     * @param idempotencyKey idempotency key scoped to administrator rescheduling
      * @param orderType registered or guest order source
      * @param orderId order key within that source
      * @param request validated move and notification preference
-     * @param admin authenticated administrator
+     * @param adminPrincipal authenticated administrator
      * @return the original move result even if the visit has since changed
      */
     @CacheEvict(value = "guestOrders", allEntries = true)
-    public AppointmentReschedulingService.Result move(
-            String key, String orderType, long orderId, AdminReschedulingRequest request, UserPrincipal admin) {
+    public AdminReschedulingResponse move(
+            String idempotencyKey,
+            String orderType,
+            long orderId,
+            AdminReschedulingRequest request,
+            UserPrincipal adminPrincipal
+    ) {
         String requestHash = requestHasher.hash(
                 orderType, orderId, request.newStart(), request.expectedVersion(), request.sendNotification());
 
         long requestId = retryExecutor.executeWithCollisionRetry(
-                () -> requestManager.registerRescheduling(key, requestHash, admin.userId()));
+                () -> requestManager.registerRescheduling(idempotencyKey, requestHash, adminPrincipal.userId()));
 
-        return reschedulingService.move(requestId, orderType, orderId, request, admin);
+        return reschedulingService.move(requestId, orderType, orderId, request, adminPrincipal);
     }
 }
