@@ -8,7 +8,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
+import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.audit.AuditLog;
 import pl.barbershopproject.barbershop.audit.AuditLogRepository;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
@@ -40,7 +40,7 @@ public class StripeWebhookService {
 
     private final ObjectMapper objectMapper;
     private final PaymentRepository paymentRepository;
-    private final AppointmentAvailabilityService appointmentAvailabilityService;
+    private final AppointmentReservation appointmentReservation;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final AuditLogRepository auditLogRepository;
@@ -319,7 +319,7 @@ public class StripeWebhookService {
         if (payment.getOrder() != null) {
             Order order = payment.getOrder();
 
-            appointmentAvailabilityService.releaseIfReserved(order);
+            appointmentReservation.releaseIfReserved(order);
             order.setOrderStatus(OrderStatus.ANULOWANE);
 
             return;
@@ -327,7 +327,7 @@ public class StripeWebhookService {
 
         GuestOrder guestOrder = payment.getGuestOrder();
 
-        appointmentAvailabilityService.releaseIfReserved(guestOrder);
+        appointmentReservation.releaseIfReserved(guestOrder);
         guestOrder.setOrderStatus(OrderStatus.ANULOWANE);
     }
 }

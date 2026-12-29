@@ -10,7 +10,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import pl.barbershopproject.barbershop.audit.AuditLogRepository;
-import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
+import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
@@ -39,7 +39,7 @@ class StripeWebhookServiceTest {
     private PaymentRepository paymentRepository;
 
     @Mock
-    private AppointmentAvailabilityService appointmentAvailabilityService;
+    private AppointmentReservation appointmentReservation;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -54,7 +54,7 @@ class StripeWebhookServiceTest {
         stripeWebhookService = new StripeWebhookService(
                 new ObjectMapper(),
                 paymentRepository,
-                appointmentAvailabilityService,
+                appointmentReservation,
                 eventPublisher,
                 Clock.fixed(Instant.parse("2026-01-16T12:00:00Z"), ZoneOffset.UTC),
                 auditLogRepository
@@ -99,7 +99,7 @@ class StripeWebhookServiceTest {
         verify(paymentRepository).findForUpdateByIdPayment(PAYMENT_ID);
         verify(paymentRepository).save(payment);
         verifyNoInteractions(
-                appointmentAvailabilityService,
+                appointmentReservation,
                 eventPublisher
         );
     }
@@ -145,7 +145,7 @@ class StripeWebhookServiceTest {
         verify(paymentRepository).findForUpdateByIdPayment(PAYMENT_ID);
         verify(paymentRepository, never()).save(any());
         verifyNoInteractions(
-                appointmentAvailabilityService,
+                appointmentReservation,
                 eventPublisher
         );
     }
@@ -180,7 +180,7 @@ class StripeWebhookServiceTest {
 
         verify(paymentRepository, never()).save(any());
         verifyNoInteractions(
-                appointmentAvailabilityService,
+                appointmentReservation,
                 eventPublisher
         );
     }
@@ -212,7 +212,7 @@ class StripeWebhookServiceTest {
 
         verify(paymentRepository, never()).save(any());
         verifyNoInteractions(
-                appointmentAvailabilityService,
+                appointmentReservation,
                 eventPublisher
         );
     }
@@ -242,7 +242,7 @@ class StripeWebhookServiceTest {
                 .isEqualTo(PaymentStatus.ZWROCONA);
 
         verify(paymentRepository, never()).save(any());
-        verifyNoInteractions(appointmentAvailabilityService, eventPublisher);
+        verifyNoInteractions(appointmentReservation, eventPublisher);
     }
 
     @Test
@@ -265,7 +265,7 @@ class StripeWebhookServiceTest {
 
         verifyNoInteractions(
                 paymentRepository,
-                appointmentAvailabilityService,
+                appointmentReservation,
                 eventPublisher);
     }
 
@@ -323,7 +323,7 @@ class StripeWebhookServiceTest {
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
         assertThat(payment.getStripePaymentIntentId()).isEqualTo("pi_settled");
         verify(eventPublisher).publishEvent(any(Object.class));
-        verifyNoInteractions(appointmentAvailabilityService);
+        verifyNoInteractions(appointmentReservation);
     }
 
     @Test
@@ -337,7 +337,7 @@ class StripeWebhookServiceTest {
 
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.WYGASLA);
         assertThat(payment.getGuestOrder().getOrderStatus()).isEqualTo(OrderStatus.ANULOWANE);
-        verify(appointmentAvailabilityService).releaseIfReserved(payment.getGuestOrder());
+        verify(appointmentReservation).releaseIfReserved(payment.getGuestOrder());
         verifyNoInteractions(eventPublisher);
     }
 
@@ -378,7 +378,7 @@ class StripeWebhookServiceTest {
         assertThat(payment.getStripeCheckoutSessionId()).isNull();
         assertThat(payment.getStripePaymentIntentId()).isNull();
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
-        verifyNoInteractions(auditLogRepository, eventPublisher, appointmentAvailabilityService);
+        verifyNoInteractions(auditLogRepository, eventPublisher, appointmentReservation);
     }
 
     private Payment pendingPayment() {

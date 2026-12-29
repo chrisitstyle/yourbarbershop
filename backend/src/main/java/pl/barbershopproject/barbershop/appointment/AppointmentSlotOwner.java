@@ -16,16 +16,6 @@ record AppointmentSlotOwner(Long orderId, Long guestOrderId) {
         }
     }
 
-    /** Calendar details supply a typed calendar ID (type:orderId), never a customer account ID. */
-    static AppointmentSlotOwner of(AppointmentCalendarDetailsResponse visit) {
-        String calendarId = visit.id();
-        long orderId = Long.parseLong(calendarId.substring(calendarId.indexOf(':') + 1));
-        return switch (visit.customerType()) {
-            case REGISTERED -> new AppointmentSlotOwner(orderId, null);
-            case GUEST -> new AppointmentSlotOwner(null, orderId);
-        };
-    }
-
     /** Uses the persisted order's primary key in the column corresponding to its type. */
     static AppointmentSlotOwner of(OrderUpdateTarget order) {
         return switch (order) {

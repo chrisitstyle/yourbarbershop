@@ -12,7 +12,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
@@ -44,12 +44,14 @@ class AdminReschedulingController {
     @ApiResponse(responseCode = "200", description = "Replacement starts")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/availability")
-    public ResponseEntity<AppointmentAvailabilityService.MoveAvailability> availability(
+    public ResponseEntity<AppointmentMoveAvailabilityResponse> availability(
             @PathVariable String type, @PathVariable @Positive long id,
             @RequestParam(required = false) LocalDate date, @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to, @RequestParam(defaultValue = "false") boolean includeNext) {
         if (date != null) {
-            if (from != null || to != null || date.equals(LocalDate.MAX)) throw new IllegalArgumentException("Invalid range");
+            if (from != null || to != null || date.equals(LocalDate.MAX)) {
+                throw new IllegalArgumentException("Invalid range");
+            }
             from = date;
             to = date.plusDays(1);
         }

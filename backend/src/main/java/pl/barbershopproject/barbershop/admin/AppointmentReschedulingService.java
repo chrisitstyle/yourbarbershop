@@ -8,6 +8,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.*;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
@@ -30,6 +31,7 @@ import java.util.NoSuchElementException;
 class AppointmentReschedulingService {
     private final AppointmentCalendarService calendar;
     private final AppointmentAvailabilityService availability;
+    private final AppointmentReservation reservation;
     private final IdempotencyRequestManager idempotency;
     private final PaymentRepository payments;
     private final OrderRepository orders;
@@ -41,10 +43,23 @@ class AppointmentReschedulingService {
     record Result(String id, LocalDateTime previousStart, LocalDateTime start, LocalDateTime end,
                   LocalDateTime blockedUntil, long version) {}
 
+    /**
+     * Reads eligibility and occupancy in the same transaction without locking units.
+     * @param type registered or guest order source
+     * @param id order key within that source
+     * @param from first requested salon date
+     * @param to first excluded salon date
+     * @param includeNext also search for the nearest alternative
+     * @return the preview for the observed order version
+     * @throws IllegalArgumentException for an invalid identifier or booking range
+     * @throws NoSuchElementException if the visit is missing
+     * @throws ReschedulingPolicy.Conflict if the visit cannot be moved
+     */
     @Transactional(readOnly = true)
-    public AppointmentAvailabilityService.MoveAvailability availability(String type, long id, LocalDate from,
-                                                                         LocalDate to, boolean next) {
-        return availability.moveAvailability(calendar.details(type, id), from, to, next);
+    public AppointmentMoveAvailabilityResponse availability(String type, long id, LocalDate from,
+                                                             LocalDate to, boolean includeNext) {
+        AppointmentReschedulingContext context = calendar.reschedulingContext(type, id);
+        return availability.moveAvailability(context, from, to, includeNext);
     }
 
     @Transactional
@@ -62,7 +77,7 @@ class AppointmentReschedulingService {
         var previous = order.getVisitDate();
         var start = request.newStart();
         if (previous.equals(start)) throw new IllegalArgumentException("Unchanged appointment time");
-        availability.updateAdminSlots(order, start, order.getOrderStatus(), false);
+        reservation.updateAdminSlots(order, start, order.getOrderStatus(), false);
         AppointmentCalendarChangedEvent.track(events, order, Kind.RESCHEDULED);
         order.setVisitDate(start);
         entityManager.flush();

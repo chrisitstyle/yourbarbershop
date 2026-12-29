@@ -4,15 +4,12 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
-import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
 import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
+import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
@@ -22,16 +19,21 @@ import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest {
+/** Exercises the reservation contract through Spring's proxy and the shared JPA/JDBC transaction. */
+class AppointmentReservationServiceIntegrationTest extends BaseIntegrationTest {
     private static final LocalDateTime START = LocalDateTime.parse("2027-01-19T10:00");
-    @Autowired AppointmentAvailabilityService service;
-    @Autowired AppointmentBookingPolicy bookingPolicy;
+    @Autowired AppointmentReservation service;
+    @Autowired AppointmentBookingPolicy appointmentBookingPolicy;
     @Autowired TransactionTemplate transactions;
     @Autowired JdbcTemplate jdbc;
 
@@ -42,10 +44,10 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
                 VALUES (?, '2026-01-01', ?, 'Haircut', 20, ?, ?, 'NOWE')
                 """, id, start, duration, buffer);
         return Order.builder().idOrder(id).visitDate(start).orderStatus(OrderStatus.NOWE)
-                .bookedOffer(snapshot(duration, buffer)).build();
+                .bookedOffer(bookedOfferFor(duration, buffer)).build();
     }
 
-    private BookedOffer snapshot(int duration, int buffer) {
+    private BookedOffer bookedOfferFor(int duration, int buffer) {
         return BookedOffer.from(Offer.builder().kind("Haircut").cost(BigDecimal.TEN)
                 .durationMinutes(duration).bufferMinutes(buffer).build());
     }
@@ -56,18 +58,40 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
     }
 
     @Test
+    void everyReservationOperationRequiresTheCallingTransactionEvenForUnchangedOrders() {
+        var existing = order(1, START, 30, 0);
+        AppointmentBookingPolicy.BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
+        assertThatThrownBy(() -> service.reserveSlot(existing, bookingWindow))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> service.reserveAdminSlot(existing, bookingWindow))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> service.updateSlotReservation(existing, START, OrderStatus.NOWE, false))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> service.updateAdminSlots(existing, START, OrderStatus.NOWE, false))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThat(ids(1)).isEmpty();
+
+        transactions.executeWithoutResult(tx -> service.reserveSlot(existing, bookingWindow));
+        List<Long> before = ids(1);
+        assertThatThrownBy(() -> service.releaseIfReserved(existing))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThat(ids(1)).hasSize(6).isEqualTo(before);
+    }
+
+    @Test
     void identicalContainedBufferOnlyAndPartialCollisionsRollBackWhileAdjacentRangesFit() {
         var first = order(1, START, 30, 15);
-        transactions.executeWithoutResult(tx -> service.reserveSlot(first, bookingPolicy.currentWindow()));
+        transactions.executeWithoutResult(tx -> service.reserveSlot(first, appointmentBookingPolicy.currentWindow()));
         assertThat(ids(1)).hasSize(9);
         for (int offset : new int[]{0, 15, 30, -15, -30}) {
             var conflicting = order(100 + offset, START.plusMinutes(offset), offset == -30 ? 90 : 30, 0);
-            assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> service.reserveSlot(conflicting, bookingPolicy.currentWindow())))
+            assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
+                    service.reserveSlot(conflicting, appointmentBookingPolicy.currentWindow())))
                     .isInstanceOf(AppointmentSlotTakenException.class);
             assertThat(ids(conflicting.getIdOrder())).isEmpty();
         }
         var next = order(2, START.plusMinutes(45), 30, 0);
-        transactions.executeWithoutResult(tx -> service.reserveSlot(next, bookingPolicy.currentWindow()));
+        transactions.executeWithoutResult(tx -> service.reserveSlot(next, appointmentBookingPolicy.currentWindow()));
         assertThat(ids(2)).hasSize(6);
         transactions.executeWithoutResult(tx -> service.releaseIfReserved(first));
         assertThat(ids(1)).isEmpty();
@@ -80,23 +104,23 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
                 INSERT INTO payment(id_order,payment_method,payment_status,amount,currency,created_at,paid_at)
                 VALUES (1,'KARTA_ONLINE','OPLACONA',20,'PLN','2026-01-01','2026-01-01')
                 """);
-        transactions.executeWithoutResult(tx -> service.reserveSlot(original, bookingPolicy.currentWindow()));
+        transactions.executeWithoutResult(tx -> service.reserveSlot(original, appointmentBookingPolicy.currentWindow()));
     }
 
     @Test
     void refundLookupDoesNotFlushPendingOfferChangesAndSlotWritesRollBackWithJpa(@Autowired EntityManager entities) {
         reservePaidOrder();
         List<Long> originalIds = ids(1);
-        LocalDateTime target = START.plusMinutes(15);
+        LocalDateTime targetStart = START.plusMinutes(15);
 
         transactions.executeWithoutResult(tx -> {
             Order managed = entities.find(Order.class, 1L);
-            managed.setBookedOffer(snapshot(35, 10));
-            service.updateAdminSlots(managed, target, OrderStatus.NOWE, true);
+            managed.setBookedOffer(bookedOfferFor(35, 10));
+            service.updateAdminSlots(managed, targetStart, OrderStatus.NOWE, true);
             // Before the caller flushes, only the JDBC unit changes should be visible on this connection.
             assertThat(ids(1)).hasSize(9);
             assertThat(jdbc.queryForObject("SELECT version FROM user_order WHERE id_order=1", Long.class)).isZero();
-            managed.setVisitDate(target);
+            managed.setVisitDate(targetStart);
             entities.flush();
             assertThat(managed.getVersion()).isEqualTo(1);
             tx.setRollbackOnly();
@@ -112,13 +136,13 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
     void pendingRefundBlocksMoveEvenWhenPaymentIsStillPaid(@Autowired EntityManager entities) {
         reservePaidOrder();
         List<Long> originalIds = ids(1);
-        LocalDateTime target = START.plusMinutes(15);
+        LocalDateTime targetStart = START.plusMinutes(15);
         jdbc.update("""
                 INSERT INTO payment_refund(id_payment,idempotency_key,amount,currency,refund_status,requested_at)
                 SELECT id_payment,'move-refund',20,'PLN','PENDING','2026-01-02' FROM payment WHERE id_order=1
                 """);
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
-                service.updateAdminSlots(entities.find(Order.class, 1L), target, OrderStatus.NOWE, false)))
+                service.updateAdminSlots(entities.find(Order.class, 1L), targetStart, OrderStatus.NOWE, false)))
                 .isInstanceOf(ReschedulingPolicy.Conflict.class).hasMessage("PAYMENT_NOT_ELIGIBLE");
         assertThat(ids(1)).isEqualTo(originalIds);
     }
@@ -128,8 +152,8 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
         var first = order(1, START, 30, 0);
         var next = order(2, START.plusHours(1), 30, 0);
         transactions.executeWithoutResult(tx -> {
-            service.reserveSlot(first, bookingPolicy.currentWindow());
-            service.reserveSlot(next, bookingPolicy.currentWindow());
+            service.reserveSlot(first, appointmentBookingPolicy.currentWindow());
+            service.reserveSlot(next, appointmentBookingPolicy.currentWindow());
         });
         var before = ids(1);
         var moved = START.plusMinutes(15);
@@ -137,15 +161,15 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
         first.setVisitDate(moved);
         assertThat(ids(1)).hasSize(6).startsWith(before.subList(3,6).toArray(Long[]::new));
         var original = ids(1);
-        first.setBookedOffer(snapshot(45, 5));
+        first.setBookedOffer(bookedOfferFor(45, 5));
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
                 service.updateSlotReservation(first, moved, OrderStatus.NOWE, true)))
                 .isInstanceOf(AppointmentSlotTakenException.class);
         assertThat(ids(1)).isEqualTo(original);
-        first.setBookedOffer(snapshot(35, 10));
+        first.setBookedOffer(bookedOfferFor(35, 10));
         transactions.executeWithoutResult(tx -> service.updateSlotReservation(first, moved, OrderStatus.NOWE, true));
         assertThat(ids(1)).hasSize(9).containsAll(original);
-        first.setBookedOffer(snapshot(15, 0));
+        first.setBookedOffer(bookedOfferFor(15, 0));
         transactions.executeWithoutResult(tx -> service.updateSlotReservation(first, moved, OrderStatus.NOWE, true));
         assertThat(ids(1)).isEqualTo(original.subList(0, 3));
         assertThat(ids(2)).hasSize(6);
@@ -155,7 +179,7 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
     void cancellationReactivationAndDownstreamFailureAreAtomic() {
         var first = order(1, START, 180, 30);
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> {
-            service.reserveSlot(first, bookingPolicy.currentWindow());
+            service.reserveSlot(first, appointmentBookingPolicy.currentWindow());
             assertThat(ids(1)).hasSize(42);
             throw new IllegalStateException("payment creation failed");
         })).hasMessage("payment creation failed");
@@ -173,7 +197,7 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
         for (int n=0; n<30; n+=5) {
             jdbc.update("INSERT INTO appointment_slot(visit_date,id_order) VALUES (?,1)", legacy.getVisitDate().plusMinutes(n));
         }
-        legacy.setBookedOffer(snapshot(35, 10));
+        legacy.setBookedOffer(bookedOfferFor(35, 10));
         transactions.executeWithoutResult(tx -> service.updateSlotReservation(legacy, legacy.getVisitDate(), OrderStatus.NOWE, true));
         assertThat(ids(1)).hasSize(9);
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
@@ -194,8 +218,8 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
             "2026-10-26T08:00:00Z,2026-10-26T09:00,false"
     })
     void bookingWritesUseWarsawClockAcrossBothDstTransitions(Instant instant, LocalDateTime start, boolean accepted) {
-        var policy = new AppointmentBookingPolicy(Clock.fixed(instant, ZoneOffset.UTC));
-        assertBookingWrite(policy.currentWindow(), start, 35, 10, accepted);
+        var fixedBookingPolicy = new AppointmentBookingPolicy(Clock.fixed(instant, ZoneOffset.UTC));
+        assertBookingWrite(fixedBookingPolicy.currentWindow(), start, 35, 10, accepted);
     }
 
     @ParameterizedTest
@@ -206,7 +230,7 @@ class AppointmentAvailabilityServiceIntegrationTest extends BaseIntegrationTest 
             "2027-01-19T23:45,30,0,false"
     })
     void bookingWritesRespectOpeningClosingAndDayBoundary(LocalDateTime start, int duration, int buffer, boolean accepted) {
-        assertBookingWrite(bookingPolicy.currentWindow(), start, duration, buffer, accepted);
+        assertBookingWrite(appointmentBookingPolicy.currentWindow(), start, duration, buffer, accepted);
     }
 
     private void assertBookingWrite(AppointmentBookingPolicy.BookingWindow bookingWindow, LocalDateTime start,

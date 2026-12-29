@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
+import pl.barbershopproject.barbershop.appointment.dto.AdminAppointmentAvailabilityResponse;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
@@ -75,7 +76,7 @@ public class AdminAppointmentCreationController {
     @ApiResponse(responseCode = "200", description = "Administrator availability")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/availability")
-    public ResponseEntity<AppointmentAvailabilityService.AdminAvailability> availability(
+    public ResponseEntity<AdminAppointmentAvailabilityResponse> availability(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) Long offerId,
             @RequestParam(defaultValue = "false") boolean includeNext

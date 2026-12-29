@@ -53,11 +53,47 @@ public class AppointmentCalendarService {
                 calendarQuery.serviceNames(from, to, request.includeCancelled()));
     }
 
+    /**
+     * Loads a registered or guest order independently of the booking horizon.
+     * @param type calendar source (order or guest-order)
+     * @param id positive order key in that source
+     * @return the visit and its rescheduling eligibility
+     * @throws IllegalArgumentException for an invalid source or key
+     * @throws NoSuchElementException if the appointment does not exist
+     */
     @Transactional(readOnly = true)
     public AppointmentCalendarDetailsResponse details(String type, long id) {
-        if (id <= 0) throw new IllegalArgumentException("Invalid appointment identifier");
+        if (id <= 0) {
+            throw new IllegalArgumentException("Invalid appointment identifier");
+        }
         return calendarQuery.details(type, id)
                 .orElseThrow(() -> new NoSuchElementException("Appointment not found"));
+    }
+
+    /**
+     * Uses the eligibility decision and booked service from a single calendar lookup.
+     * @param type calendar source (order or guest-order)
+     * @param id positive order key in that source
+     * @return the verified owner and timing needed to preview a move
+     * @throws IllegalArgumentException for an invalid source or key
+     * @throws NoSuchElementException if the appointment does not exist
+     * @throws ReschedulingPolicy.Conflict if the visit cannot be moved
+     */
+    @Transactional(readOnly = true)
+    public AppointmentReschedulingContext reschedulingContext(String type, long id) {
+        AppointmentCalendarDetailsResponse visit = details(type, id);
+        if (!visit.canReschedule()) {
+            throw new ReschedulingPolicy.Conflict(visit.restriction());
+        }
+        // The calendar key identifies the order, not the customer's account.
+        String calendarId = visit.id();
+        long orderId = Long.parseLong(calendarId.substring(calendarId.indexOf(':') + 1));
+        AppointmentSlotOwner owner = switch (visit.customerType()) {
+            case REGISTERED -> new AppointmentSlotOwner(orderId, null);
+            case GUEST -> new AppointmentSlotOwner(null, orderId);
+        };
+        return new AppointmentReschedulingContext(owner, visit.start(), visit.durationMinutes(),
+                visit.bufferMinutes(), visit.version());
     }
 
     private Map<DayOfWeek, OpeningHours> schedule(LocalDate from) {

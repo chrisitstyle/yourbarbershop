@@ -2,17 +2,15 @@ package pl.barbershopproject.barbershop.appointment;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy.BookingWindow;
 import pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.StartGrid;
 import pl.barbershopproject.barbershop.appointment.MonthlyAppointmentAvailability.Status;
-import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
-import pl.barbershopproject.barbershop.offer.BookedOffer;
+import pl.barbershopproject.barbershop.appointment.dto.AdminAppointmentAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
-import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
-import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
-import pl.barbershopproject.barbershop.utils.OrderStatus;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -26,81 +24,90 @@ import static pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.S
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 /**
- * Coordinates availability reads and atomic reservations for one chair.
- * Both paths apply the same salon-local schedule and unit boundaries via {@link AppointmentTimeRules}.
+ * Reads availability for one chair in salon time. Each preview uses one booking window
+ * and joins the caller's transaction or starts a read-only transaction. Results reflect
+ * the observed occupancy and do not guarantee that a later reservation will succeed.
  */
 @Service
 @RequiredArgsConstructor
-@Transactional(propagation = Propagation.MANDATORY)
-public class AppointmentAvailabilityService implements AppointmentReservation {
+@Transactional(readOnly = true)
+public class AppointmentAvailabilityService {
 
-    private static final int LIMITED_CAPACITY = 2;
+    private static final int MAX_LIMITED_CAPACITY = 2;
     private static final int NEXT_SEARCH_DAYS = 90;
-    private final AppointmentSlotRepository slots;
-    private final AppointmentSlotStore slotStore;
-    private final PaymentRefundRepository refunds;
-    private final AppointmentTimeRules timeRules;
-    private final OfferQuery offers;
-    private final AppointmentBookingPolicy bookingPolicy;
+
+    private final AppointmentSlotRepository slotRepository;
+    private final AppointmentTimeRules appointmentTimeRules;
+    private final OfferQuery offerQuery;
+    private final AppointmentBookingPolicy appointmentBookingPolicy;
 
     /**
+     * Lists daily customer starts, including unavailable alternatives.
+     *
      * @param offerId service whose duration and buffer must fit
      * @param date salon-local day, through the end of next year inclusive
      * @return public quarter-hour starts with their availability
-     * @throws IllegalArgumentException for a past day or a day beyond the booking horizon
+     * @throws IllegalArgumentException for a past or unsupported day or a day beyond the booking horizon
+     * @throws OfferNotFoundException if the service does not exist
      */
-    @Transactional(readOnly = true)
     public AppointmentAvailability availability(long offerId, LocalDate date) {
-        var window = bookingPolicy.currentWindow();
-        window.validateBookingDate(date);
-        LocalDateTime now = window.now();
+        BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
+        bookingWindow.validateBookingDate(date);
+        LocalDateTime now = bookingWindow.now();
         if (date.isBefore(now.toLocalDate())) {
             throw new IllegalArgumentException("Data wizyty nie może być przeszła");
         }
-        Offer offer = offers.getRequiredOffer(offerId);
-        boolean closed = timeRules.isClosed(date);
-        Set<LocalDateTime> occupied = closed ? Set.of() : occupiedUnits(date, date.plusDays(1));
+        Offer offer = offerQuery.getRequiredOffer(offerId);
+        boolean closed = appointmentTimeRules.isClosed(date);
+        Set<LocalDateTime> occupiedStarts = closed ? Set.of() : loadOccupiedStarts(date, date.plusDays(1));
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
-        List<AppointmentAvailability.Slot> starts = dailySlots(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER);
+        List<AppointmentAvailability.Slot> dailySlots = buildDailySlots(
+                date, occupiedMinutes, now, occupiedStarts, StartGrid.CUSTOMER);
         return new AppointmentAvailability(offerId, date, BUSINESS_ZONE.getId(),
-                StartGrid.CUSTOMER.stepMinutes, closed, starts);
+                StartGrid.CUSTOMER.stepMinutes, closed, dailySlots);
     }
 
-    public record AdminAvailability(Long offerId, LocalDate date, String timeZone, int intervalMinutes,
-                                    boolean closed, List<AppointmentAvailability.Slot> slots,
-                                    MonthlyAppointmentAvailability.Start nearest) {}
-
     /**
+     * Without a selected service, availability covers only a single five-minute unit.
+     *
      * @param offerId optional service, omitted for a single five-minute unit
      * @param date first day in salon time, within the inclusive booking horizon
      * @param includeNext search up to 90 days from this date, including the first day
      * @return administrator starts and the optional nearest available start
      * @throws IllegalArgumentException for an invalid day or a search without a service
+     * @throws OfferNotFoundException if the selected service does not exist
      */
-    @Transactional(readOnly = true)
-    public AdminAvailability adminAvailability(Long offerId, LocalDate date, boolean includeNext) {
-        var window = bookingPolicy.currentWindow();
-        window.validateBookingDate(date);
-        LocalDateTime now = window.now();
+    public AdminAppointmentAvailabilityResponse adminAvailability(Long offerId, LocalDate date, boolean includeNext) {
+        BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
+        bookingWindow.validateBookingDate(date);
+        LocalDateTime now = bookingWindow.now();
         if (date.isBefore(now.toLocalDate()) || (includeNext && offerId == null)) {
             throw new IllegalArgumentException("Invalid appointment availability date or offer");
         }
-        Offer offer = offerId == null ? null : offers.getRequiredOffer(offerId);
+        Offer offer = offerId == null ? null : offerQuery.getRequiredOffer(offerId);
         int occupiedMinutes = offer == null ? SLOT_UNIT_MINUTES
                 : AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
-        boolean closed = timeRules.isClosed(date);
-        LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(date, window) : date.plusDays(1);
-        Set<LocalDateTime> occupied = !includeNext && closed ? Set.of() : occupiedUnits(date, searchEndExclusive);
-        List<AppointmentAvailability.Slot> starts = dailySlots(date, occupiedMinutes, now, occupied, StartGrid.SLOT);
-        LocalDateTime nearest = includeNext
-                ? firstAvailableStart(date, searchEndExclusive, occupiedMinutes, now, occupied, StartGrid.SLOT)
+        boolean closed = appointmentTimeRules.isClosed(date);
+        LocalDate searchEndExclusive = includeNext ? nearestSearchEndExclusive(date, bookingWindow) : date.plusDays(1);
+        Set<LocalDateTime> occupiedStarts = !includeNext && closed
+                ? Set.of() : loadOccupiedStarts(date, searchEndExclusive);
+        List<AppointmentAvailability.Slot> dailySlots = buildDailySlots(
+                date, occupiedMinutes, now, occupiedStarts, StartGrid.SLOT);
+        LocalDateTime nearestAvailableStart = includeNext
+                ? firstAvailableStart(date, searchEndExclusive, occupiedMinutes, now, occupiedStarts, StartGrid.SLOT)
                 : null;
-        return new AdminAvailability(offerId, date, BUSINESS_ZONE.getId(),
-                StartGrid.SLOT.stepMinutes, closed, starts, toStartResponse(nearest));
+        return new AdminAppointmentAvailabilityResponse(offerId, date, BUSINESS_ZONE.getId(),
+                StartGrid.SLOT.stepMinutes, closed, dailySlots, toStartResponse(nearestAvailableStart));
     }
 
-    /** One offer read and one covering range scan, regardless of the month's day count. */
-    @Transactional(readOnly = true)
+    /**
+     * Summarizes one month without searching for the next start.
+     * @param offerId selected service
+     * @param month current or future salon month within the booking horizon
+     * @return daily counts and capacity statuses
+     * @throws IllegalArgumentException for an unsupported month
+     * @throws OfferNotFoundException if the service does not exist
+     */
     public MonthlyAppointmentAvailability monthlyAvailability(long offerId, YearMonth month) {
         return monthlyAvailability(offerId, month, false);
     }
@@ -114,12 +121,12 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
      * @param includeNext also search from today for up to 90 days, only for the current month
      * @return daily counts and capacity statuses, with an optional nearest-start search
      * @throws IllegalArgumentException for an unsupported month or search
+     * @throws OfferNotFoundException if the service does not exist
      */
-    @Transactional(readOnly = true)
     public MonthlyAppointmentAvailability monthlyAvailability(long offerId, YearMonth month, boolean includeNext) {
-        var window = bookingPolicy.currentWindow();
-        window.validateBookingMonth(month);
-        LocalDateTime now = window.now();
+        BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
+        bookingWindow.validateBookingMonth(month);
+        LocalDateTime now = bookingWindow.now();
         YearMonth currentMonth = YearMonth.from(now);
         if (month.isBefore(currentMonth)) {
             throw new IllegalArgumentException("Invalid availability month");
@@ -127,54 +134,58 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
         if (includeNext && !month.equals(currentMonth)) {
             throw new IllegalArgumentException("Nearest availability requires the current salon month");
         }
-        Offer offer = offers.getRequiredOffer(offerId);
+        Offer offer = offerQuery.getRequiredOffer(offerId);
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
         LocalDate today = now.toLocalDate();
         LocalDate monthEndExclusive = month.atEndOfMonth().plusDays(1);
-        LocalDate searchEndExclusive = includeNext ? nearestSearchEnd(today, window) : monthEndExclusive;
-        LocalDate firstDate = month.equals(currentMonth) ? today : month.atDay(1);
-        Set<LocalDateTime> occupied = occupiedUnits(firstDate, searchEndExclusive);
+        LocalDate searchEndExclusive = includeNext ? nearestSearchEndExclusive(today, bookingWindow) : monthEndExclusive;
+        LocalDate firstSearchDate = month.equals(currentMonth) ? today : month.atDay(1);
+        Set<LocalDateTime> occupiedStarts = loadOccupiedStarts(firstSearchDate, searchEndExclusive);
 
         var days = new ArrayList<MonthlyAppointmentAvailability.Day>(month.lengthOfMonth());
-        LocalDateTime nearest = null;
+        LocalDateTime nearestAvailableStart = null;
         for (LocalDate date = month.atDay(1); date.isBefore(monthEndExclusive); date = date.plusDays(1)) {
             if (date.isBefore(today)) {
                 days.add(new MonthlyAppointmentAvailability.Day(date, Status.PAST, 0));
                 continue;
             }
-            List<LocalDateTime> starts = timeRules.availableStarts(date, occupiedMinutes, now, occupied, StartGrid.CUSTOMER)
+            List<LocalDateTime> availableStarts = appointmentTimeRules
+                    .availableStarts(date, occupiedMinutes, now, occupiedStarts, StartGrid.CUSTOMER)
                     .toList();
-            if (includeNext && nearest == null && !starts.isEmpty()) {
-                nearest = starts.getFirst();
+            if (includeNext && nearestAvailableStart == null && !availableStarts.isEmpty()) {
+                nearestAvailableStart = availableStarts.getFirst();
             }
-            Status status = dayStatus(date, starts, occupiedMinutes);
-            days.add(new MonthlyAppointmentAvailability.Day(date, status, starts.size()));
+            Status status = dayStatus(date, availableStarts, occupiedMinutes);
+            days.add(new MonthlyAppointmentAvailability.Day(date, status, availableStarts.size()));
         }
 
         // Only search the remaining days if the current month had no available start.
-        if (includeNext && nearest == null) {
-            nearest = firstAvailableStart(monthEndExclusive, searchEndExclusive, occupiedMinutes, now, occupied,
-                    StartGrid.CUSTOMER);
+        if (includeNext && nearestAvailableStart == null) {
+            nearestAvailableStart = firstAvailableStart(monthEndExclusive, searchEndExclusive,
+                    occupiedMinutes, now, occupiedStarts, StartGrid.CUSTOMER);
         }
-        var next = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(
-                today, searchEndExclusive.minusDays(1), toStartResponse(nearest)) : null;
-        return new MonthlyAppointmentAvailability(offerId, month.toString(), BUSINESS_ZONE.getId(), days, next);
+        var nextAvailability = includeNext ? new MonthlyAppointmentAvailability.NextAvailability(
+                today, searchEndExclusive.minusDays(1), toStartResponse(nearestAvailableStart)) : null;
+        return new MonthlyAppointmentAvailability(offerId, month.toString(), BUSINESS_ZONE.getId(),
+                days, nextAvailability);
     }
 
     /** Classifies today or a future day using the capacity of chronologically ordered starts. */
-    private Status dayStatus(LocalDate date, List<LocalDateTime> starts, int occupiedMinutes) {
-        if (starts.isEmpty()) {
-            return timeRules.isClosed(date) ? Status.CLOSED : Status.FULL;
+    private Status dayStatus(LocalDate date, List<LocalDateTime> availableStarts, int occupiedMinutes) {
+        if (availableStarts.isEmpty()) {
+            return appointmentTimeRules.isClosed(date) ? Status.CLOSED : Status.FULL;
         }
-        int capacity = AppointmentTimeRules.independentCapacity(starts, occupiedMinutes);
-        return capacity <= LIMITED_CAPACITY ? Status.LIMITED : Status.AVAILABLE;
+        int capacity = AppointmentTimeRules.independentCapacity(availableStarts, occupiedMinutes);
+        return capacity <= MAX_LIMITED_CAPACITY ? Status.LIMITED : Status.AVAILABLE;
     }
 
     /** Searches the loaded half-open range in salon time, stopping at the first feasible start. */
-    private LocalDateTime firstAvailableStart(LocalDate from, LocalDate toExclusive, int occupiedMinutes,
-                                              LocalDateTime now, Set<LocalDateTime> occupied, StartGrid grid) {
-        return from.datesUntil(toExclusive)
-                .flatMap(date -> timeRules.availableStarts(date, occupiedMinutes, now, occupied, grid))
+    private LocalDateTime firstAvailableStart(
+            LocalDate fromInclusive, LocalDate toExclusive, int occupiedMinutes, LocalDateTime now,
+            Set<LocalDateTime> occupiedStarts, StartGrid startGrid) {
+        return fromInclusive.datesUntil(toExclusive)
+                .flatMap(date -> appointmentTimeRules.availableStarts(
+                        date, occupiedMinutes, now, occupiedStarts, startGrid))
                 .findFirst()
                 .orElse(null);
     }
@@ -184,164 +195,80 @@ public class AppointmentAvailabilityService implements AppointmentReservation {
                 : new MonthlyAppointmentAvailability.Start(start.toLocalDate(), start.toLocalTime().toString());
     }
 
-    private Set<LocalDateTime> occupiedUnits(LocalDate from, LocalDate toExclusive) {
-        var range = new AppointmentDateRange(from, toExclusive);
-        return new HashSet<>(slots.occupiedBetween(range.from().atStartOfDay(), range.toExclusive().atStartOfDay()));
+    private Set<LocalDateTime> loadOccupiedStarts(LocalDate fromInclusive, LocalDate toExclusive) {
+        var range = new AppointmentDateRange(fromInclusive, toExclusive);
+        return new HashSet<>(slotRepository.occupiedBetween(
+                range.from().atStartOfDay(), range.toExclusive().atStartOfDay()));
     }
 
     /** Both the 90th day and the last bookable day are eligible starts. */
-    private static LocalDate nearestSearchEnd(LocalDate from, AppointmentBookingPolicy.BookingWindow bookingWindow) {
-        LocalDate searchEndExclusive = from.plusDays(NEXT_SEARCH_DAYS);
+    private static LocalDate nearestSearchEndExclusive(LocalDate fromInclusive, BookingWindow bookingWindow) {
+        LocalDate searchEndExclusive = fromInclusive.plusDays(NEXT_SEARCH_DAYS);
         LocalDate horizonEndExclusive = bookingWindow.lastBookableDate().plusDays(1);
         return searchEndExclusive.isBefore(horizonEndExclusive) ? searchEndExclusive : horizonEndExclusive;
     }
 
     /** Keeps unavailable grid times in the response for both customer and administrator previews. */
-    private List<AppointmentAvailability.Slot> dailySlots(LocalDate date, int occupiedMinutes, LocalDateTime now,
-                                                         Set<LocalDateTime> occupied, StartGrid grid) {
-        return timeRules.candidateStarts(date, grid)
+    private List<AppointmentAvailability.Slot> buildDailySlots(
+            LocalDate date, int occupiedMinutes, LocalDateTime now,
+            Set<LocalDateTime> occupiedStarts, StartGrid startGrid) {
+        return appointmentTimeRules.candidateStarts(date, startGrid)
                 .map(start -> {
-                    boolean available = timeRules.isAvailable(start, occupiedMinutes, now, occupied, grid);
+                    boolean available = appointmentTimeRules.isAvailable(
+                            start, occupiedMinutes, now, occupiedStarts, startGrid);
                     return new AppointmentAvailability.Slot(start.toLocalTime().toString(), available);
                 })
                 .toList();
     }
 
-    @Override
-    public void reserveSlot(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow) {
-        reserve(order, bookingWindow, StartGrid.CUSTOMER);
-    }
-
-    @Override
-    public void reserveAdminSlot(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow) {
-        reserve(order, bookingWindow, StartGrid.SLOT);
-    }
-
-    private void reserve(OrderUpdateTarget order, AppointmentBookingPolicy.BookingWindow bookingWindow,
-                         StartGrid startGrid) {
-        LocalDateTime start = order.getVisitDate();
-        if (start == null) {
-            throw new IllegalArgumentException("Termin wizyty jest wymagany");
-        }
-        bookingWindow.validateBookingDate(start.toLocalDate());
-        List<LocalDateTime> required = requiredUnits(start, order.getBookedOffer(), startGrid, bookingWindow.now());
-        try {
-            slotStore.insert(AppointmentSlotOwner.of(order), required);
-        } catch (AppointmentSlotStore.UnitConflict conflict) {
-            throw new AppointmentSlotTakenException(start);
-        }
-    }
-
-    /** The caller locks payment then order. Keep overlapping units and claim additions before deleting. */
-    @Override
-    public void updateSlotReservation(OrderUpdateTarget order, LocalDateTime targetVisitDate,
-                                      OrderStatus targetStatus, boolean offerChanged) {
-        var window = bookingPolicy.currentWindow();
-        window.validateStartChange(order.getVisitDate(), targetVisitDate);
-        updateUnits(order, targetVisitDate, targetStatus, offerChanged, StartGrid.CUSTOMER, window.now());
-    }
-
-    @Override
-    public void updateAdminSlots(OrderUpdateTarget order, LocalDateTime targetVisitDate,
-                                 OrderStatus targetStatus, boolean offerChanged) {
-        var window = bookingPolicy.currentWindow();
-        window.validateStartChange(order.getVisitDate(), targetVisitDate);
-        if (!order.getVisitDate().equals(targetVisitDate)) {
-            var payment = order.getPayment();
-            boolean hasRefund = refunds.existsByPayment_IdPayment(payment.getIdPayment());
-            String reason = ReschedulingPolicy.restriction(order.getOrderStatus(), order.getVisitDate(), window.now(),
-                    payment.getPaymentMethod(), payment.getPaymentStatus(), hasRefund);
-            if (reason != null) {
-                throw new ReschedulingPolicy.Conflict(reason);
-            }
-        }
-        updateUnits(order, targetVisitDate, targetStatus, offerChanged, StartGrid.SLOT, window.now());
-    }
-
-    private void updateUnits(OrderUpdateTarget order, LocalDateTime targetVisitDate, OrderStatus targetStatus,
-                             boolean offerChanged, StartGrid startGrid, LocalDateTime now) {
-        if (targetStatus == OrderStatus.ANULOWANE) {
-            releaseIfReserved(order);
-            return;
-        }
-        if (!offerChanged && order.getOrderStatus() != OrderStatus.ANULOWANE
-                && order.getVisitDate().equals(targetVisitDate)) {
-            return;
-        }
-        boolean retainedStart = order.getOrderStatus() != OrderStatus.ANULOWANE
-                && order.getVisitDate().equals(targetVisitDate);
-        StartGrid effectiveGrid = retainedStart ? StartGrid.SLOT : startGrid;
-        List<LocalDateTime> required = requiredUnits(targetVisitDate, order.getBookedOffer(), effectiveGrid, now);
-        try {
-            slotStore.replace(AppointmentSlotOwner.of(order), required);
-        } catch (AppointmentSlotStore.UnitConflict conflict) {
-            throw new AppointmentSlotTakenException(targetVisitDate);
-        }
-    }
-
-    @Override
-    public void releaseIfReserved(OrderUpdateTarget order) {
-        if (order.getOrderStatus() != OrderStatus.ANULOWANE) {
-            slotStore.deleteAllOwnedBy(AppointmentSlotOwner.of(order));
-        }
-    }
-
-    public record MoveAvailability(String timeZone, int intervalMinutes, int durationMinutes, int bufferMinutes,
-                                   long version, List<LocalDateTime> starts, LocalDateTime nearest) {}
-
     /**
-     * Finds alternative starts without blocking units owned by the appointment being moved.
-     * A snapshot describes the required duration, not ownership of the units inside its old interval.
-     * The current start is not a move. Availability is rechecked when the move is saved.
+     * Finds alternatives using the booked duration and buffer. Only units actually owned
+     * by this visit can be reused. Its current start is not an alternative.
      *
-     * @param visit verified calendar details identifying the order and its type, possibly predating the horizon rule
-     * @param from first requested salon date
-     * @param to exclusive upper bound, at most one day past the last bookable date
-     * @param next also find the nearest start within 90 days and the booking horizon
-     * @return possible new starts on the administrator grid
-     * @throws IllegalArgumentException for an invalid range or a target day beyond the horizon
-     * @throws ReschedulingPolicy.Conflict if this visit cannot be moved
+     * @param context eligible visit supplied by {@link AppointmentCalendarService#reschedulingContext}
+     * @param fromInclusive first requested salon date
+     * @param toExclusive first excluded day, at most one day past the last bookable date
+     * @param includeNext also search from the first day for up to 90 days within the booking horizon
+     * @return alternatives on the administrator grid and the optional nearest start
+     * @throws IllegalArgumentException for an invalid range, more than 42 days or a day beyond the horizon
      */
-    @Transactional(readOnly = true)
-    public MoveAvailability moveAvailability(AppointmentCalendarDetailsResponse visit, LocalDate from,
-                                             LocalDate to, boolean next) {
-        if (!visit.canReschedule()) throw new ReschedulingPolicy.Conflict(visit.restriction());
-        var window = bookingPolicy.currentWindow();
-        if (from != null) window.validateBookingDate(from);
-        var requested = new AppointmentDateRange(from, to);
-        requested.validateCalendarLength();
-        window.validateBookingDate(requested.toExclusive().minusDays(1));
-        AppointmentDateRange searchRange = next
-                ? new AppointmentDateRange(from, nearestSearchEnd(from, window)) : requested;
-        LocalDateTime now = window.now();
-        AppointmentSlotOwner excludedOwner = AppointmentSlotOwner.of(visit);
-        Set<LocalDateTime> occupied = new HashSet<>(slots.occupiedStartsBetweenExcludingOwner(
+    public AppointmentMoveAvailabilityResponse moveAvailability(
+            AppointmentReschedulingContext context, LocalDate fromInclusive, LocalDate toExclusive, boolean includeNext) {
+        BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
+        if (fromInclusive != null) {
+            bookingWindow.validateBookingDate(fromInclusive);
+        }
+        var requestedRange = new AppointmentDateRange(fromInclusive, toExclusive);
+        requestedRange.validateCalendarLength();
+        bookingWindow.validateBookingDate(toExclusive.minusDays(1));
+        AppointmentDateRange searchRange = includeNext
+                ? new AppointmentDateRange(fromInclusive, nearestSearchEndExclusive(fromInclusive, bookingWindow))
+                : requestedRange;
+        AppointmentSlotOwner excludedOwner = context.owner();
+        Set<LocalDateTime> occupiedStarts = new HashSet<>(slotRepository.occupiedStartsBetweenExcludingOwner(
                 searchRange.from().atStartOfDay(), searchRange.toExclusive().atStartOfDay(),
                 excludedOwner.orderId(), excludedOwner.guestOrderId()));
-        int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(visit.durationMinutes(), visit.bufferMinutes());
-        var starts = new ArrayList<LocalDateTime>();
-        LocalDateTime nearest = null;
-        for (LocalDate day = from; day.isBefore(searchRange.toExclusive()); day = day.plusDays(1)) {
-            List<LocalDateTime> available = timeRules.candidateStarts(day, StartGrid.SLOT)
-                    .filter(time -> !time.equals(visit.start()))
-                    .filter(time -> timeRules.isAvailable(time, occupiedMinutes, now, occupied, StartGrid.SLOT))
+        int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(context.durationMinutes(), context.bufferMinutes());
+        var availableStarts = new ArrayList<LocalDateTime>();
+        LocalDateTime nearestAvailableStart = null;
+        // A nearest-start search may continue beyond the requested range without extending the response list.
+        for (LocalDate day = fromInclusive; day.isBefore(searchRange.toExclusive()); day = day.plusDays(1)) {
+            List<LocalDateTime> dailyAvailableStarts = appointmentTimeRules
+                    .availableStarts(day, occupiedMinutes, bookingWindow.now(), occupiedStarts, StartGrid.SLOT)
+                    .filter(start -> !start.equals(context.currentStart()))
                     .toList();
-            if (day.isBefore(to)) starts.addAll(available);
-            if (next && nearest == null && !available.isEmpty()) nearest = available.getFirst();
-            if (nearest != null && !day.plusDays(1).isBefore(to)) break;
+            if (day.isBefore(toExclusive)) {
+                availableStarts.addAll(dailyAvailableStarts);
+            }
+            if (includeNext && nearestAvailableStart == null && !dailyAvailableStarts.isEmpty()) {
+                nearestAvailableStart = dailyAvailableStarts.getFirst();
+            }
+            if (nearestAvailableStart != null && !day.plusDays(1).isBefore(toExclusive)) {
+                break;
+            }
         }
-        return new MoveAvailability(BUSINESS_ZONE.getId(), StartGrid.SLOT.stepMinutes,
-                visit.durationMinutes(), visit.bufferMinutes(), visit.version(), starts, nearest);
-    }
-
-    /** Validates the complete interval and returns its chronological five-minute unit starts. */
-    private List<LocalDateTime> requiredUnits(LocalDateTime start, BookedOffer snapshot,
-                                             StartGrid grid, LocalDateTime now) {
-        int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(
-                snapshot.getDurationMinutes(), snapshot.getBufferMinutes());
-        if (!timeRules.fitsSchedule(start, occupiedMinutes, now, grid)) {
-            throw new IllegalArgumentException("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
-        }
-        return AppointmentTimeRules.unitStarts(start, occupiedMinutes).toList();
+        return new AppointmentMoveAvailabilityResponse(BUSINESS_ZONE.getId(), StartGrid.SLOT.stepMinutes,
+                context.durationMinutes(), context.bufferMinutes(), context.version(),
+                availableStarts, nearestAvailableStart);
     }
 }

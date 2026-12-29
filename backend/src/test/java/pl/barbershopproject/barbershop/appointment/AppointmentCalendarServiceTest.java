@@ -1,18 +1,58 @@
 package pl.barbershopproject.barbershop.appointment;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class AppointmentCalendarServiceTest {
+    @ParameterizedTest
+    @CsvSource({"order, REGISTERED, 15,", "guest-order, GUEST, ,15"})
+    void moveContextUsesTheVerifiedOwnerAndOriginalService(
+            String type, AppointmentCalendarDetailsResponse.CustomerType customerType, Long orderId, Long guestOrderId) {
+        var query = mock(AppointmentCalendarQuery.class);
+        var calendar = new AppointmentCalendarService(query, mock(SalonOpeningHoursService.class));
+        var visit = mock(AppointmentCalendarDetailsResponse.class);
+        var start = LocalDate.of(2026, 12, 28).atTime(9, 15);
+        when(query.details(type, 15L)).thenReturn(Optional.of(visit));
+        when(visit.id()).thenReturn(type + ":15");
+        when(visit.customerType()).thenReturn(customerType);
+        when(visit.canReschedule()).thenReturn(true);
+        when(visit.start()).thenReturn(start);
+        when(visit.durationMinutes()).thenReturn(35);
+        when(visit.bufferMinutes()).thenReturn(10);
+        when(visit.version()).thenReturn(7L);
+
+        AppointmentReschedulingContext context = calendar.reschedulingContext(type, 15L);
+
+        assertThat(context).isEqualTo(new AppointmentReschedulingContext(
+                new AppointmentSlotOwner(orderId, guestOrderId), start, 35, 10, 7L));
+    }
+
+    @Test
+    void moveContextPreservesTheCalendarRestriction() {
+        var query = mock(AppointmentCalendarQuery.class);
+        var calendar = new AppointmentCalendarService(query, mock(SalonOpeningHoursService.class));
+        var visit = mock(AppointmentCalendarDetailsResponse.class);
+        when(query.details("order", 15L)).thenReturn(Optional.of(visit));
+        when(visit.canReschedule()).thenReturn(false);
+        when(visit.restriction()).thenReturn("PAYMENT_NOT_ELIGIBLE");
+
+        assertThatThrownBy(() -> calendar.reschedulingContext("order", 15L))
+                .isInstanceOf(ReschedulingPolicy.Conflict.class).hasMessage("PAYMENT_NOT_ELIGIBLE");
+    }
+
     @Test
     void includesTheWholeConfiguredScheduleForASingleClosedDay() {
         var days = new EnumMap<DayOfWeek, SalonOpeningHoursProperties.DayHours>(DayOfWeek.class);

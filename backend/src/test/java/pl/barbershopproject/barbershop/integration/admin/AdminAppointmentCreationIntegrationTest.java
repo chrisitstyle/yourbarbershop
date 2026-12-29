@@ -29,6 +29,8 @@ import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -285,6 +287,70 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(move(other, "release", "12:00", 0).with(admin())).andExpect(status().isOk());
         for (int i=0; i<2; i++) mvc.perform(move(path, "rollback", "10:20", 0).with(admin())).andExpect(status().isOk());
         verify(email, after(500).times(1)).sendHtmlEmail(eq("johndoe@example.com"), eq("Zmiana terminu wizyty"), anyString(), anyString());
+    }
+
+    @Test
+    void availabilityOpenApiKeepsExistingResponseReferencesAndTypes(@Autowired ObjectMapper json) throws Exception {
+        JsonNode docs = json.readTree(mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        JsonNode paths = docs.path("paths");
+        JsonNode schemas = docs.path("components").path("schemas");
+
+        assertThat(responseReference(paths, PATH + "/availability")).isEqualTo("#/components/schemas/AdminAvailability");
+        assertThat(responseReference(paths, PATH + "/{type}/{id}/reschedule/availability"))
+                .isEqualTo("#/components/schemas/MoveAvailability");
+        JsonNode adminFields = schemas.path("AdminAvailability").path("properties");
+        assertThat(adminFields.propertyNames()).containsExactlyInAnyOrder(
+                "offerId", "date", "timeZone", "intervalMinutes", "closed", "slots", "nearest");
+        assertThat(adminFields.at("/slots/items/$ref").asString()).isEqualTo("#/components/schemas/Slot");
+        assertThat(adminFields.at("/nearest/$ref").asString()).isEqualTo("#/components/schemas/Start");
+        JsonNode moveFields = schemas.path("MoveAvailability").path("properties");
+        assertThat(moveFields.propertyNames()).containsExactlyInAnyOrder(
+                "timeZone", "intervalMinutes", "durationMinutes", "bufferMinutes", "version", "starts", "nearest");
+        assertThat(moveFields.at("/starts/items/format").asString()).isEqualTo("date-time");
+        assertThat(moveFields.at("/nearest/format").asString()).isEqualTo("date-time");
+        assertThat(moveFields.at("/version/format").asString()).isEqualTo("int64");
+    }
+
+    private static String responseReference(JsonNode paths, String endpoint) {
+        return paths.path(endpoint).at("/get/responses/200/content").path("*/*").at("/schema/$ref").asString();
+    }
+
+    @Test
+    void previewsKeepJsonFieldsAndExplicitNullsWithoutNearestSearch(@Autowired ObjectMapper json) throws Exception {
+        JsonNode adminPreview = json.readTree(mvc.perform(get(PATH + "/availability")
+                        .param("date", monday.toString()).with(admin())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        String path = booked("09:05", registered());
+        JsonNode movePreview = json.readTree(mvc.perform(get(path + "/availability")
+                        .param("date", monday.toString()).with(admin())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(adminPreview.propertyNames()).containsExactlyInAnyOrder(
+                "offerId", "date", "timeZone", "intervalMinutes", "closed", "slots", "nearest");
+        assertThat(adminPreview.path("offerId").isNull()).isTrue();
+        assertThat(adminPreview.path("nearest").isNull()).isTrue();
+        assertThat(adminPreview.at("/slots/0/time").asString()).isEqualTo("09:00");
+        assertThat(movePreview.propertyNames()).containsExactlyInAnyOrder(
+                "timeZone", "intervalMinutes", "durationMinutes", "bufferMinutes", "version", "starts", "nearest");
+        assertThat(movePreview.path("nearest").isNull()).isTrue();
+        assertThat(movePreview.at("/starts/0").asString()).isEqualTo(monday + "T09:00:00");
+    }
+
+    @Test
+    void restrictedMovePreviewStopsAfterTheDetailsRead(@Autowired TransactionTemplate transactions) throws Exception {
+        String path = booked("09:05", registered());
+        jdbc.update("UPDATE payment SET payment_method='KARTA_ONLINE', payment_status='ZWROCONA' WHERE id_order=?",
+                units().getFirst().orderId());
+        transactions.executeWithoutResult(tx -> {
+            long before = selectCount();
+            assertDoesNotThrow(() -> mvc.perform(get(path + "/availability").param("date", monday.toString())
+                            .with(admin()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PAYMENT_NOT_ELIGIBLE")));
+            assertThat(selectCount() - before).isEqualTo(1);
+            // The expected conflict also marks this enclosing measurement transaction for rollback.
+            tx.setRollbackOnly();
+        });
     }
 
     @Test
