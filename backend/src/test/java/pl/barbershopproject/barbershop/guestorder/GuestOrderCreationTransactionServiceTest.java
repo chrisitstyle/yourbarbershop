@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.guestorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -33,9 +34,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 import static pl.barbershopproject.barbershop.utils.testentities.GuestOrderTestEntities.createGuestOrderCreationDTO;
@@ -211,11 +214,60 @@ class GuestOrderCreationTransactionServiceTest {
         verify(guestOrderEvents)
                 .created(savedGuestOrder, payment);
 
+        verifyNoMoreInteractions(offerQuery, appointmentReservation, guestOrderEvents);
+
         verify(idempotencyRequestManager)
                 .markResourceCreated(
                         IDEMPOTENCY_REQUEST_ID,
                         GUEST_ORDER_ID,
                         checkoutRequest);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "admin@example.com, true",
+            "admin@example.com, false",
+            "'', true",
+            "NULL, false"
+    }, nullValues = "NULL")
+    void bookForAdminUsesLockedOfferAdminGridAndAdminEvents(String actorEmail, boolean sendConfirmation) {
+        GuestOrderCreationDTO request = createGuestOrderCreationDTO();
+        Offer offer = createOffer();
+        Payment payment = Payment.builder()
+                .idPayment(PAYMENT_ID)
+                .paymentMethod(request.paymentMethod())
+                .paymentStatus(PaymentStatus.NIE_WYMAGANA)
+                .amount(offer.getCost())
+                .currency("PLN")
+                .build();
+        var paymentResult = new PaymentCreationResult(payment, createCheckoutRequest(request));
+
+        when(offerQuery.getOfferForAdminBooking(request.idOffer())).thenReturn(offer);
+        givenRepositorySavesGuestOrderWithId();
+        when(paymentCreator.createForGuestOrder(any(GuestOrder.class), eq(request.paymentMethod())))
+                .thenReturn(paymentResult);
+
+        PaymentCreationResult bookingPayment = guestOrderCreationTransactionService.bookForAdmin(
+                request, actorEmail, sendConfirmation
+        );
+
+        assertThat(bookingPayment).isSameAs(paymentResult);
+
+        var orderCaptor = ArgumentCaptor.forClass(GuestOrder.class);
+        var steps = inOrder(offerQuery, guestOrderRepository, appointmentReservation, paymentCreator, guestOrderEvents);
+        steps.verify(offerQuery).getOfferForAdminBooking(request.idOffer());
+        steps.verify(guestOrderRepository).save(orderCaptor.capture());
+
+        GuestOrder savedOrder = orderCaptor.getValue();
+        assertThat(savedOrder.getOffer()).isSameAs(offer);
+        assertThat(savedOrder.getBookedOffer().getPrice()).isEqualByComparingTo(offer.getCost());
+        steps.verify(appointmentReservation)
+                .reserveAdminSlot(eq(savedOrder), any(AppointmentBookingPolicy.BookingWindow.class));
+        steps.verify(paymentCreator).createForGuestOrder(savedOrder, request.paymentMethod());
+        steps.verify(guestOrderEvents).createdByAdmin(savedOrder, payment, actorEmail, sendConfirmation);
+
+        verifyNoMoreInteractions(offerQuery, appointmentReservation, guestOrderEvents);
+        verifyNoInteractions(idempotencyRequestManager);
     }
 
     @Test

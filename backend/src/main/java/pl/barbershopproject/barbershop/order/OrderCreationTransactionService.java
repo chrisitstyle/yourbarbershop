@@ -1,12 +1,13 @@
 package pl.barbershopproject.barbershop.order;
 
-import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
+import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy.BookingWindow;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
+import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestResult;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -14,10 +15,12 @@ import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.event.OrderEvents;
 import pl.barbershopproject.barbershop.order.mapper.OrderCreationDTOMapper;
+import pl.barbershopproject.barbershop.ordercreation.BookingChannel;
 import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 import pl.barbershopproject.barbershop.payment.PaymentCreator;
 import pl.barbershopproject.barbershop.user.User;
 
+/** Persists registered customer bookings and publishes creation events in the same transaction. */
 @Service
 @RequiredArgsConstructor
 class OrderCreationTransactionService implements OrderCreationTransaction {
@@ -30,10 +33,6 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
     private final IdempotencyRequestManager idempotencyRequestManager;
     private final AppointmentBookingPolicy bookingPolicy;
 
-    /**
-     * {@inheritDoc}
-     * @throws IllegalArgumentException if a new visit exceeds the salon's booking horizon
-     */
     @Override
     @RetryOnDeadlock
     @Transactional
@@ -44,96 +43,82 @@ class OrderCreationTransactionService implements OrderCreationTransaction {
             String requestHash
     ) {
         IdempotencyRequestResult idempotencyResult = idempotencyRequestManager.startOrderCreation(
-                        idempotencyKey,
-                        requestHash,
-                        user.getIdUser()
-                );
+                idempotencyKey, requestHash, user.getIdUser()
+        );
 
         return switch (idempotencyResult.resolution()) {
-            case NEW -> createNewOrder(
+            case NEW -> createNewOrder(idempotencyResult.requestId(), orderCreationDTO, user);
+            case IN_PROGRESS -> OrderCreationTransactionResult.inProgress(idempotencyResult.requestId());
+            case RESOURCE_CREATED -> OrderCreationTransactionResult.resourceCreated(
                     idempotencyResult.requestId(),
-                    orderCreationDTO,
-                    user
+                    idempotencyResult.resourceId(),
+                    idempotencyResult.checkoutRequest()
             );
-
-            case IN_PROGRESS ->
-                    OrderCreationTransactionResult.inProgress(
-                            idempotencyResult.requestId()
-                    );
-
-            case RESOURCE_CREATED ->
-                    OrderCreationTransactionResult.resourceCreated(
-                            idempotencyResult.requestId(),
-                            idempotencyResult.resourceId(),
-                            idempotencyResult.checkoutRequest()
-                    );
-
-            case COMPLETED ->
-                    OrderCreationTransactionResult.completed(
-                            idempotencyResult.requestId(),
-                            idempotencyResult.resourceId(),
-                            idempotencyResult.checkoutRequest(),
-                            idempotencyResult.checkoutUrl()
-                    );
+            case COMPLETED -> OrderCreationTransactionResult.completed(
+                    idempotencyResult.requestId(),
+                    idempotencyResult.resourceId(),
+                    idempotencyResult.checkoutRequest(),
+                    idempotencyResult.checkoutUrl()
+            );
         };
     }
 
     private OrderCreationTransactionResult createNewOrder(
             Long idempotencyRequestId,
-            OrderCreationDTO orderCreationDTO,
+            OrderCreationDTO request,
             User user
     ) {
-        var booking = persist(orderCreationDTO, user, null, true);
-        idempotencyRequestManager.markResourceCreated(idempotencyRequestId,
-                booking.order().getIdOrder(), booking.payment().checkoutRequest());
-        return OrderCreationTransactionResult.resourceCreated(idempotencyRequestId,
-                booking.order().getIdOrder(), booking.payment().checkoutRequest());
+        BookingResult booking = persist(request, user, BookingChannel.CUSTOMER);
+        orderEvents.created(booking.order(), booking.paymentResult().payment());
+
+        Long orderId = booking.order().getIdOrder();
+        var checkoutRequest = booking.paymentResult().checkoutRequest();
+        idempotencyRequestManager.markResourceCreated(idempotencyRequestId, orderId, checkoutRequest);
+
+        return OrderCreationTransactionResult.resourceCreated(idempotencyRequestId, orderId, checkoutRequest);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentCreationResult bookForAdmin(
+            OrderCreationDTO request,
+            User customer,
+            String actorEmail,
+            boolean sendConfirmation
+    ) {
+        BookingResult booking = persist(request, customer, BookingChannel.ADMIN);
+        orderEvents.createdByAdmin(
+                booking.order(), booking.paymentResult().payment(), actorEmail, sendConfirmation
+        );
+
+        return booking.paymentResult();
     }
 
     /**
-     * Books a new administrator visit within the same inclusive horizon as a public booking.
-     * @param request service, local start and payment method
-     * @param customer registered customer
-     * @param actorEmail administrator responsible for the booking
-     * @param sendConfirmation whether to request confirmation after commit
-     * @return the payment created in the caller's transaction
-     * @throws IllegalArgumentException if the start exceeds the end of next year in salon time
+     * Persists a new booking in the active transaction. Replays bypass horizon validation,
+     * offer lookup and slot reservation. Both time checks use the same salon clock reading.
      */
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentCreationResult bookForAdmin(OrderCreationDTO request, User customer, String actorEmail,
-                                              boolean sendConfirmation) {
-        return persist(request, customer, actorEmail, sendConfirmation).payment();
+    private BookingResult persist(OrderCreationDTO request, User customer, BookingChannel channel) {
+        BookingWindow bookingWindow = bookingPolicy.currentWindow();
+        bookingWindow.validateBookingDate(request.visitDate().toLocalDate());
+
+        Offer offer = switch (channel) {
+            case CUSTOMER -> offerQuery.getRequiredOffer(request.idOffer());
+            case ADMIN -> offerQuery.getOfferForAdminBooking(request.idOffer());
+        };
+
+        Order order = OrderCreationDTOMapper.toEntity(request, customer, offer, bookingWindow.now());
+        Order savedOrder = orderRepository.save(order);
+
+        switch (channel) {
+            case CUSTOMER -> appointmentReservation.reserveSlot(savedOrder, bookingWindow);
+            case ADMIN -> appointmentReservation.reserveAdminSlot(savedOrder, bookingWindow);
+        }
+
+        PaymentCreationResult paymentResult = paymentCreator.createForOrder(savedOrder, request.paymentMethod());
+        return new BookingResult(savedOrder, paymentResult);
     }
 
-    private record Booking(Order order, PaymentCreationResult payment) {}
-
-    private Booking persist(OrderCreationDTO orderCreationDTO, User user, String actorEmail, boolean sendConfirmation) {
-        // Only new bookings reach this point. Completed idempotent requests replay without revalidation.
-        var window = bookingPolicy.currentWindow();
-        window.validateBookingDate(orderCreationDTO.visitDate().toLocalDate());
-        Offer offer = actorEmail == null ? offerQuery.getRequiredOffer(orderCreationDTO.idOffer())
-                : offerQuery.getOfferForAdminBooking(orderCreationDTO.idOffer());
-
-        Order order = OrderCreationDTOMapper.toEntity(
-                orderCreationDTO,
-                user,
-                offer,
-                window.now()
-        );
-
-        Order savedOrder = orderRepository.save(order);
-        if (actorEmail == null) appointmentReservation.reserveSlot(savedOrder, window);
-        else appointmentReservation.reserveAdminSlot(savedOrder, window);
-
-        PaymentCreationResult paymentCreationResult =
-                paymentCreator.createForOrder(
-                        savedOrder,
-                        orderCreationDTO.paymentMethod()
-                );
-
-        if (actorEmail == null) orderEvents.created(savedOrder, paymentCreationResult.payment());
-        else orderEvents.createdByAdmin(savedOrder, paymentCreationResult.payment(), actorEmail, sendConfirmation);
-        return new Booking(savedOrder, paymentCreationResult);
+    private record BookingResult(Order order, PaymentCreationResult paymentResult) {
     }
 }

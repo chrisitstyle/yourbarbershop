@@ -37,6 +37,7 @@ import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
+import pl.barbershopproject.barbershop.integration.SqlStatementRecorder;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 import tools.jackson.databind.JsonNode;
@@ -348,6 +349,45 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         assertThat(request.at("/properties/newStart/format").asString()).isEqualTo("date-time");
         assertThat(request.at("/properties/expectedVersion/format").asString()).isEqualTo("int64");
         assertThat(request.at("/properties/sendNotification/type").asString()).isEqualTo("boolean");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void bookingChannelDeterminesOfferLockAndAuditActorForBothCustomerTypes(boolean guest) throws Exception {
+        mvc.perform(publicBooking(guest, "09:05")).andExpect(status().isBadRequest());
+
+        var adminBooking = SqlStatementRecorder.measure(() -> mvc.perform(
+                        create("admin-booking", payload("09:05", guest ? GUEST : registered(), false)).with(admin()))
+                .andExpect(status().isCreated()));
+
+        var customerBooking = SqlStatementRecorder.measure(() -> mvc.perform(publicBooking(guest, "10:15"))
+                .andExpect(status().isCreated()));
+
+        assertThat(adminBooking.statements()).filteredOn(sql -> sql.contains(" from offer "))
+                .singleElement().asString().containsAnyOf("for share", "lock in share mode");
+        assertThat(customerBooking.statements()).filteredOn(sql -> sql.contains(" from offer "))
+                .singleElement().asString().doesNotContain("for share", "lock in share mode", "for update");
+
+        ActionType creation = guest ? ActionType.GUEST_ORDER_CREATED : ActionType.ORDER_CREATED;
+        assertThat(applicationEvents.stream(AuditEvent.class)
+                .filter(event -> event.action() == creation)
+                .map(AuditEvent::actorEmail))
+                .containsExactly("admin@test.com", guest ? "guest@example.com" : "johndoe@example.com");
+    }
+
+    private MockHttpServletRequestBuilder publicBooking(boolean guest, String time) {
+        String body = guest ? """
+                {"firstname":"Alicja","lastname":"Kowal","phonenumber":"500600700","email":"guest@example.com",
+                 "idOffer":%d,"visitDate":"%sT%s:00","paymentMethod":"GOTOWKA"}
+                """ : """
+                {"idOffer":%d,"visitDate":"%sT%s:00","paymentMethod":"GOTOWKA"}
+                """;
+
+        var request = post(guest ? "/guestorders" : "/orders")
+                .header("Idempotency-Key", "public-booking-" + time)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body.formatted(offerId, monday, time));
+        return guest ? request : request.with(customer());
     }
 
     @Test
