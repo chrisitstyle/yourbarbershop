@@ -82,8 +82,8 @@ class AuthServiceTest {
 
     private AuthService authServiceFor(TrustedFrontend frontend) {
         return new AuthService(userRepository, passwordEncoder, jwtService, authenticationManager,
-                passwordResetTokenRepository, captchaService, eventPublisher, clock, frontend,
-                new PasswordResetService(passwordResetTokenRepository, userRepository, passwordEncoder, clock));
+                captchaService, eventPublisher, frontend,
+                new PasswordResetService(passwordResetTokenRepository, userRepository, passwordEncoder, clock, eventPublisher));
     }
 
     @Test
@@ -239,14 +239,14 @@ class AuthServiceTest {
                 .email(request.email())
                 .build();
 
-        when(userRepository.findByEmail(request.email())).thenReturn(Optional.of(user));
+        when(userRepository.findForUpdateByEmail(request.email())).thenReturn(Optional.of(user));
 
         // when
         authServiceFor(frontend).forgotPassword(request);
 
         // then
         verify(captchaService).verify(request.captchaToken());
-        verify(userRepository).findByEmail(request.email());
+        verify(userRepository).findForUpdateByEmail(request.email());
         verify(passwordResetTokenRepository).deleteByUser(user);
 
         ArgumentCaptor<PasswordResetToken> tokenCaptor =
@@ -295,14 +295,14 @@ class AuthServiceTest {
         // given
         ForgotPasswordRequest request = createForgotPasswordRequest();
 
-        when(userRepository.findByEmail(request.email())).thenReturn(Optional.empty());
+        when(userRepository.findForUpdateByEmail(request.email())).thenReturn(Optional.empty());
 
         // when
         authService.forgotPassword(request);
 
         // then
         verify(captchaService).verify(request.captchaToken());
-        verify(userRepository).findByEmail(request.email());
+        verify(userRepository).findForUpdateByEmail(request.email());
 
         verify(passwordResetTokenRepository, never()).deleteByUser(any(User.class));
         verify(passwordResetTokenRepository, never()).save(any(PasswordResetToken.class));

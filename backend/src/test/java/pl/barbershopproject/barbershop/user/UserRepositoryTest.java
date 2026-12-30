@@ -96,6 +96,19 @@ class UserRepositoryTest extends AbstractRepositoryTest {
     }
 
     @Test
+    void lockingEmailLookupUsesTheSameComparisonAsTheRegularLookup() {
+        User user = UserTestEntities.createUser();
+        user.setIdUser(null);
+        user.setEmail("lookup@example.com");
+        userRepository.saveAndFlush(user);
+
+        for (String email : new String[]{"lookup@example.com", "LOOKUP@example.com", "absent@example.com"}) {
+            assertThat(userRepository.findForUpdateByEmail(email).map(User::getIdUser))
+                    .isEqualTo(userRepository.findByEmail(email).map(User::getIdUser));
+        }
+    }
+
+    @Test
     @DisplayName("findByEmail should return empty for not existing email")
     void findByEmail_nonExistingEmail_returnsEmpty() {
         // when

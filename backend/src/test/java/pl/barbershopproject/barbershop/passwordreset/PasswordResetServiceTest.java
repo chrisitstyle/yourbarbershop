@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.passwordreset;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
@@ -13,7 +14,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
-import static pl.barbershopproject.barbershop.passwordreset.PasswordResetService.PasswordResetResult.INVALID;
+import static pl.barbershopproject.barbershop.passwordreset.PasswordResetResult.INVALID;
 import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.createUser;
 
 /** Covers races between locating the owner and acquiring the reset locks. */
@@ -23,7 +24,9 @@ class PasswordResetServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-01-16T12:00:00Z"), ZoneOffset.UTC);
-    private final PasswordResetService service = new PasswordResetService(tokens, users, encoder, clock);
+    private final PasswordResetService service = new PasswordResetService(
+            tokens, users, encoder, clock, mock(ApplicationEventPublisher.class)
+    );
 
     @Test
     void refusesResetWhenTheAccountDisappearsBeforeLocking() {

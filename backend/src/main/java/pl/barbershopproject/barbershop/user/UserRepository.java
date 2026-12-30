@@ -21,6 +21,17 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
     Optional<User> findByEmail(String email);
+
+    /**
+     * Locks the matching account before replacing reset tokens. Uses the same
+     * database equality and collation as {@link #findByEmail(String)}.
+     *
+     * @param email submitted address, without case conversion
+     * @return the account locked until transaction completion, or empty if absent
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<User> findForUpdateByEmail(String email);
+
     Optional<User> findByEmailIgnoreCase(String email);
 
     @Query("SELECT DISTINCT u FROM User u " +

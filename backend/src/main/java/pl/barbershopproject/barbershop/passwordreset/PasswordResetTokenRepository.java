@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.passwordreset;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import pl.barbershopproject.barbershop.user.User;
 
@@ -22,5 +23,13 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PasswordResetToken> findForUpdateByTokenAndUser_IdUser(String tokenHash, Long userId);
 
+    /**
+     * Deletes current rows after locking the account. A derived delete would first
+     * select entities from a potentially older repeatable-read snapshot.
+     *
+     * @param user locked owner of the tokens to invalidate
+     */
+    @Modifying
+    @Query("delete from PasswordResetToken t where t.user = :user")
     void deleteByUser(User user);
 }

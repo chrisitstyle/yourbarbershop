@@ -15,20 +15,13 @@ public class PasswordResetEmailListener {
 
     private final EmailSenderService emailSenderService;
 
-    /*
-     * Sends the password reset email only after the reset token transaction is committed.
-     * This prevents sending a reset link that points to a token that was not persisted.
-     * fallbackExecution allows the listener to run even when the event is published
-     * outside an active transaction.
+    /**
+     * Sends the link asynchronously only after the issuing transaction commits.
      *
-     * @Async runs the email sending in a separate thread, so the password reset request
-     * response is not delayed by SMTP communication.
+     * @param event delivery details including the single-use link
      */
     @Async
-    @TransactionalEventListener(
-            phase = TransactionPhase.AFTER_COMMIT,
-            fallbackExecution = true
-    )
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handlePasswordResetRequested(PasswordResetRequestedEvent event) {
         emailSenderService.sendHtmlEmail(
                 event.email(),

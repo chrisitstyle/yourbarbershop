@@ -12,15 +12,12 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
-import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.config.TrustedFrontend;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetResult;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetService;
-import pl.barbershopproject.barbershop.passwordreset.PasswordResetService.PasswordResetResult;
-import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
-import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
@@ -31,7 +28,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.time.Clock;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Objects;
@@ -40,7 +36,6 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class AuthService {
 
-    private static final int PASSWORD_RESET_EXPIRATION_MINUTES = 30;
     private static final int PASSWORD_RESET_TOKEN_BYTES = 32;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -48,10 +43,8 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
-    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final CaptchaService captchaService;
     private final ApplicationEventPublisher eventPublisher;
-    private final Clock clock;
     private final TrustedFrontend trustedFrontend;
     private final PasswordResetService passwordResetService;
 
@@ -104,39 +97,16 @@ public class AuthService {
     }
 
     /**
-     * Replaces the user's reset token and publishes the email request in the same transaction.
-     * Only the hash is persisted. An unknown email address produces no event or account-specific response.
+     * Verifies CAPTCHA and prepares the same credentials for every submitted address.
+     * Only the hash is stored. The response never indicates whether an account exists.
+     *
+     * @param request validated email address and CAPTCHA response
      */
-    @Transactional
     public void forgotPassword(ForgotPasswordRequest request) {
         captchaService.verify(request.captchaToken());
 
-        userRepository.findByEmail(request.email()).ifPresent(user -> {
-            String rawToken = generateSecureToken();
-            String hashedToken = hashToken(rawToken);
-
-            // only the newest reset link should stay valid
-            passwordResetTokenRepository.deleteByUser(user);
-
-            PasswordResetToken passwordResetToken = new PasswordResetToken();
-
-            passwordResetToken.setToken(hashedToken);
-            passwordResetToken.setUser(user);
-            passwordResetToken.setExpiryDate(
-                    clock.instant().plusSeconds(PASSWORD_RESET_EXPIRATION_MINUTES * 60L)
-            );
-
-            passwordResetTokenRepository.save(passwordResetToken);
-
-            eventPublisher.publishEvent(
-                    new PasswordResetRequestedEvent(
-                            user.getEmail(),
-                            user.getFirstname(),
-                            buildPasswordResetUrl(rawToken),
-                            PASSWORD_RESET_EXPIRATION_MINUTES
-                    )
-            );
-        });
+        String rawToken = generateSecureToken();
+        passwordResetService.requestPasswordReset(request.email(), hashToken(rawToken), buildPasswordResetUrl(rawToken));
     }
 
     /**
