@@ -34,6 +34,8 @@ import static pl.barbershopproject.barbershop.utils.SecurityUtils.getActorEmailS
 @RequiredArgsConstructor
 public class UserService {
 
+    private static final String EMAIL_ALREADY_EXISTS = "Użytkownik o podanym emailu istnieje!";
+
     private final CurrentUserProvider currentUserProvider;
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
@@ -42,15 +44,24 @@ public class UserService {
     private final ApplicationEventPublisher eventPublisher;
     private final AuditDetailsFactory auditDetails;
 
+    /**
+     * Creates an account on behalf of an administrator.
+     *
+     * @param userCreationDTO validated account details
+     * @return the created account
+     * @throws EmailAlreadyExistsException if the address is taken before or during insertion
+     */
     public UserResponseDTO addUser(UserCreationDTO userCreationDTO) {
         if (userRepository.existsByEmail(userCreationDTO.email())) {
-            throw new EmailAlreadyExistsException("Użytkownik o podanym emailu istnieje!");
+            throw new EmailAlreadyExistsException(EMAIL_ALREADY_EXISTS);
         }
 
         User user = UserCreationDTOMapper.toEntity(userCreationDTO);
         user.setPassword(passwordEncoder.encode(user.getPassword()));
 
-        User savedUser = userRepository.save(user);
+        User savedUser = UserEmailConflictTranslator.executeWithEmailConflictTranslation(
+                () -> userRepository.save(user), EMAIL_ALREADY_EXISTS
+        );
 
         eventPublisher.publishEvent(new AuditEvent(
                 getActorEmailSafely(),
@@ -88,6 +99,16 @@ public class UserService {
                 .orElseThrow(UserNotFoundException::new);
     }
 
+    /**
+     * Updates the profile atomically, allowing the account to retain its own address.
+     *
+     * @param updatedUser validated profile fields
+     * @param idUser account to update
+     * @return the updated profile with order history
+     * @throws EmailAlreadyExistsException if another account owns the requested address
+     * @throws UserNotFoundException if the account does not exist
+     * @throws AccessDeniedException if the caller cannot edit the account
+     */
     @Transactional
     public UserDTO updateUser(UserProfileUpdateRequestDTO updatedUser, Long idUser) {
         AuthenticatedUser authUser = currentUserProvider.getCurrentUser();
@@ -96,9 +117,13 @@ public class UserService {
         User existingUser = userRepository.findByIdWithOrders(idUser)
                 .orElseThrow(UserNotFoundException::new);
 
+        boolean emailChanged = !Objects.equals(existingUser.getEmail(), updatedUser.email());
         updateUserFields(existingUser, updatedUser);
 
-        User savedUser = userRepository.save(existingUser);
+        // Check a changed email before publishing the audit event instead of waiting for commit.
+        User savedUser = emailChanged
+                ? UserEmailConflictTranslator.executeWithEmailConflictTranslation(() -> userRepository.saveAndFlush(existingUser), EMAIL_ALREADY_EXISTS)
+                : userRepository.save(existingUser);
 
         eventPublisher.publishEvent(new AuditEvent(
                 SecurityUtils.getActorEmailSafely(),

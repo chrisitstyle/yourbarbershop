@@ -13,6 +13,8 @@ import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
+import pl.barbershopproject.barbershop.offer.dto.BookedOfferDTO;
+import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.order.OrderRepository;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
@@ -160,19 +162,19 @@ class UserServiceTest {
 
     @Test
     void updateUser_ShouldUpdateFields_WhenValid() {
-        var order = OrderTestEntities.createOrder();
+        Order order = OrderTestEntities.createOrder();
         user.setUserOrders(List.of(order));
         UserProfileUpdateRequestDTO updatedUser = UserTestEntities.createUserProfileUpdateRequestDTO();
         mockCurrentUser(user);
 
         when(userRepository.findByIdWithOrders(1L)).thenReturn(Optional.of(user));
-        when(userRepository.save(any(User.class))).thenReturn(user);
+        when(userRepository.saveAndFlush(any(User.class))).thenReturn(user);
 
         UserDTO result = userService.updateUser(updatedUser, 1L);
 
         assertNotNull(result);
         assertEquals(1, result.userOrders().size());
-        var booked = result.userOrders().getFirst().offer();
+        BookedOfferDTO booked = result.userOrders().getFirst().offer();
         assertEquals(order.getOffer().getIdOffer(), booked.idOffer());
         assertEquals(order.getBookedOffer().getName(), booked.kind());
         assertEquals(order.getBookedOffer().getPrice(), booked.cost());
@@ -189,10 +191,10 @@ class UserServiceTest {
         assertEquals("encoded_password", user.getPassword());
 
         verify(userRepository).findByIdWithOrders(1L);
-        verify(userRepository).save(user);
-        var audit = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(userRepository).saveAndFlush(user);
+        ArgumentCaptor<AuditEvent> audit = ArgumentCaptor.forClass(AuditEvent.class);
         verify(eventPublisher, times(1)).publishEvent(audit.capture());
-        var event = audit.getValue();
+        AuditEvent event = audit.getValue();
         assertEquals(ActionType.USER_UPDATED, event.action());
         assertEquals(EntityType.USER, event.entityType());
         assertEquals("1", event.entityId());

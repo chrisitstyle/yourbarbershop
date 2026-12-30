@@ -21,6 +21,7 @@ import pl.barbershopproject.barbershop.passwordreset.PasswordResetService;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
+import pl.barbershopproject.barbershop.user.UserEmailConflictTranslator;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
 
@@ -36,6 +37,8 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class AuthService {
 
+    private static final String EMAIL_ALREADY_EXISTS = "Użytkownik o podanym adresie e-mail już istnieje";
+
     private static final int PASSWORD_RESET_TOKEN_BYTES = 32;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -48,14 +51,21 @@ public class AuthService {
     private final TrustedFrontend trustedFrontend;
     private final PasswordResetService passwordResetService;
 
+    /**
+     * Registers an account and publishes the welcome event only after a successful insert.
+     *
+     * @param request validated registration details
+     * @return the new account and its access token
+     * @throws EmailAlreadyExistsException if the email is taken, including a concurrent registration
+     */
     public AuthResult register(RegisterRequest request) {
         captchaService.verify(request.captchaToken());
 
         if (userRepository.findByEmail(request.email()).isPresent()) {
-            throw new EmailAlreadyExistsException("Użytkownik o podanym adresie e-mail już istnieje");
+            throw new EmailAlreadyExistsException(EMAIL_ALREADY_EXISTS);
         }
 
-        var user = User.builder()
+        User user = User.builder()
                 .firstname(request.firstname())
                 .lastname(request.lastname())
                 .email(request.email())
@@ -63,13 +73,13 @@ public class AuthService {
                 .role(Role.USER)
                 .build();
 
-        userRepository.save(user);
+        UserEmailConflictTranslator.executeWithEmailConflictTranslation(() -> userRepository.save(user), EMAIL_ALREADY_EXISTS);
 
         eventPublisher.publishEvent(
                 new UserRegisteredEvent(user.getEmail(), user.getFirstname())
         );
 
-        var accessToken = jwtService.generateAccessToken(
+        String accessToken = jwtService.generateAccessToken(
                 UserPrincipal.from(user));
 
         return new AuthResult(accessToken, user);

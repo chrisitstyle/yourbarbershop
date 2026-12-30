@@ -38,6 +38,7 @@ public class AuthController {
     @Operation(summary = "Register a new user")
     @ApiResponse(responseCode = "200", description = "Successfully registered")
     @ApiResponse(responseCode = "400", description = "Invalid registration data")
+    @ApiResponse(responseCode = "422", description = "Email already exists in the system")
     @ApiResponse(responseCode = "429", description = "Too many requests (Rate Limit)")
     @SecurityRequirements()
     @RateLimited(limit = 3, timeWindowSeconds = 3600)

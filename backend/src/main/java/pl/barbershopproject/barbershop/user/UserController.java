@@ -72,6 +72,7 @@ public class UserController {
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to update this user profile")
     @ApiResponse(responseCode = "404", description = "User not found with the provided ID")
+    @ApiResponse(responseCode = "422", description = "Email already exists in the system")
     @PutMapping("/{idUser}")
     public UserDTO updateUser(@Valid @RequestBody UserProfileUpdateRequestDTO updatedUser, @PathVariable Long idUser) {
         return userService.updateUser(updatedUser, idUser);
