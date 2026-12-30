@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import pl.barbershopproject.barbershop.config.JwtService;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -55,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -993,6 +995,187 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
             assertThat(unit.orderId()).isEqualTo(owner.orderId());
             assertThat(unit.guestId()).isEqualTo(owner.guestId());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void completingWithTheSameOfferKeepsAllBookedValues(boolean guest, @Autowired ObjectMapper json)
+            throws Exception {
+        booked("09:05", guest ? GUEST : registered());
+        List<Unit> original = units();
+        jdbc.update("""
+                UPDATE offer SET kind='Repriced', cost=79, duration_minutes=55, buffer_minutes=15
+                WHERE id_offer=?
+                """, offerId);
+
+        mvc.perform(offerEdit(original.getFirst(), offerId, "ZREALIZOWANE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offer.idOffer").value(offerId))
+                .andExpect(jsonPath("$.offer.kind").value("dreadlocks"))
+                .andExpect(jsonPath("$.offer.cost").value(25.50))
+                .andExpect(jsonPath("$.offer.durationMinutes").value(35))
+                .andExpect(jsonPath("$.offer.bufferMinutes").value(10))
+                .andExpect(jsonPath("$.orderStatus").value("ZREALIZOWANE"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        assertThat(units()).isEqualTo(original);
+        assertPaymentAmount("25.50");
+        ActionType action = guest ? ActionType.GUEST_ORDER_UPDATED : ActionType.ORDER_UPDATED;
+        assertThat(applicationEvents.stream(AuditEvent.class).filter(event -> event.action() == action))
+                .singleElement().satisfies(event -> {
+                    JsonNode details = json.readTree(event.detailsJson());
+                    assertThat(details.path("oldOrderStatus").asString()).isEqualTo("NOWE");
+                    assertThat(details.path("newStatus").asString()).isEqualTo("ZREALIZOWANE");
+                    assertThat(details.path("visitDate").asString()).isEqualTo(monday + "T09:05");
+                });
+    }
+
+    @Test
+    void editingGuestContactKeepsTheBookedServiceAndPayment() throws Exception {
+        booked("09:05", GUEST);
+        List<Unit> original = units();
+        jdbc.update("UPDATE offer SET cost=80, duration_minutes=60 WHERE id_offer=?", offerId);
+
+        mvc.perform(put("/guestorders/{id}", original.getFirst().guestId()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"firstname":"Anna","lastname":"Kowal","phonenumber":"500600700",
+                                 "idOffer":%d,"visitDate":"%sT09:05:00","expectedVersion":0}
+                                """.formatted(offerId, monday)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstname").value("Anna"))
+                .andExpect(jsonPath("$.offer.cost").value(25.50))
+                .andExpect(jsonPath("$.offer.durationMinutes").value(35))
+                .andExpect(jsonPath("$.version").value(1));
+
+        assertThat(units()).isEqualTo(original);
+        assertPaymentAmount("25.50");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyAnOrderWithoutACatalogueLinkCanOmitTheOfferId(boolean guest) throws Exception {
+        booked("09:05", guest ? GUEST : registered());
+        List<Unit> original = units();
+
+        mvc.perform(offerEdit(original.getFirst(), null, "ZREALIZOWANE"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Offer ID is required"));
+
+        jdbc.update("DELETE FROM offer WHERE id_offer=?", offerId);
+        mvc.perform(offerEdit(original.getFirst(), offerId, "ZREALIZOWANE")).andExpect(status().isNotFound());
+        mvc.perform(offerEdit(original.getFirst(), null, "ZREALIZOWANE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offer.idOffer").value(nullValue()))
+                .andExpect(jsonPath("$.offer.kind").value("dreadlocks"))
+                .andExpect(jsonPath("$.offer.cost").value(25.50))
+                .andExpect(jsonPath("$.offer.durationMinutes").value(35))
+                .andExpect(jsonPath("$.offer.bufferMinutes").value(10))
+                .andExpect(jsonPath("$.version").value(1));
+
+        assertPaymentAmount("25.50");
+        assertThat(units()).isEqualTo(original);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anotherOfferWithIdenticalBookedValuesStillChangesTheOrder(boolean guest) throws Exception {
+        booked("09:05", guest ? GUEST : registered());
+        List<Unit> original = units();
+        jdbc.update("UPDATE offer SET kind='Retired' WHERE id_offer=?", offerId);
+        long replacementId = addOffer("dreadlocks", "25.50", 35, 10);
+
+        mvc.perform(offerEdit(original.getFirst(), replacementId, "NOWE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offer.idOffer").value(replacementId))
+                .andExpect(jsonPath("$.version").value(1));
+
+        assertThat(units()).isEqualTo(original);
+        assertPaymentAmount("25.50");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, OPLACONA", "true, OPLACONA", "false, ZWROCONA", "true, ZWROCONA",
+            "false, OCZEKUJE_NA_PLATNOSC", "true, OCZEKUJE_NA_PLATNOSC"})
+    void restrictedPaymentAllowsKeepingButRejectsReplacingTheOffer(boolean guest, String paymentStatus)
+            throws Exception {
+        booked("09:05", guest ? GUEST : registered());
+        List<Unit> original = units();
+        long replacementId = addOffer("Short", "18.00", 20, 0);
+        jdbc.update("UPDATE payment SET payment_method='KARTA_ONLINE', payment_status=?", paymentStatus);
+
+        mvc.perform(offerEdit(original.getFirst(), replacementId, "NOWE")).andExpect(status().isConflict());
+        mvc.perform(offerEdit(original.getFirst(), offerId, "NOWE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offer.idOffer").value(offerId))
+                .andExpect(jsonPath("$.paymentStatus").value(paymentStatus))
+                .andExpect(jsonPath("$.version").value(0));
+
+        assertThat(units()).isEqualTo(original);
+        assertPaymentAmount("25.50");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @Timeout(30)
+    void onlyTheCommittedShorterServiceChangesTheCalendar(
+            boolean guest, @LocalServerPort int port, @Autowired JwtService jwt) throws Exception {
+        booked("09:05", guest ? GUEST : registered());
+        booked("10:00", guest ? registered() : GUEST);
+        List<Unit> original = units();
+        long longerId = addOffer("Long", "80.00", 60, 0);
+        long shorterId = addOffer("Short", "18.00", 20, 0);
+
+        try (var client = HttpClient.newHttpClient();
+             var lines = client.send(calendarStream(port, jwt), HttpResponse.BodyHandlers.ofLines()).body()) {
+            var reader = lines.iterator();
+            assertThat(reader.next()).isEqualTo("event:ready");
+
+            mvc.perform(offerEdit(original.getFirst(), longerId, "NOWE"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_TAKEN"));
+            assertThat(units()).isEqualTo(original);
+            assertThat(applicationEvents.stream(AuditEvent.class))
+                    .noneMatch(event -> event.action() == ActionType.ORDER_UPDATED
+                            || event.action() == ActionType.GUEST_ORDER_UPDATED);
+
+            mvc.perform(offerEdit(original.getFirst(), shorterId, "NOWE"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.offer.idOffer").value(shorterId))
+                    .andExpect(jsonPath("$.version").value(1));
+
+            assertThat(nextChange(reader)).contains("UPDATED", "\"version\":1", "09:50:00", "09:25:00");
+        }
+
+        List<Unit> remaining = units();
+        assertThat(remaining).hasSize(13);
+        assertThat(remaining.subList(0, 4)).isEqualTo(original.subList(0, 4));
+        assertThat(remaining.subList(4, 13)).isEqualTo(original.subList(9, 18));
+        String amountQuery = guest ? "SELECT amount FROM payment WHERE id_guest_order=?"
+                : "SELECT amount FROM payment WHERE id_order=?";
+        Unit owner = original.getFirst();
+        long orderId = guest ? owner.guestId() : owner.orderId();
+        assertThat(jdbc.queryForObject(amountQuery, BigDecimal.class, orderId)).isEqualByComparingTo("18.00");
+    }
+
+    private long addOffer(String name, String price, int durationMinutes, int bufferMinutes) {
+        jdbc.update("INSERT INTO offer(kind,cost,duration_minutes,buffer_minutes) VALUES (?,?,?,?)",
+                name, new BigDecimal(price), durationMinutes, bufferMinutes);
+        return jdbc.queryForObject("SELECT id_offer FROM offer WHERE kind=?", Long.class, name);
+    }
+
+    private void assertPaymentAmount(String expectedAmount) {
+        assertThat(jdbc.queryForObject("SELECT amount FROM payment", BigDecimal.class))
+                .isEqualByComparingTo(expectedAmount);
+    }
+
+    private MockHttpServletRequestBuilder offerEdit(Unit firstUnit, Long requestedOfferId, String orderStatus) {
+        boolean guest = firstUnit.guestId() != null;
+        long orderId = guest ? firstUnit.guestId() : firstUnit.orderId();
+        String path = guest ? "/guestorders/{id}" : "/orders/{id}";
+        String contact = guest ? "\"firstname\":\"Alicja\",\"lastname\":\"Kowal\",\"phonenumber\":\"500600700\"," : "";
+        String body = """
+                {%s"idOffer":%s,"visitDate":"%sT09:05:00","orderStatus":"%s","expectedVersion":0}
+                """.formatted(contact, requestedOfferId, monday, orderStatus);
+        return put(path, orderId).with(admin()).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @ParameterizedTest

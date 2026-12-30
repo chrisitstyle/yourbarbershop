@@ -45,6 +45,7 @@ import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.temporal.TemporalAdjusters;
@@ -183,6 +184,24 @@ class OrderCacheIntegrationTest extends BaseIntegrationTest {
         assertThat(users.existsById(unused)).isFalse();
         assertThat(cache.get("all")).isNull();
         assertViews(fromDatabase());
+    }
+
+    @Test
+    void replacingTheServiceRefreshesAllWarmOrderViews(@Autowired OfferRepository offers) throws Exception {
+        warmOrder(PaymentStatus.NIE_WYMAGANA);
+        Offer replacement = offers.saveAndFlush(Offer.builder()
+                .kind("Replacement").cost(new BigDecimal("42.00")).durationMinutes(20).bufferMinutes(5).build());
+        var request = new OrderUpdatedRequestDTO(replacement.getIdOffer(), fromDatabase().visitDate(), null, 0L);
+
+        mvc.perform(put("/orders/{id}", orderId).contentType(APPLICATION_JSON)
+                        .content(json.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        OrderDTO updated = fromDatabase();
+        assertThat(updated.version()).isOne();
+        assertThat(updated.offer().idOffer()).isEqualTo(replacement.getIdOffer());
+        assertThat(updated.offer().cost()).isEqualByComparingTo("42.00");
+        assertViews(updated);
     }
 
     @Test

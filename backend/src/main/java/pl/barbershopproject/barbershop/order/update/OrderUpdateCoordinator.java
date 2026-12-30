@@ -3,9 +3,9 @@ package pl.barbershopproject.barbershop.order.update;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
-import pl.barbershopproject.barbershop.offer.Offer;
-import pl.barbershopproject.barbershop.offer.OfferChangeHandler;
-import pl.barbershopproject.barbershop.offer.OfferQuery;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
+import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateResult;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
@@ -15,74 +15,47 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.time.LocalDateTime;
 
 /**
- * Coordinates the common preparation steps required before updating an order-like entity.
- * It validates status transitions, resolves and applies offer changes, and updates
- * appointment slot reservations.
+ * Coordinates status validation, offer selection and slot synchronization for both order types.
  */
 @Component
 @RequiredArgsConstructor
 public class OrderUpdateCoordinator {
 
     private final OrderModificationPolicy orderModificationPolicy;
-    private final OfferQuery offerQuery;
     private final OfferChangeHandler offerChangeHandler;
     private final AppointmentReservation appointmentReservation;
 
     /**
-     * Prepares an order update by validating the requested status, applying an offer change
-     * when needed, and updating the appointment slot reservation.
+     * Runs within the caller's transaction after the payment and order have been locked.
+     * Slot synchronization uses the result of the offer selection and the resulting booked terms.
+     * The caller applies the date and status only after this method succeeds.
      *
-     * @param order           order-like entity being updated
-     * @param payment         payment associated with the order
-     * @param targetOfferId   identifier of the requested offer
+     * @param order registered or guest order being updated
+     * @param payment payment associated with the order
+     * @param requestedOfferId requested offer ID, nullable for an order without a catalogue link
      * @param targetVisitDate requested visit date
      * @param requestedStatus requested order status, or {@code null} to keep the current status
      * @return current and target statuses required by the caller to complete the update
+     * @throws IllegalArgumentException if the offer ID is required but missing or the start is invalid
+     * @throws OfferNotFoundException if the replacement does not exist
+     * @throws OrderOfferChangeNotAllowedException if payment rules prohibit a replacement
+     * @throws AppointmentSlotTakenException if the resulting interval conflicts with another visit
      */
     public OrderUpdateResult prepareUpdate(
             OrderUpdateTarget order,
             Payment payment,
-            Long targetOfferId,
+            Long requestedOfferId,
             LocalDateTime targetVisitDate,
             OrderStatus requestedStatus
     ) {
         OrderStatus currentStatus = order.getOrderStatus();
+        OrderStatus targetStatus = requestedStatus != null ? requestedStatus : currentStatus;
 
-        OrderStatus targetStatus = requestedStatus != null
-                ? requestedStatus
-                : currentStatus;
+        orderModificationPolicy.validateUpdate(currentStatus, targetStatus, payment);
 
-        orderModificationPolicy.validateUpdate(
-                currentStatus,
-                targetStatus,
-                payment
-        );
+        boolean offerChanged = offerChangeHandler.applyIfChanged(order, payment, requestedOfferId);
+        appointmentReservation.updateAdminSlots(order, targetVisitDate, targetStatus, offerChanged);
 
-        // A time-only edit retains the snapshot even if the catalog entry was removed.
-        if (targetOfferId == null && order.getOffer() != null) {
-            throw new IllegalArgumentException("Offer ID is required");
-        }
-        if (targetOfferId == null || (!targetVisitDate.equals(order.getVisitDate()) && order.getOffer() != null
-                && targetOfferId.equals(order.getOffer().getIdOffer()))) {
-            appointmentReservation.updateAdminSlots(order, targetVisitDate, targetStatus, false);
-            return new OrderUpdateResult(currentStatus, targetStatus);
-        }
-        Offer targetOffer = offerQuery.getRequiredOffer(
-                targetOfferId);
-
-        var originalSnapshot = order.getBookedOffer();
-        offerChangeHandler.updateIfChanged(
-                order.getOffer(),
-                targetOffer,
-                payment,
-                order::setOffer,
-                order::setBookedOffer);
-
-        appointmentReservation.updateAdminSlots(
-                order, targetVisitDate, targetStatus, originalSnapshot != order.getBookedOffer());
-
-        return new OrderUpdateResult(
-                currentStatus,
-                targetStatus);
+        return new OrderUpdateResult(currentStatus, targetStatus);
     }
 }

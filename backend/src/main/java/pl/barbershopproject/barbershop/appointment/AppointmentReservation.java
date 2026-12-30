@@ -48,7 +48,7 @@ public interface AppointmentReservation {
      * @param order locked order with original start and status but the target service snapshot
      * @param targetStart proposed salon-local start
      * @param targetStatus proposed status, with cancellation releasing the units
-     * @param offerChanged whether the booked service snapshot changed
+     * @param offerChanged whether a different offer ID was selected, even if the booked values match
      * @throws IllegalTransactionStateException without an active transaction
      * @throws IllegalArgumentException for an invalid start or interval
      * @throws ReschedulingPolicy.Conflict if the appointment cannot be moved
