@@ -1,13 +1,24 @@
 package pl.barbershopproject.barbershop.integration.resetpassword;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import pl.barbershopproject.barbershop.auth.AuthService;
+import pl.barbershopproject.barbershop.auth.ResetPasswordRequest;
+import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetService;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetService.PasswordResetResult;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.user.User;
@@ -15,16 +26,24 @@ import pl.barbershopproject.barbershop.user.UserRepository;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.createPasswordResetToken;
+import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.sha256Hex;
 
+/** Runs without a test transaction so reads after a reset observe committed MySQL state. */
 @AutoConfigureMockMvc
 class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
 
@@ -51,6 +70,12 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired private AuthService authService;
+    @Autowired private PasswordResetService passwordResetService;
+    @Autowired private TransactionTemplate transactions;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private EntityManager entityManager;
 
     @DisplayName("Should reset password and delete token when reset token is valid")
     @Test
@@ -94,6 +119,7 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
     @Test
     void shouldReturnBadRequest_WhenTokenDoesNotExist() throws Exception {
         // given
+        User original = customer();
         ObjectNode resetPasswordData = createResetPasswordRequest(
                 "missing-reset-token",
                 "newPassword123",
@@ -107,6 +133,8 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Invalid token"))
                 .andExpect(jsonPath("$.status").value("BAD_REQUEST"));
+
+        assertTrue(original.getPassword().equals(customer().getPassword()));
     }
 
     @DisplayName("Should return bad request when reset token is expired")
@@ -139,6 +167,10 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Token expired"))
                 .andExpect(jsonPath("$.status").value("BAD_REQUEST"));
+
+        assertTrue(passwordResetTokenRepository.findByToken(hashedToken).isEmpty(),
+                "The expired token must be absent after the request transaction completes");
+        assertTrue(user.getPassword().equals(customer().getPassword()));
     }
 
     @DisplayName("Should return bad request when passwords do not match")
@@ -171,14 +203,130 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
                 .put("confirmPassword", confirmPassword);
     }
 
-    private static String sha256Hex(String token) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hashedBytes = digest.digest(token.getBytes(StandardCharsets.UTF_8));
+    @Test
+    void expiryInstantIsInclusiveAndTheTokenWorksOnlyOnce() {
+        User user = customer();
+        ResetPasswordRequest request = issueToken(user, clock.instant());
+        jdbc.update("""
+                INSERT INTO refresh_token (token_hash, id_user, expires_at)
+                VALUES (REPEAT('a', 64), ?, NOW() + INTERVAL 1 DAY)
+                """, user.getIdUser());
 
-            return HexFormat.of().formatHex(hashedBytes);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 algorithm is not available", exception);
+        authService.resetPassword(request);
+        assertTrue(passwordEncoder.matches(request.getNewPassword(), customer().getPassword()));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM refresh_token WHERE id_user = ?",
+                Integer.class, user.getIdUser()));
+
+        String updatedHash = customer().getPassword();
+        InvalidPasswordTokenException failure = assertThrows(InvalidPasswordTokenException.class,
+                () -> authService.resetPassword(request));
+        assertEquals("Invalid token", failure.getMessage());
+        assertTrue(updatedHash.equals(customer().getPassword()));
+    }
+
+    @Test
+    void expiredTokenCleanupIsCommittedWhenTheCallerReceivesTheException() {
+        User user = customer();
+        ResetPasswordRequest request = issueToken(user, clock.instant().minusSeconds(1));
+
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+        InvalidPasswordTokenException failure = assertThrows(InvalidPasswordTokenException.class,
+                () -> authService.resetPassword(request));
+
+        assertEquals("Token expired", failure.getMessage());
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+        assertEquals(0, tokenCount(user));
+        assertTrue(user.getPassword().equals(customer().getPassword()));
+    }
+
+    @Test
+    void rejectsAnEnclosingTransactionBeforeConsumingTheToken() {
+        User user = customer();
+        ResetPasswordRequest request = issueToken(user, clock.instant().minusSeconds(1));
+
+        assertThrows(IllegalTransactionStateException.class, () ->
+                transactions.executeWithoutResult(status -> authService.resetPassword(request)));
+        assertEquals(1, tokenCount(user));
+    }
+
+    @Test
+    void passwordWriteFailureRollsBackBothFlushedChanges() {
+        User user = customer();
+        ResetPasswordRequest request = issueToken(user, clock.instant().plusSeconds(60));
+
+        assertThrows(DataIntegrityViolationException.class, () -> transactions.executeWithoutResult(status -> {
+            assertEquals(PasswordResetResult.SUCCESS, passwordResetService.resetPassword(
+                    sha256Hex(request.getToken()), request.getNewPassword()));
+            entityManager.flush();
+            assertEquals(0, tokenCount(user));
+            assertTrue(passwordEncoder.matches(request.getNewPassword(), jdbc.queryForObject(
+                    "SELECT password FROM `user` WHERE id_user = ?", String.class, user.getIdUser())));
+
+            // Force a real NOT NULL violation after both SQL statements have reached MySQL.
+            jdbc.update("UPDATE `user` SET password = NULL WHERE id_user = ?", user.getIdUser());
+        }));
+
+        assertTrue(user.getPassword().equals(customer().getPassword()));
+        assertTrue(passwordResetTokenRepository.findByToken(sha256Hex(request.getToken())).isPresent());
+    }
+
+    @Test
+    void onlyOneConcurrentResetCommitsForTheSameToken() throws Exception {
+        User user = customer();
+        ResetPasswordRequest request = issueToken(user, clock.instant().plusSeconds(60));
+        String tokenHash = sha256Hex(request.getToken());
+        CountDownLatch readers = new CountDownLatch(2);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<ResetAttemptResult> first = executor.submit(() -> tryReset(tokenHash, "firstPassword123", readers));
+            Future<ResetAttemptResult> second = executor.submit(() -> tryReset(tokenHash, "secondPassword123", readers));
+            ResetAttemptResult left = first.get(20, TimeUnit.SECONDS);
+            ResetAttemptResult right = second.get(20, TimeUnit.SECONDS);
+
+            assertNotEquals(left.connectionId(), right.connectionId());
+            boolean firstWon = left.result() == PasswordResetResult.SUCCESS;
+            assertEquals(PasswordResetResult.SUCCESS, firstWon ? left.result() : right.result());
+            assertEquals(PasswordResetResult.INVALID, firstWon ? right.result() : left.result());
+            assertTrue(passwordEncoder.matches(firstWon ? "firstPassword123" : "secondPassword123",
+                    customer().getPassword()));
+            assertEquals(0, tokenCount(user));
         }
+    }
+
+    /** Identifies the physical MySQL connection and the outcome of one reset. */
+    private record ResetAttemptResult(long connectionId, PasswordResetResult result) {
+    }
+
+    /** Both transactions must see the token before either can start consuming it. */
+    private ResetAttemptResult tryReset(String tokenHash, String password, CountDownLatch readers) {
+        return transactions.execute(status -> {
+            long connectionId = jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class);
+            assertTrue(passwordResetTokenRepository.findUserIdByTokenHash(tokenHash).isPresent());
+            readers.countDown();
+            try {
+                assertTrue(readers.await(10, TimeUnit.SECONDS));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(exception);
+            }
+            return new ResetAttemptResult(connectionId, passwordResetService.resetPassword(tokenHash, password));
+        });
+    }
+
+    private User customer() {
+        return userRepository.findByEmail(EXISTING_EMAIL).orElseThrow();
+    }
+
+    private int tokenCount(User user) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM password_reset_token WHERE id_user = ?",
+                Integer.class, user.getIdUser());
+    }
+
+    private ResetPasswordRequest issueToken(User user, Instant expiry) {
+        ResetPasswordRequest request = new ResetPasswordRequest();
+        request.setToken("reset-test-token");
+        request.setNewPassword("newPassword123");
+        request.setConfirmPassword(request.getNewPassword());
+        passwordResetTokenRepository.save(createPasswordResetToken(user, sha256Hex(request.getToken()), expiry));
+        return request;
     }
 }

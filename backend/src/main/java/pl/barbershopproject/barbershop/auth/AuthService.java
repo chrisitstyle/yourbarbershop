@@ -8,6 +8,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
@@ -16,6 +17,8 @@ import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.config.TrustedFrontend;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetService;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetService.PasswordResetResult;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -50,6 +53,7 @@ public class AuthService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final TrustedFrontend trustedFrontend;
+    private final PasswordResetService passwordResetService;
 
     public AuthResult register(RegisterRequest request) {
         captchaService.verify(request.captchaToken());
@@ -135,29 +139,31 @@ public class AuthService {
         });
     }
 
-    @Transactional
+    /**
+     * Reports token failures only after the reset transaction has committed.
+     * An enclosing transaction would allow the rejection to roll back expired-token cleanup.
+     *
+     * @param request submitted token and password confirmation
+     * @throws IllegalArgumentException if the passwords differ
+     * @throws InvalidPasswordTokenException if the token is missing, consumed or expired
+     * @throws org.springframework.transaction.IllegalTransactionStateException if a transaction is active
+     */
+    @Transactional(propagation = Propagation.NEVER)
     public void resetPassword(ResetPasswordRequest request) {
         if (!Objects.equals(request.getNewPassword(), request.getConfirmPassword())) {
             throw new IllegalArgumentException("Hasła nie są takie same.");
         }
 
-        String hashedToken = hashToken(request.getToken());
+        PasswordResetResult result = passwordResetService.resetPassword(
+                hashToken(request.getToken()), request.getNewPassword());
 
-        PasswordResetToken passwordResetToken = passwordResetTokenRepository.findByToken(hashedToken)
-                .orElseThrow(() -> new InvalidPasswordTokenException("Invalid token"));
-
-        if (passwordResetToken.getExpiryDate().isBefore(clock.instant())) {
-            passwordResetTokenRepository.delete(passwordResetToken);
-            throw new InvalidPasswordTokenException("Token expired");
+        switch (result) {
+            case SUCCESS -> {
+                return;
+            }
+            case EXPIRED -> throw new InvalidPasswordTokenException("Token expired");
+            case INVALID -> throw new InvalidPasswordTokenException("Invalid token");
         }
-
-        User user = passwordResetToken.getUser();
-
-        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
-        userRepository.save(user);
-
-        // delete the token after use
-        passwordResetTokenRepository.delete(passwordResetToken);
     }
 
     /**

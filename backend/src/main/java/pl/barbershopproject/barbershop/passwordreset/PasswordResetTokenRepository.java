@@ -1,6 +1,9 @@
 package pl.barbershopproject.barbershop.passwordreset;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import pl.barbershopproject.barbershop.user.User;
 
 import java.util.Optional;
@@ -10,5 +13,14 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     boolean existsByUser_IdUser(Long userId);
 
     Optional<PasswordResetToken> findByToken(String token);
+
+    /** Looks up only the account ID so the account can be locked before the token. */
+    @Query("select t.user.idUser from PasswordResetToken t where t.token = :tokenHash")
+    Optional<Long> findUserIdByTokenHash(String tokenHash);
+
+    /** Rechecks ownership and locks the current token row after acquiring the account lock. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<PasswordResetToken> findForUpdateByTokenAndUser_IdUser(String tokenHash, Long userId);
+
     void deleteByUser(User user);
 }

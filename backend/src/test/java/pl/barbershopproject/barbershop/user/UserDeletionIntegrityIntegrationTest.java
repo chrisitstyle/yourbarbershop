@@ -16,6 +16,7 @@ import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.order.OrderCreationTransaction;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -37,6 +38,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.createPasswordResetToken;
+import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.sha256Hex;
 
 /** Runs outside a test transaction so assertions observe committed MySQL state. */
 class UserDeletionIntegrityIntegrationTest extends BaseIntegrationTest {
@@ -109,6 +112,31 @@ class UserDeletionIntegrityIntegrationTest extends BaseIntegrationTest {
                 """, customerId);
         assertThat(bookingState().getFirst()).containsEntry("refund_status", "SUCCEEDED");
         assertHistoryProtected(1);
+    }
+
+    @Test
+    void accountWithoutOrdersCanBeDeletedAfterExpiredTokenCleanup(
+            @Autowired PasswordResetTokenRepository tokens) throws Exception {
+        String rawToken = "expired-reset-link";
+        User customer = users.findById(customerId).orElseThrow();
+        String tokenHash = sha256Hex(rawToken);
+        tokens.save(createPasswordResetToken(customer, tokenHash, clock.instant().minusSeconds(1)));
+        assertThat(tokens.findByToken(tokenHash).orElseThrow().getExpiryDate()).isBefore(clock.instant());
+
+        mvc.perform(delete("/users/{id}", customerId).with(admin()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Nie można usunąć użytkownika z tokenem resetowania hasła"));
+
+        mvc.perform(post("/reset-password").contentType("application/json").content("""
+                {"token":"%s","newPassword":"testPassword123","confirmPassword":"testPassword123"}
+                """.formatted(rawToken)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Token expired"));
+        assertThat(tokens.findByToken(tokenHash)).isEmpty();
+
+        mvc.perform(delete("/users/{id}", customerId).with(admin()))
+                .andExpect(status().isNoContent());
+        assertThat(customerExists()).isFalse();
     }
 
     @Test

@@ -19,6 +19,7 @@ import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.config.TrustedFrontend;
+import pl.barbershopproject.barbershop.passwordreset.PasswordResetService;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetToken;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
@@ -81,7 +82,8 @@ class AuthServiceTest {
 
     private AuthService authServiceFor(TrustedFrontend frontend) {
         return new AuthService(userRepository, passwordEncoder, jwtService, authenticationManager,
-                passwordResetTokenRepository, captchaService, eventPublisher, clock, frontend);
+                passwordResetTokenRepository, captchaService, eventPublisher, clock, frontend,
+                new PasswordResetService(passwordResetTokenRepository, userRepository, passwordEncoder, clock));
     }
 
     @Test
@@ -329,8 +331,7 @@ class AuthServiceTest {
                 newPassword
         );
 
-        when(passwordResetTokenRepository.findByToken(hashedToken))
-                .thenReturn(Optional.of(passwordResetToken));
+        givenLockedToken(passwordResetToken);
 
         when(passwordEncoder.encode(newPassword)).thenReturn(ENCODED_NEW_PASSWORD);
 
@@ -340,7 +341,7 @@ class AuthServiceTest {
         // then
         assertEquals(ENCODED_NEW_PASSWORD, user.getPassword());
 
-        verify(passwordResetTokenRepository).findByToken(hashedToken);
+        verify(passwordResetTokenRepository).findForUpdateByTokenAndUser_IdUser(hashedToken, user.getIdUser());
         verify(passwordEncoder).encode(newPassword);
         verify(userRepository).save(user);
         verify(passwordResetTokenRepository).delete(passwordResetToken);
@@ -363,7 +364,7 @@ class AuthServiceTest {
 
         assertEquals("Hasła nie są takie same.", exception.getMessage());
 
-        verify(passwordResetTokenRepository, never()).findByToken(anyString());
+        verifyNoInteractions(passwordResetTokenRepository);
         verify(passwordEncoder, never()).encode(anyString());
         verify(userRepository, never()).save(any(User.class));
         verify(passwordResetTokenRepository, never()).delete(any(PasswordResetToken.class));
@@ -381,7 +382,7 @@ class AuthServiceTest {
                 "newPassword123"
         );
 
-        when(passwordResetTokenRepository.findByToken(hashedToken))
+        when(passwordResetTokenRepository.findUserIdByTokenHash(hashedToken))
                 .thenReturn(Optional.empty());
 
         // when + then
@@ -392,7 +393,7 @@ class AuthServiceTest {
 
         assertEquals("Invalid token", exception.getMessage());
 
-        verify(passwordResetTokenRepository).findByToken(hashedToken);
+        verify(passwordResetTokenRepository).findUserIdByTokenHash(hashedToken);
         verify(passwordEncoder, never()).encode(anyString());
         verify(userRepository, never()).save(any(User.class));
         verify(passwordResetTokenRepository, never()).delete(any(PasswordResetToken.class));
@@ -418,8 +419,7 @@ class AuthServiceTest {
                 "newPassword123"
         );
 
-        when(passwordResetTokenRepository.findByToken(hashedToken))
-                .thenReturn(Optional.of(expiredToken));
+        givenLockedToken(expiredToken);
 
         // when + then
         InvalidPasswordTokenException exception = assertThrows(
@@ -429,10 +429,19 @@ class AuthServiceTest {
 
         assertEquals("Token expired", exception.getMessage());
 
-        verify(passwordResetTokenRepository).findByToken(hashedToken);
+        verify(passwordResetTokenRepository).findForUpdateByTokenAndUser_IdUser(hashedToken, user.getIdUser());
         verify(passwordResetTokenRepository).delete(expiredToken);
 
         verify(passwordEncoder, never()).encode(anyString());
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    private void givenLockedToken(PasswordResetToken token) {
+        User user = token.getUser();
+        when(passwordResetTokenRepository.findUserIdByTokenHash(token.getToken()))
+                .thenReturn(Optional.of(user.getIdUser()));
+        when(userRepository.findForUpdateByIdUser(user.getIdUser())).thenReturn(Optional.of(user));
+        when(passwordResetTokenRepository.findForUpdateByTokenAndUser_IdUser(token.getToken(), user.getIdUser()))
+                .thenReturn(Optional.of(token));
     }
 }
