@@ -35,6 +35,7 @@ import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -104,7 +105,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
         orderCache.invalidate();
     }
 
-    /** User history exposes the current offer and each booking's payment without traversing back to the user. */
+    /** User history exposes the booked offer and each booking's payment without traversing back to the user. */
     @Test
     void shouldSerializeUserHistoryOnListDetailAndProfileUpdate() throws Exception {
         Long first = saveOrder(1, OrderStatus.NOWE);
@@ -205,6 +206,46 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.firstname").value(update.firstname()))
                 .andExpect(jsonPath("$.orderStatus").value("ZREALIZOWANE"))
                 .andExpect(jsonPath("$.paymentMethod").value("GOTOWKA"));
+    }
+
+    @Test
+    void deletedOfferAndMissingPaymentPreserveTheSnapshotInOrdersAndUserHistory() throws Exception {
+        offer.setDurationMinutes(35);
+        offer.setBufferMinutes(10);
+        offers.saveAndFlush(offer);
+
+        var order = createOrder(customer, offer, now, now.plusDays(1), OrderStatus.NOWE);
+        var guestOrder = createGuestOrder("Test", "Guest", "500600700", null,
+                offer, now, now.plusDays(2), OrderStatus.NOWE);
+        guestOrder.setBookedOffer(BookedOffer.from(offer));
+
+        Long orderId = orders.saveAndFlush(order).getIdOrder();
+        Long guestOrderId = guestOrders.saveAndFlush(guestOrder).getIdGuestOrder();
+        offers.deleteById(offer.getIdOffer());
+
+        JsonNode registered = readDetails("/orders/{id}", orderId);
+        JsonNode guest = readDetails("/guestorders/{id}", guestOrderId);
+        JsonNode profile = readDetails("/users/{id}", customer.getIdUser());
+
+        assertThat(registered.at("/user/email").asString()).isEqualTo(customer.getEmail());
+        assertThat(guest.path("email").isNull()).isTrue();
+        assertThat(guest.path("phonenumber").asString()).isEqualTo("500600700");
+        assertThat(profile.at("/userOrders/0/idOrder").asLong()).isEqualTo(orderId);
+
+        for (JsonNode booking : List.of(registered, guest, profile.at("/userOrders/0"))) {
+            assertThat(booking.path("paymentMethod").isNull()).isTrue();
+            assertThat(booking.path("paymentStatus").isNull()).isTrue();
+            assertThat(booking.at("/offer/idOffer").isNull()).isTrue();
+            assertThat(booking.at("/offer/kind").asString()).isEqualTo(offer.getKind());
+            assertThat(booking.at("/offer/cost").asDouble()).isEqualTo(offer.getCost().doubleValue());
+            assertThat(booking.at("/offer/durationMinutes").asInt()).isEqualTo(35);
+            assertThat(booking.at("/offer/bufferMinutes").asInt()).isEqualTo(10);
+        }
+    }
+
+    private JsonNode readDetails(String path, Long id) throws Exception {
+        var response = mvc.perform(get(path, id)).andExpect(status().isOk()).andReturn().getResponse();
+        return mapper.readTree(response.getContentAsByteArray());
     }
 
     /**
