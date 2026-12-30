@@ -246,6 +246,100 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void statusFiltersKeepDistinctOpenApiContracts() throws Exception {
+        JsonNode docs = mapper.readTree(mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        JsonNode registered = docs.at("/paths/~1orders/get/parameters/0");
+        JsonNode guest = docs.at("/paths/~1guestorders/get/parameters/0");
+
+        for (JsonNode parameter : List.of(registered, guest)) {
+            assertThat(parameter.path("name").asString()).isEqualTo("orderStatus");
+            assertThat(parameter.path("in").asString()).isEqualTo("query");
+            assertThat(parameter.path("required").asBoolean()).isFalse();
+            assertThat(parameter.at("/schema/type").asString()).isEqualTo("string");
+        }
+        assertThat(registered.at("/schema/enum").isMissingNode()).isTrue();
+        assertThat(guest.at("/schema/enum").valueStream().map(JsonNode::asString))
+                .containsExactly("NOWE", "ZREALIZOWANE", "ANULOWANE");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NOWE,nowe,NoWe", "ZREALIZOWANE,zrealizowane,ZrealiZowane", "ANULOWANE,anulowane,Anulowane"})
+    void statusFiltersKeepTheirCaseRulesAndCanonicalCacheKeys(
+            OrderStatus status, String lowerCase, String mixedCase
+    ) throws Exception {
+        OrderStatus other = status == OrderStatus.NOWE ? OrderStatus.ANULOWANE : OrderStatus.NOWE;
+        Long orderId = saveOrder(1, status);
+        Long guestId = saveGuestOrder(1, status);
+        saveOrder(2, other);
+        saveGuestOrder(2, other);
+
+        var cold = SqlStatementRecorder.measure(() -> mvc.perform(get("/orders").param("orderStatus", lowerCase))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].idOrder").value(orderId))
+                .andExpect(jsonPath("$[0].orderStatus").value(status.name()))
+                .andReturn().getResponse().getContentAsString());
+
+        assertThat(cold.statements()).hasSize(2);
+        assertThat(orderCache.get("status_" + status.name())).isNotNull();
+        for (String alias : List.of(status.name(), mixedCase)) {
+            var warm = SqlStatementRecorder.measure(() -> mvc.perform(get("/orders").param("orderStatus", alias))
+                    .andExpect(status().isOk()).andExpect(content().string(cold.result())));
+            assertThat(warm.statements()).containsExactly(cold.statements().getFirst());
+        }
+
+        for (String value : List.of(status.name(), " " + status.name() + " ")) {
+            mvc.perform(get("/guestorders").param("orderStatus", value))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].idGuestOrder").value(guestId))
+                    .andExpect(jsonPath("$[0].orderStatus").value(status.name()));
+        }
+        assertGuestStatusRejected(lowerCase);
+        assertGuestStatusRejected(mixedCase);
+    }
+
+    @Test
+    void statusFiltersDistinguishEmptyParametersFromWhitespace() throws Exception {
+        saveOrder(1, OrderStatus.NOWE);
+        saveGuestOrder(1, OrderStatus.NOWE);
+
+        for (String path : List.of("/orders", "/guestorders")) {
+            String all = mvc.perform(get(path)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andReturn().getResponse().getContentAsString();
+            mvc.perform(get(path).param("orderStatus", ""))
+                    .andExpect(status().isOk()).andExpect(content().string(all));
+            if (path.equals("/guestorders")) {
+                mvc.perform(get(path).param("orderStatus", "   "))
+                        .andExpect(status().isOk()).andExpect(content().string(all));
+            }
+        }
+
+        for (String invalid : List.of("UNKNOWN", "   ", " NOWE ")) {
+            mvc.perform(get("/orders").param("orderStatus", invalid))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value("BAD_REQUEST"))
+                    .andExpect(jsonPath("$.message").value("Dostępne statusy zamówienia: [NOWE, ZREALIZOWANE, ANULOWANE]"))
+                    .andExpect(jsonPath("$.timestamp").isString())
+                    .andExpect(jsonPath("$.code").doesNotHaveJsonPath());
+        }
+        assertGuestStatusRejected("UNKNOWN");
+    }
+
+    private void assertGuestStatusRejected(String statusText) throws Exception {
+        mvc.perform(get("/guestorders").param("orderStatus", statusText))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.message").value(
+                        "No enum constant pl.barbershopproject.barbershop.utils.OrderStatus." + statusText.trim()))
+                .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.code").doesNotHaveJsonPath());
+    }
+
+
+    @Test
     void orderSchemaDocumentsMissingCustomer() throws Exception {
         JsonNode docs = mapper.readTree(mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());

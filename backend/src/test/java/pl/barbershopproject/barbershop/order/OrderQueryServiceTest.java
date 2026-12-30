@@ -2,11 +2,12 @@ package pl.barbershopproject.barbershop.order;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
-import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -18,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities.orderBuilder;
 
-/** Exercises DTO mapping and status validation on misses without starting Valkey or Spring. */
+/** Exercises DTO mapping and canonical status keys without starting Valkey or Spring. */
 @ExtendWith(MockitoExtension.class)
 class OrderQueryServiceTest {
     @Mock private OrderRepository orderRepository;
@@ -30,11 +31,12 @@ class OrderQueryServiceTest {
         when(cache.get(eq(key), any())).thenAnswer(call -> call.getArgument(1, Supplier.class).get());
     }
 
-    @Test
-    void cacheHitUsesCanonicalStatusWithoutReadingTheDatabase() {
+    @ParameterizedTest
+    @EnumSource(OrderStatus.class)
+    void cacheHitUsesCanonicalStatusWithoutReadingTheDatabase(OrderStatus status) {
         List<OrderDTO> cached = List.of();
-        doReturn(cached).when(cache).get(eq("status_NOWE"), any());
-        assertSame(cached, queries.getOrdersByStatus("nowe"));
+        doReturn(cached).when(cache).get(eq("status_" + status.name()), any());
+        assertSame(cached, queries.getOrdersByStatus(status));
         verifyNoInteractions(orderRepository);
     }
 
@@ -83,40 +85,17 @@ class OrderQueryServiceTest {
         verify(orderRepository).findById(2L);
     }
 
-    @Test
-    void getOrdersByStatus_ShouldReturnFilteredOrders() {
-        miss("status_NOWE");
-        when(orderRepository.findOrdersByStatus(OrderStatus.NOWE)).thenReturn(List.of(order));
+    @ParameterizedTest
+    @EnumSource(OrderStatus.class)
+    void cacheMissUsesTheSameStatusForTheKeyAndRepository(OrderStatus status) {
+        miss("status_" + status.name());
+        order.setOrderStatus(status);
+        when(orderRepository.findOrdersByStatus(status)).thenReturn(List.of(order));
 
-        List<OrderDTO> result = queries.getOrdersByStatus("NOWE");
-
-        assertEquals(1, result.size());
-        assertEquals(OrderStatus.NOWE, result.getFirst().orderStatus());
-
-        verify(orderRepository).findOrdersByStatus(OrderStatus.NOWE);
-    }
-
-    @Test
-    void getOrdersByStatus_ShouldReturnFilteredOrders_WhenStatusHasLowerCaseLetters() {
-        miss("status_NOWE");
-        when(orderRepository.findOrdersByStatus(OrderStatus.NOWE)).thenReturn(List.of(order));
-
-        List<OrderDTO> result = queries.getOrdersByStatus("nowe");
+        List<OrderDTO> result = queries.getOrdersByStatus(status);
 
         assertEquals(1, result.size());
-        assertEquals(OrderStatus.NOWE, result.getFirst().orderStatus());
-
-        verify(orderRepository).findOrdersByStatus(OrderStatus.NOWE);
-    }
-
-    @Test
-    void getOrdersByStatus_ShouldThrowException_ForInvalidStatus() {
-        InvalidOrderStatusException exception = assertThrows(InvalidOrderStatusException.class,
-                () -> queries.getOrdersByStatus("invalid"));
-
-        assertEquals("Dostępne statusy zamówienia: [NOWE, ZREALIZOWANE, ANULOWANE]", exception.getMessage());
-
-        verify(orderRepository, never()).findOrdersByStatus(any());
-        verifyNoInteractions(cache);
+        assertEquals(status, result.getFirst().orderStatus());
+        verify(orderRepository).findOrdersByStatus(status);
     }
 }

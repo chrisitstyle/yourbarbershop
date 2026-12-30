@@ -3,13 +3,11 @@ package pl.barbershopproject.barbershop.order;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
-import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.mapper.OrderDTOMapper;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.util.List;
-import java.util.Locale;
 
 /** Reads registered orders with their booked service snapshots, including orders without a customer or payment. */
 @Service
@@ -34,18 +32,13 @@ class OrderQueryService {
     }
 
     /**
-     * @param orderStatus case-insensitive appointment status
+     * @param orderStatus validated status shared by the cache key and repository filter
      * @return matching orders, including an empty list when no orders match
-     * @throws InvalidOrderStatusException if the filter is not a supported status
      */
-    public List<OrderDTO> getOrdersByStatus(String orderStatus) {
-        OrderStatus status;
-        try {
-            status = OrderStatus.valueOf(orderStatus.toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException _) {
-            throw new InvalidOrderStatusException();
-        }
-        return cache.get("status_" + status.name(), () -> orders.findOrdersByStatus(status).stream()
-                .map(OrderDTOMapper::toDTO).toList());
+    public List<OrderDTO> getOrdersByStatus(OrderStatus orderStatus) {
+        String cacheKey = "status_" + orderStatus.name();
+        return cache.get(cacheKey, () -> orders.findOrdersByStatus(orderStatus).stream()
+                .map(OrderDTOMapper::toDTO)
+                .toList());
     }
 }

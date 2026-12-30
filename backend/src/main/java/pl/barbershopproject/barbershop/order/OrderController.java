@@ -15,9 +15,12 @@ import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
+import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 
 @RestController
 @RequiredArgsConstructor
@@ -59,8 +62,9 @@ class OrderController {
     }
 
     /**
-     * @param orderStatus optional appointment status, empty for an unfiltered list
+     * @param orderStatus case-insensitive status, omitted or empty for an unfiltered list
      * @return registered orders matching the requested filter
+     * @throws InvalidOrderStatusException if the non-empty filter is not a status name
      */
     @Operation(summary = "Get all orders", description = "Results can be filtered using the optional 'orderStatus' parameter")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of orders")
@@ -72,9 +76,20 @@ class OrderController {
             @Parameter(description = "Optional orderStatus filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
             @RequestParam(required = false) String orderStatus
     ) {
-        return orderStatus != null && !orderStatus.isEmpty()
-                ? orderQueryService.getOrdersByStatus(orderStatus)
-                : orderQueryService.getAllOrders();
+        if (orderStatus == null || orderStatus.isEmpty()) {
+            return orderQueryService.getAllOrders();
+        }
+
+        return orderQueryService.getOrdersByStatus(parseOrderStatus(orderStatus));
+    }
+
+    /** Registered orders accept case variants but, unlike MVC enum binding, reject surrounding spaces. */
+    private static OrderStatus parseOrderStatus(String statusText) {
+        try {
+            return OrderStatus.valueOf(statusText.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException _) {
+            throw new InvalidOrderStatusException();
+        }
     }
 
     /**

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -33,6 +34,7 @@ import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
+import pl.barbershopproject.barbershop.utils.OrderStatus;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities;
 import tools.jackson.databind.ObjectMapper;
@@ -42,6 +44,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -204,13 +207,13 @@ class OrderControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].orderStatus").value("NOWE"));
     }
 
-    @Test
-    void getAllOrders_ReturnsFilteredOrders_WhenStatusParamProvided() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"NOWE", "nowe", "NoWe"})
+    void getAllOrders_ReturnsFilteredOrders_WhenStatusParamProvided(String statusParam) throws Exception {
         // given
         OrderDTO orderDTO = OrderTestEntities.createOrderDTO();
-        String statusParam = "NOWE";
 
-        when(orderQueryService.getOrdersByStatus(statusParam))
+        when(orderQueryService.getOrdersByStatus(OrderStatus.NOWE))
                 .thenReturn(List.of(orderDTO));
 
         // when then
@@ -220,7 +223,7 @@ class OrderControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.size()").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].orderStatus").value("NOWE"));
 
-        verify(orderQueryService).getOrdersByStatus(statusParam);
+        verify(orderQueryService).getOrdersByStatus(OrderStatus.NOWE);
     }
 
     @Test
@@ -288,13 +291,15 @@ class OrderControllerTest {
 
     @Test
     void invalidStatusFilterReturnsAvailableStatuses() throws Exception {
-        when(orderQueryService.getOrdersByStatus("invalid")).thenThrow(new InvalidOrderStatusException());
-
         mockMvc.perform(MockMvcRequestBuilders.get("/orders").param("orderStatus", "invalid"))
                 .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(result -> assertInstanceOf(
+                        InvalidOrderStatusException.class, result.getResolvedException()))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.status").value("BAD_REQUEST"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.message")
                         .value("Dostępne statusy zamówienia: [NOWE, ZREALIZOWANE, ANULOWANE]"));
+
+        verifyNoInteractions(orderQueryService);
     }
 
     @ParameterizedTest
