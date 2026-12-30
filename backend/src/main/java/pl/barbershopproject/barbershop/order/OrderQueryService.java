@@ -11,14 +11,14 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.util.List;
 import java.util.Locale;
 
-/** Reads registered orders and their current payment, customer and historical offer data. */
+/** Reads registered orders with their booked service snapshots, including orders without a customer or payment. */
 @Service
 @RequiredArgsConstructor
 class OrderQueryService {
     private final OrderRepository orders;
     private final OrderCache cache;
 
-    /** @return all registered orders, including orders without a payment */
+    /** @return all registered orders, including those without a linked account or payment */
     public List<OrderDTO> getAllOrders() {
         return cache.get("all", () -> orders.findAll().stream().map(OrderDTOMapper::toDTO).toList());
     }

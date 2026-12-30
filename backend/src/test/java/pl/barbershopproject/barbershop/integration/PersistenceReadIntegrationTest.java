@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -37,6 +38,7 @@ import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -241,6 +243,87 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
             assertThat(booking.at("/offer/durationMinutes").asInt()).isEqualTo(35);
             assertThat(booking.at("/offer/bufferMinutes").asInt()).isEqualTo(10);
         }
+    }
+
+    @Test
+    void orderSchemaDocumentsMissingCustomer() throws Exception {
+        JsonNode docs = mapper.readTree(mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        JsonNode schemas = docs.at("/components/schemas");
+
+        assertThat(schemas.at("/OrderDTO/properties/user/$ref").asString())
+                .isEqualTo("#/components/schemas/UserInOrderDTO");
+        JsonNode customerSchema = schemas.path("UserInOrderDTO");
+        assertThat(customerSchema.path("type").valueStream().map(JsonNode::asString))
+                .containsExactlyInAnyOrder("object", "null");
+        assertThat(customerSchema.path("properties").propertyNames())
+                .containsExactlyInAnyOrder("idUser", "firstname", "lastname", "email");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void orderWithoutCustomerRemainsInAllAdminViews(
+            boolean withPayment, boolean withCatalogueOffer, @Autowired JdbcTemplate jdbc
+    ) throws Exception {
+        Long linkedId = saveOrder(1, OrderStatus.ZREALIZOWANE);
+        Long orphanId = withPayment
+                ? saveOrder(2, OrderStatus.NOWE)
+                : orders.saveAndFlush(createOrder(customer, offer, now, now.plusDays(2), OrderStatus.NOWE)).getIdOrder();
+
+        if (!withCatalogueOffer) {
+            offers.deleteById(offer.getIdOffer());
+        }
+        assertThat(jdbc.update("UPDATE user_order SET version = 3 WHERE id_order = ?", orphanId)).isOne();
+
+        // Capture the complete admin response before detaching the customer.
+        JsonNode linked = readDetails("/orders/{id}", linkedId);
+        ObjectNode expected = (ObjectNode) readDetails("/orders/{id}", orphanId);
+        assertThat(expected.at("/user/idUser").asLong()).isEqualTo(customer.getIdUser());
+        assertThat(expected.at("/offer/kind").asString()).isEqualTo(offer.getKind());
+        assertThat(expected.path("version").asLong()).isEqualTo(3L);
+        assertThat(expected.at("/offer/idOffer").isNull()).isEqualTo(!withCatalogueOffer);
+        assertThat(expected.path("paymentStatus").isNull()).isEqualTo(!withPayment);
+        expected.putNull("user");
+
+        // Simulate a historical row. Direct SQL bypasses normal cache invalidation.
+        assertThat(jdbc.update("UPDATE user_order SET id_user = NULL WHERE id_order = ?", orphanId)).isOne();
+        orderCache.invalidate();
+
+        assertAll(
+                () -> assertList("/orders", List.of(linked, expected), "all"),
+                () -> assertList("/orders?orderStatus=NOWE", List.of(expected), "status_NOWE"),
+                () -> assertCachedOrderDetails(orphanId, expected)
+        );
+    }
+
+    @Test
+    void cachedOrdersWithoutCustomersRemainAdminOnly(
+            @Autowired WebApplicationContext context, @Autowired JwtService jwtService
+    ) throws Exception {
+        var order = createOrder(null, offer, now, now.plusDays(1), OrderStatus.NOWE);
+        Long orderId = orders.saveAndFlush(order).getIdOrder();
+        String customerToken = jwtService.generateAccessToken(UserPrincipal.from(customer));
+        MockMvc unauthenticatedMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        for (String path : List.of("/orders", "/orders?orderStatus=NOWE", "/orders/" + orderId)) {
+            mvc.perform(get(path)).andExpect(status().isOk());
+            unauthenticatedMvc.perform(get(path)).andExpect(status().isUnauthorized());
+            unauthenticatedMvc.perform(get(path).header("Authorization", "Bearer " + customerToken))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    private void assertCachedOrderDetails(Long orderId, JsonNode expected) throws Exception {
+        var read = SqlStatementRecorder.measure(() -> readDetails("/orders/{id}", orderId));
+        assertThat(read.result()).isEqualTo(expected);
+        assertThat(read.result().path("user").isNull()).isTrue();
+        assertThat(read.statements()).hasSize(2);
+        assertThat(read.statements().getFirst()).containsIgnoringCase("from `user`");
+        assertThat(read.statements().getLast()).containsIgnoringCase("from user_order");
+
+        var cached = SqlStatementRecorder.measure(() -> readDetails("/orders/{id}", orderId));
+        assertThat(cached.result()).isEqualTo(expected);
+        assertThat(cached.statements()).containsExactly(read.statements().getFirst());
     }
 
     private JsonNode readDetails(String path, Long id) throws Exception {

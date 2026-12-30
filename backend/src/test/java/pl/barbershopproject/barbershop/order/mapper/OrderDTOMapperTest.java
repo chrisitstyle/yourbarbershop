@@ -112,6 +112,32 @@ class OrderDTOMapperTest {
     }
 
     @Test
+    void toDTO_ShouldKeepTheBookedServiceAndPaymentWhenTheCustomerIsMissing() {
+        Payment payment = Payment.builder()
+                .paymentMethod(PaymentMethod.KARTA_ONLINE)
+                .paymentStatus(PaymentStatus.OPLACONA)
+                .build();
+        Order order = orderBuilder()
+                .user(null)
+                .offer(null)
+                .payment(payment)
+                .version(4L)
+                .build();
+
+        OrderDTO result = OrderDTOMapper.toDTO(order);
+
+        assertAll(
+                () -> assertNull(result.user()),
+                () -> assertNull(result.offer().idOffer()),
+                () -> assertEquals(order.getBookedOffer().getName(), result.offer().kind()),
+                () -> assertEquals(order.getBookedOffer().getPrice(), result.offer().cost()),
+                () -> assertEquals(PaymentMethod.KARTA_ONLINE, result.paymentMethod()),
+                () -> assertEquals(PaymentStatus.OPLACONA, result.paymentStatus()),
+                () -> assertEquals(4L, result.version())
+        );
+    }
+
+    @Test
     void toDTO_ShouldReturnNullPaymentDetails_WhenOrderHasNoPayment() {
         Order order = orderBuilder()
                 .payment(null)

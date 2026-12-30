@@ -19,7 +19,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     /**
      * Fetches matching orders with the to-one associations needed for DTO mapping.
-     * The left join keeps orders without a payment and avoids a lookup per order.
+     * Left joins retain orders missing a customer, catalogue entry or payment without per-order lookups.
      */
     @Query("""
             select o from Order o
@@ -30,7 +30,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             """)
     List<Order> findOrdersByStatus(@Param("orderStatus") OrderStatus orderStatus);
 
-    /** Loads the unpaged list with the same optional payment data as the status filter. */
+    /** Fetches the same optional associations as the status filter for the unpaged list. */
     @Override
     @Query("""
             select o from Order o

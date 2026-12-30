@@ -9,12 +9,25 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/**
+ * Administrative view of a registered order, including orders without a linked account.
+ *
+ * @param idOrder order identifier
+ * @param user customer summary, or {@code null} when no account is linked
+ * @param offer booked service snapshot with an optional catalogue identifier
+ * @param orderDate salon-local time the order was placed
+ * @param visitDate salon-local start of the visit
+ * @param orderStatus current appointment status
+ * @param paymentMethod payment method, or {@code null} if there is no payment
+ * @param paymentStatus payment status, or {@code null} if there is no payment
+ * @param version current order version
+ */
 @Schema(description = "Complete details of an order/reservation")
 public record OrderDTO(
         @Schema(description = "Unique order ID", example = "10")
         Long idOrder,
 
-        @Schema(description = "Basic details of the user who made the reservation")
+        @Schema(description = "Customer details, or null when the order has no linked user")
         UserInOrderDTO user,
 
         @Schema(description = "Reserved barber service offer")

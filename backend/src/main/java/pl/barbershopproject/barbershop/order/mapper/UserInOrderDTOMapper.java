@@ -11,11 +11,14 @@ public final class UserInOrderDTOMapper {
     }
 
     /**
-     * @param user customer linked to the order
-     * @return customer details without credentials, role or order history
-     * @throws NullPointerException if the customer is missing
+     * @param user customer linked to the order, or {@code null} for an unlinked order
+     * @return customer details without credentials, role or order history, or {@code null} if unlinked
      */
     public static UserInOrderDTO toDTO(User user) {
+        if (user == null) {
+            return null;
+        }
+
         return new UserInOrderDTO(
                 user.getIdUser(),
                 user.getFirstname(),
