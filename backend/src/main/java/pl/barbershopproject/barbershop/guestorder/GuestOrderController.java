@@ -29,10 +29,14 @@ public class GuestOrderController {
 
     private final GuestOrderService guestOrderService;
 
-    /** Creates a visit through December 31 of next year in Europe/Warsaw, inclusive, or replays a matching request. */
+    /**
+     * Creates a visit through December 31 of next year in Europe/Warsaw, inclusive, or replays a matching request.
+     * Only new online bookings require at least the configured checkout hold before the visit starts.
+     */
     @Operation(summary = "Create a guest order/reservation", description = "Allows unauthenticated users to create a new appointment reservation. Publicly accessible.")
     @ApiResponse(responseCode = "201", description = "Guest order successfully created")
-    @ApiResponse(responseCode = "400", description = "Invalid payload or visit after December 31 of next year in Europe/Warsaw")
+    @ApiResponse(responseCode = "400", description = "Invalid payload, visit after December 31 of next year in Europe/Warsaw, "
+            + "or insufficient time for the configured online checkout hold (ONLINE_PAYMENT_UNAVAILABLE)")
     @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
     @ApiResponse(responseCode = "409", description = "Conflict - Selected appointment slot is already taken")
     @SecurityRequirements()

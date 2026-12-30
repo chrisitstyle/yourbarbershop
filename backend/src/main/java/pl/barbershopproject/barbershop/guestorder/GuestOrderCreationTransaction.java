@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.guestorder;
 import org.springframework.transaction.IllegalTransactionStateException;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
 import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
+import pl.barbershopproject.barbershop.payment.exception.OnlinePaymentUnavailableException;
 
 /**
  * Resolves an {@code Idempotency-Key} and, when necessary, persists a guest order,
@@ -38,6 +39,7 @@ public interface GuestOrderCreationTransaction {
      * @param requestHash SHA-256 hash of the request data
      * @return the current result of the idempotent guest order operation
      * @throws IllegalArgumentException if a new start exceeds the booking horizon or violates time rules
+     * @throws OnlinePaymentUnavailableException if a new online booking lacks the full checkout hold
      */
     GuestOrderCreationTransactionResult create(
             GuestOrderCreationDTO guestOrderCreationDTO,

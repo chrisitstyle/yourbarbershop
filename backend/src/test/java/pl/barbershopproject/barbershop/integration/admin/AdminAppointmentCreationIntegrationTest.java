@@ -353,6 +353,23 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void cashBookingRemainsAvailableFiveMinutesBeforeTheVisit(boolean guest) throws Exception {
+        LocalDate today = LocalDate.now(clock.withZone(BUSINESS_ZONE));
+        String customer = guest ? GUEST : registered();
+        String request = payload(today, "13:05", customer, false);
+
+        mvc.perform(create("last-minute-admin", request).with(admin()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.paymentMethod").value("GOTOWKA"));
+
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM payment WHERE payment_method = 'GOTOWKA'
+                    AND payment_status = 'NIE_WYMAGANA' AND checkout_hold_until IS NULL
+                """, Long.class)).isOne();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void bookingChannelDeterminesOfferLockAndAuditActorForBothCustomerTypes(boolean guest) throws Exception {
         mvc.perform(publicBooking(guest, "09:05")).andExpect(status().isBadRequest());
 

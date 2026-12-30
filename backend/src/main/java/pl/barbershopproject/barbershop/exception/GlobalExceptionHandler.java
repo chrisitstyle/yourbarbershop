@@ -25,6 +25,7 @@ import pl.barbershopproject.barbershop.order.exception.OrderModificationNotAllow
 import pl.barbershopproject.barbershop.order.exception.OrderNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
+import pl.barbershopproject.barbershop.payment.exception.OnlinePaymentUnavailableException;
 import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
 import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
@@ -84,6 +85,17 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorDTO> reschedulingConflict(ReschedulingPolicy.Conflict ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorDTO(ex.getMessage(),
                 HttpStatus.CONFLICT.name(), LocalDateTime.now(clock.withZone(BUSINESS_ZONE)), ex.getMessage()));
+    }
+
+    /**
+     * @param exception rejection of a new online booking with insufficient lead time
+     * @return HTTP 400 with a stable code independent of the configured duration and message
+     */
+    @ExceptionHandler(OnlinePaymentUnavailableException.class)
+    public ResponseEntity<ErrorDTO> handleOnlinePaymentUnavailable(OnlinePaymentUnavailableException exception) {
+        ErrorDTO error = new ErrorDTO(exception.getMessage(), HttpStatus.BAD_REQUEST.name(),
+                LocalDateTime.now(clock.withZone(BUSINESS_ZONE)), "ONLINE_PAYMENT_UNAVAILABLE");
+        return ResponseEntity.badRequest().body(error);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
@@ -24,10 +25,15 @@ import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 import pl.barbershopproject.barbershop.payment.PaymentCreator;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy.PaymentCreationContext;
+import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
 import pl.barbershopproject.barbershop.user.User;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 
@@ -58,6 +64,9 @@ class OrderCreationTransactionServiceTest {
     private static final String CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_123";
     private static final Instant TEST_INSTANT = Instant.parse("2026-01-16T12:00:00Z");
 
+    private static final PaymentCreationContext CASH_PAYMENT =
+            new PaymentCreationContext(PaymentMethod.GOTOWKA, TEST_INSTANT, null);
+
     @Mock
     private OrderRepository orderRepository;
     @Mock
@@ -76,6 +85,8 @@ class OrderCreationTransactionServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(TEST_INSTANT, BUSINESS_ZONE);
+        CheckoutReconciliationProperties checkoutProperties = new CheckoutReconciliationProperties(
+                Duration.ofMinutes(15), Duration.ofMinutes(1), 50, 6, Duration.ofMinutes(2), Duration.ofHours(1));
 
         orderCreationTransactionService = new OrderCreationTransactionService(
                         orderRepository,
@@ -84,7 +95,8 @@ class OrderCreationTransactionServiceTest {
                         paymentCreator,
                         orderEvents,
                         idempotencyRequestManager,
-                        new AppointmentBookingPolicy(clock)
+                        new AppointmentBookingPolicy(clock),
+                        new PaymentDeadlinePolicy(clock, checkoutProperties)
                 );
     }
 
@@ -126,7 +138,7 @@ class OrderCreationTransactionServiceTest {
 
         when(paymentCreator.createForOrder(
                 any(Order.class),
-                eq(orderCreationDTO.paymentMethod())
+                eq(CASH_PAYMENT)
         )).thenReturn(paymentCreationResult);
 
         OrderCreationTransactionResult result =
@@ -182,7 +194,7 @@ class OrderCreationTransactionServiceTest {
 
         verify(paymentCreator).createForOrder(
                 savedOrder,
-                orderCreationDTO.paymentMethod()
+                CASH_PAYMENT
         );
 
         verify(orderEvents).created(
@@ -218,11 +230,11 @@ class OrderCreationTransactionServiceTest {
                 .amount(offer.getCost())
                 .currency("PLN")
                 .build();
-        var paymentResult = new PaymentCreationResult(payment, createCheckoutRequest(request));
+        PaymentCreationResult paymentResult = new PaymentCreationResult(payment, createCheckoutRequest(request));
 
         when(offerQuery.getOfferForAdminBooking(request.idOffer())).thenReturn(offer);
         givenRepositorySavesOrderWithId();
-        when(paymentCreator.createForOrder(any(Order.class), eq(request.paymentMethod())))
+        when(paymentCreator.createForOrder(any(Order.class), eq(CASH_PAYMENT)))
                 .thenReturn(paymentResult);
 
         PaymentCreationResult bookingPayment = orderCreationTransactionService.bookForAdmin(
@@ -231,8 +243,8 @@ class OrderCreationTransactionServiceTest {
 
         assertThat(bookingPayment).isSameAs(paymentResult);
 
-        var orderCaptor = ArgumentCaptor.forClass(Order.class);
-        var steps = inOrder(offerQuery, orderRepository, appointmentReservation, paymentCreator, orderEvents);
+        ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
+        InOrder steps = inOrder(offerQuery, orderRepository, appointmentReservation, paymentCreator, orderEvents);
         steps.verify(offerQuery).getOfferForAdminBooking(request.idOffer());
         steps.verify(orderRepository).save(orderCaptor.capture());
 
@@ -241,7 +253,7 @@ class OrderCreationTransactionServiceTest {
         assertThat(savedOrder.getBookedOffer().getPrice()).isEqualByComparingTo(offer.getCost());
         steps.verify(appointmentReservation)
                 .reserveAdminSlot(eq(savedOrder), any(AppointmentBookingPolicy.BookingWindow.class));
-        steps.verify(paymentCreator).createForOrder(savedOrder, request.paymentMethod());
+        steps.verify(paymentCreator).createForOrder(savedOrder, CASH_PAYMENT);
         steps.verify(orderEvents).createdByAdmin(savedOrder, payment, actorEmail, sendConfirmation);
 
         verifyNoMoreInteractions(offerQuery, appointmentReservation, orderEvents);
@@ -457,7 +469,7 @@ class OrderCreationTransactionServiceTest {
 
         when(paymentCreator.createForOrder(
                 any(Order.class),
-                eq(orderCreationDTO.paymentMethod())
+                eq(CASH_PAYMENT)
         )).thenThrow(new IllegalStateException(
                 "Nie udało się utworzyć płatności"
         ));
@@ -483,7 +495,7 @@ class OrderCreationTransactionServiceTest {
 
         verify(paymentCreator).createForOrder(
                 any(Order.class),
-                eq(orderCreationDTO.paymentMethod())
+                eq(CASH_PAYMENT)
         );
 
         verify(orderEvents, never()).created(

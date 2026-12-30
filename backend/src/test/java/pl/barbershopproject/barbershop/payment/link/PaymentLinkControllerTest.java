@@ -1,8 +1,6 @@
 package pl.barbershopproject.barbershop.payment.link;
 
 import org.junit.jupiter.api.Test;
-import java.time.Duration;
-import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -15,9 +13,12 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import pl.barbershopproject.barbershop.config.JwtAuthFilter;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy;
 import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
+
+import java.time.Duration;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,7 +43,7 @@ class PaymentLinkControllerTest {
     private PaymentLinkService paymentLinkService;
 
     @MockitoBean
-    private CheckoutReconciliationProperties checkoutProperties;
+    private PaymentDeadlinePolicy paymentDeadlinePolicy;
 
     @MockitoBean
     private JwtService jwtService;
@@ -55,7 +56,7 @@ class PaymentLinkControllerTest {
 
     @Test
     void holdReflectsConfiguredDuration() throws Exception {
-        when(checkoutProperties.hold()).thenReturn(Duration.ofSeconds(75));
+        when(paymentDeadlinePolicy.requiredLeadTime()).thenReturn(Duration.ofSeconds(75));
 
         mockMvc.perform(MockMvcRequestBuilders.get("/payments/link/hold"))
                 .andExpect(MockMvcResultMatchers.status().isOk())

@@ -15,8 +15,11 @@ import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestResult;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.ordercreation.BookingChannel;
+import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 import pl.barbershopproject.barbershop.payment.PaymentCreator;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy.PaymentCreationContext;
 
 /** Persists guest bookings and publishes creation events in the same transaction. */
 @Service
@@ -31,6 +34,7 @@ class GuestOrderCreationTransactionService
     private final GuestOrderEvents guestOrderEvents;
     private final IdempotencyRequestManager idempotencyRequestManager;
     private final AppointmentBookingPolicy bookingPolicy;
+    private final PaymentDeadlinePolicy paymentDeadlinePolicy;
 
     @Override
     @RetryOnDeadlock
@@ -69,7 +73,7 @@ class GuestOrderCreationTransactionService
         guestOrderEvents.created(booking.order(), booking.paymentResult().payment());
 
         Long orderId = booking.order().getIdGuestOrder();
-        var checkoutRequest = booking.paymentResult().checkoutRequest();
+        PaymentCheckoutRequest checkoutRequest = booking.paymentResult().checkoutRequest();
         idempotencyRequestManager.markResourceCreated(idempotencyRequestId, orderId, checkoutRequest);
 
         return GuestOrderCreationTransactionResult.resourceCreated(idempotencyRequestId, orderId, checkoutRequest);
@@ -91,12 +95,15 @@ class GuestOrderCreationTransactionService
     }
 
     /**
-     * Persists a new booking in the active transaction. Replays bypass horizon validation,
-     * offer lookup and slot reservation. Both time checks use the same salon clock reading.
+     * Checks the full checkout window before persistence. Replays bypass this path
+     * so a retry never resets the deadline or requires a second full payment window.
      */
     private BookingResult persist(GuestOrderCreationDTO request, BookingChannel channel) {
         BookingWindow bookingWindow = bookingPolicy.currentWindow();
         bookingWindow.validateBookingDate(request.visitDate().toLocalDate());
+        PaymentCreationContext paymentContext = paymentDeadlinePolicy.preparePayment(
+                request.paymentMethod(), request.visitDate()
+        );
 
         Offer offer = switch (channel) {
             case CUSTOMER -> offerQuery.getRequiredOffer(request.idOffer());
@@ -111,7 +118,7 @@ class GuestOrderCreationTransactionService
             case ADMIN -> appointmentReservation.reserveAdminSlot(savedOrder, bookingWindow);
         }
 
-        PaymentCreationResult paymentResult = paymentCreator.createForGuestOrder(savedOrder, request.paymentMethod());
+        PaymentCreationResult paymentResult = paymentCreator.createForGuestOrder(savedOrder, paymentContext);
         return new BookingResult(savedOrder, paymentResult);
     }
 

@@ -9,13 +9,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
-import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy;
 import pl.barbershopproject.barbershop.payment.dto.PaymentLinkCheckoutResponseDTO;
+import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
 
 @RestController
 @RequiredArgsConstructor
@@ -27,11 +27,14 @@ public class PaymentLinkController {
 
     private final PaymentLinkService paymentLinkService;
 
-    private final CheckoutReconciliationProperties checkoutProperties;
+    private final PaymentDeadlinePolicy paymentDeadlinePolicy;
 
+    /**
+     * @return the configured local hold in whole seconds, also required before a new online visit
+     */
     @GetMapping("/hold")
     public HoldDuration getHoldDuration() {
-        return new HoldDuration(checkoutProperties.hold().toSeconds());
+        return new HoldDuration(paymentDeadlinePolicy.requiredLeadTime().toSeconds());
     }
 
     public record HoldDuration(long seconds) {}

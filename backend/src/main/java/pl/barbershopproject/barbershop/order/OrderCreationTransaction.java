@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.order;
 import org.springframework.transaction.IllegalTransactionStateException;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
+import pl.barbershopproject.barbershop.payment.exception.OnlinePaymentUnavailableException;
 import pl.barbershopproject.barbershop.user.User;
 
 /**
@@ -42,6 +43,7 @@ public interface OrderCreationTransaction {
      * @param requestHash SHA-256 hash of the request data
      * @return the current result of the idempotent order operation
      * @throws IllegalArgumentException if a new start exceeds the booking horizon or violates time rules
+     * @throws OnlinePaymentUnavailableException if a new online booking lacks the full checkout hold
      */
     OrderCreationTransactionResult create(
             OrderCreationDTO orderCreationDTO,

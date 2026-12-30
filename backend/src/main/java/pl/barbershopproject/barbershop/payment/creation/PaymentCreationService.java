@@ -8,11 +8,9 @@ import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.*;
-import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy.PaymentCreationContext;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -24,7 +22,8 @@ import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
  *
  * <p>This service does not communicate with Stripe. It only prepares
  * immutable checkout data that can be used after the database transaction
- * has been committed.</p>
+ * has been committed. The initial local deadline is copied from the validated
+ * creation context even if obtaining the booking locks took time.</p>
  */
 @Service
 @Lazy(false)
@@ -32,34 +31,31 @@ import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 public class PaymentCreationService implements PaymentCreator {
 
     private final PaymentRepository paymentRepository;
-    private final Clock clock;
     private final String currency;
-    private final CheckoutReconciliationProperties checkoutProperties;
 
+    /**
+     * @param paymentRepository payment persistence in the caller's transaction
+     * @param stripeProperties configured settlement currency
+     */
     public PaymentCreationService(
             PaymentRepository paymentRepository,
-            Clock clock,
-            StripeProperties stripeProperties,
-            CheckoutReconciliationProperties checkoutProperties
+            StripeProperties stripeProperties
     ) {
         this.paymentRepository = Objects.requireNonNull(
                 paymentRepository,
                 "PaymentRepository nie może być null"
         );
 
-        this.clock = Objects.requireNonNull(clock,"Clock nie może być null");
-
         this.currency = stripeProperties.currency();
-        this.checkoutProperties = checkoutProperties;
     }
 
     @Override
-    public PaymentCreationResult createForOrder(Order order, PaymentMethod paymentMethod) {
+    public PaymentCreationResult createForOrder(Order order, PaymentCreationContext paymentContext) {
         Objects.requireNonNull(order, "Order nie może być null");
 
         BookedOffer bookedOffer = getRequiredBookedOffer(order.getBookedOffer());
 
-        Payment payment = createPayment(bookedOffer, paymentMethod)
+        Payment payment = createPayment(bookedOffer, paymentContext)
                 .order(order)
                 .build();
 
@@ -71,7 +67,7 @@ public class PaymentCreationService implements PaymentCreator {
     @Override
     public PaymentCreationResult createForGuestOrder(
             GuestOrder guestOrder,
-            PaymentMethod paymentMethod
+            PaymentCreationContext paymentContext
     ) {
         Objects.requireNonNull(
                 guestOrder,
@@ -82,7 +78,7 @@ public class PaymentCreationService implements PaymentCreator {
                 guestOrder.getBookedOffer()
         );
 
-        Payment payment = createPayment(bookedOffer,paymentMethod)
+        Payment payment = createPayment(bookedOffer, paymentContext)
                 .guestOrder(guestOrder)
                 .build();
 
@@ -93,17 +89,13 @@ public class PaymentCreationService implements PaymentCreator {
 
     private Payment.PaymentBuilder createPayment(
             BookedOffer bookedOffer,
-            PaymentMethod paymentMethod
+            PaymentCreationContext paymentContext
     ) {
-        Objects.requireNonNull(
-                paymentMethod,
-                "PaymentMethod nie może być null"
-        );
+        PaymentMethod paymentMethod = paymentContext.paymentMethod();
 
-        Instant deadline = paymentMethod.isOnlinePayment() ? clock.instant().plus(checkoutProperties.hold()) : null;
         return Payment.builder()
-                .checkoutHoldUntil(deadline)
-                .checkoutNextCheckAt(deadline)
+                .checkoutHoldUntil(paymentContext.checkoutHoldUntil())
+                .checkoutNextCheckAt(paymentContext.checkoutHoldUntil())
                 .paymentMethod(paymentMethod)
                 .paymentStatus(initialStatus(paymentMethod))
                 .stripeCheckoutIdempotencyKey(
@@ -111,7 +103,7 @@ public class PaymentCreationService implements PaymentCreator {
                 )
                 .amount(bookedOffer.getPrice())
                 .currency(currency)
-                .createdAt(LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
+                .createdAt(LocalDateTime.ofInstant(paymentContext.initiatedAt(), BUSINESS_ZONE));
     }
 
     private String createStripeCheckoutIdempotencyKey(PaymentMethod paymentMethod) {

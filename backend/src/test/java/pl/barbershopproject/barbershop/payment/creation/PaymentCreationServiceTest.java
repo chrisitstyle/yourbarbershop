@@ -11,6 +11,7 @@ import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.*;
+import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy.PaymentCreationContext;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationProperties;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
@@ -46,10 +47,12 @@ class PaymentCreationServiceTest {
     private PaymentRepository paymentRepository;
 
     private PaymentCreationService paymentCreationService;
+    private PaymentDeadlinePolicy paymentDeadlinePolicy;
 
     @BeforeEach
     void setUp() {
-        paymentCreationService = new PaymentCreationService(paymentRepository, clock, stripeProperties(" pln "),
+        paymentCreationService = new PaymentCreationService(paymentRepository, stripeProperties(" pln "));
+        paymentDeadlinePolicy = new PaymentDeadlinePolicy(clock,
                 new CheckoutReconciliationProperties(
                         Duration.ofMinutes(15), Duration.ofMinutes(1), 50, 6,
                         Duration.ofMinutes(2), Duration.ofHours(1)));
@@ -64,7 +67,8 @@ class PaymentCreationServiceTest {
 
         givenRepositoryReturnsPaymentWithId();
 
-        PaymentCreationResult result = paymentCreationService.createForOrder(order, method);
+        PaymentCreationContext paymentContext = paymentDeadlinePolicy.preparePayment(method, order.getVisitDate());
+        PaymentCreationResult result = paymentCreationService.createForOrder(order, paymentContext);
 
         Payment payment = result.payment();
         PaymentCheckoutRequest checkoutRequest = result.checkoutRequest();
@@ -106,8 +110,8 @@ class PaymentCreationServiceTest {
 
         givenRepositoryReturnsPaymentWithId();
 
-        PaymentCreationResult result = paymentCreationService
-                .createForGuestOrder(guestOrder, method);
+        PaymentCreationContext paymentContext = paymentDeadlinePolicy.preparePayment(method, guestOrder.getVisitDate());
+        PaymentCreationResult result = paymentCreationService.createForGuestOrder(guestOrder, paymentContext);
 
         Payment payment = result.payment();
         PaymentCheckoutRequest checkoutRequest = result.checkoutRequest();
@@ -145,7 +149,8 @@ class PaymentCreationServiceTest {
 
         givenRepositoryReturnsPaymentWithId();
 
-        PaymentCreationResult result = paymentCreationService.createForOrder(order, paymentMethod);
+        PaymentCreationContext paymentContext = paymentDeadlinePolicy.preparePayment(paymentMethod, order.getVisitDate());
+        PaymentCreationResult result = paymentCreationService.createForOrder(order, paymentContext);
 
         Payment payment = result.payment();
         PaymentCheckoutRequest checkoutRequest = result.checkoutRequest();
@@ -165,9 +170,8 @@ class PaymentCreationServiceTest {
 
     @Test
     void shouldThrowExceptionWhenOrderIsNull() {
-        assertThatThrownBy(() -> paymentCreationService.createForOrder(
-                null,
-                PaymentMethod.GOTOWKA))
+        PaymentCreationContext paymentContext = paymentDeadlinePolicy.preparePayment(PaymentMethod.GOTOWKA, PAYMENT_CREATED_AT);
+        assertThatThrownBy(() -> paymentCreationService.createForOrder(null, paymentContext))
                 .isInstanceOf(NullPointerException.class).hasMessage("Order nie może być null");
 
         verifyNoInteractions(paymentRepository);
@@ -175,7 +179,8 @@ class PaymentCreationServiceTest {
 
     @Test
     void shouldThrowExceptionWhenGuestOrderIsNull() {
-        assertThatThrownBy(() -> paymentCreationService.createForGuestOrder(null, PaymentMethod.GOTOWKA))
+        PaymentCreationContext paymentContext = paymentDeadlinePolicy.preparePayment(PaymentMethod.GOTOWKA, PAYMENT_CREATED_AT);
+        assertThatThrownBy(() -> paymentCreationService.createForGuestOrder(null, paymentContext))
                 .isInstanceOf(NullPointerException.class).hasMessage("GuestOrder nie może być null");
 
         verifyNoInteractions(paymentRepository);
@@ -185,7 +190,8 @@ class PaymentCreationServiceTest {
     void shouldThrowExceptionWhenOrderHasNoBookedOffer() {
         Order order = orderBuilder().bookedOffer(null).build();
 
-        assertThatThrownBy(() -> paymentCreationService.createForOrder(order, PaymentMethod.GOTOWKA))
+        PaymentCreationContext paymentContext = paymentDeadlinePolicy.preparePayment(PaymentMethod.GOTOWKA, order.getVisitDate());
+        assertThatThrownBy(() -> paymentCreationService.createForOrder(order, paymentContext))
                 .isInstanceOf(NullPointerException.class).hasMessage("BookedOffer nie może być null");
 
         verifyNoInteractions(paymentRepository);
@@ -193,11 +199,7 @@ class PaymentCreationServiceTest {
 
     @Test
     void shouldThrowExceptionWhenPaymentMethodIsNull() {
-        Offer offer = createOffer();
-
-        Order order = orderBuilder().offer(offer).bookedOffer(createBookedOffer(offer)).build();
-
-        assertThatThrownBy(() -> paymentCreationService.createForOrder(order, null))
+        assertThatThrownBy(() -> paymentDeadlinePolicy.preparePayment(null, PAYMENT_CREATED_AT.plusHours(1)))
                 .isInstanceOf(NullPointerException.class).hasMessage("PaymentMethod nie może być null");
 
         verifyNoInteractions(paymentRepository);
