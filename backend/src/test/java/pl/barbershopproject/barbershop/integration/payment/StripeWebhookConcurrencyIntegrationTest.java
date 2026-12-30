@@ -3,6 +3,9 @@ package pl.barbershopproject.barbershop.integration.payment;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -56,6 +59,26 @@ class StripeWebhookConcurrencyIntegrationTest extends BaseIntegrationTest {
         confirmations.events.clear();
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "   "})
+    @Sql("/sql/payment/checkout-session-propagation-setup.sql")
+    void guestWithoutEmailSettlesOnceWithoutConfirmation(String email) {
+        jdbc.update("UPDATE guest_order SET email=? WHERE id_guest_order=900001", email);
+
+        webhookService.handleEvent(COMPLETED);
+        var settled = paymentRepository.findById(900001L).orElseThrow();
+        assertThat(settled.getPaymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
+        assertThat(settled.getPaidAt()).isNotNull();
+
+        webhookService.handleEvent(COMPLETED);
+
+        assertThat(paymentRepository.findById(900001L).orElseThrow().getPaidAt()).isEqualTo(settled.getPaidAt());
+        assertThat(jdbc.queryForObject("SELECT order_status FROM guest_order WHERE id_guest_order=900001",
+                String.class)).isEqualTo("NOWE");
+        assertThat(confirmations.events).isEmpty();
+    }
+
     @Test
     @Sql("/sql/payment/checkout-session-propagation-setup.sql")
     @Timeout(30)
@@ -81,6 +104,7 @@ class StripeWebhookConcurrencyIntegrationTest extends BaseIntegrationTest {
         assertThat(payment.getStripeCheckoutSessionId()).isEqualTo("cs_concurrent");
         assertThat(payment.getStripePaymentIntentId()).isEqualTo("pi_concurrent");
         assertThat(confirmations.events).singleElement().satisfies(event -> {
+            assertThat(event.email()).isEqualTo("transaction-test@example.com");
             assertThat(event.paymentMethod()).isEqualTo(PaymentMethod.BLIK_ONLINE);
             assertThat(event.paymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
             assertThat(event.offerCost()).isEqualByComparingTo("120.00");

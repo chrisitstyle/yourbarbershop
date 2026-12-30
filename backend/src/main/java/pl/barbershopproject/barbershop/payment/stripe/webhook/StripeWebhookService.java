@@ -20,6 +20,7 @@ import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
+import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -285,13 +286,23 @@ public class StripeWebhookService {
         return payment.isForOrder() ? payment.getOrder().getOrderStatus() : payment.getGuestOrder().getOrderStatus();
     }
 
+    /**
+     * Requests confirmation after commit only when the booking has a recipient.
+     * Missing contact details must not roll back settlement or its calendar change.
+     *
+     * @param payment newly settled payment for an active registered or guest order
+     */
     private void publishConfirmation(Payment payment) {
-        if (payment.getOrder() != null) {
-            Order order = payment.getOrder();
+        Order order = payment.getOrder();
+        if (order != null) {
+            User customer = order.getUser();
+            if (customer == null || customer.getEmail() == null || customer.getEmail().isBlank()) {
+                return;
+            }
 
             eventPublisher.publishEvent(new OrderCreatedEvent(
-                    order.getUser().getEmail(),
-                    order.getUser().getFirstname(),
+                    customer.getEmail(),
+                    customer.getFirstname(),
                     order.getVisitDate(),
                     order.getBookedOffer().getName(),
                     order.getBookedOffer().getPrice(),
@@ -303,6 +314,9 @@ public class StripeWebhookService {
         }
 
         GuestOrder guestOrder = payment.getGuestOrder();
+        if (guestOrder.getEmail() == null || guestOrder.getEmail().isBlank()) {
+            return;
+        }
 
         eventPublisher.publishEvent(new OrderCreatedEvent(
                 guestOrder.getEmail(),

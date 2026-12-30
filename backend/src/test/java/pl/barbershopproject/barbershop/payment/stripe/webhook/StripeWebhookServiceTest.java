@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static pl.barbershopproject.barbershop.utils.testentities.GuestOrderTestEntities.createGuestOrder;
+import static pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities.createOrder;
 
 @ExtendWith(MockitoExtension.class)
 class StripeWebhookServiceTest {
@@ -305,6 +306,23 @@ class StripeWebhookServiceTest {
 
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
         verify(paymentRepository).save(payment);
+    }
+
+    @Test
+    void settlesPaymentWithoutPublishingConfirmationWhenCustomerEmailIsNull() {
+        Payment payment = pendingPayment();
+        var order = createOrder();
+        order.getUser().setEmail(null);
+        payment.setGuestOrder(null);
+        payment.setOrder(order);
+        when(paymentRepository.findForUpdateByIdPayment(PAYMENT_ID)).thenReturn(Optional.of(payment));
+
+        stripeWebhookService.handleEvent(settlementPayload("payment_intent.succeeded", "pln"));
+
+        assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
+        assertThat(payment.getPaidAt()).isNotNull();
+        verify(paymentRepository).save(payment);
+        verifyNoInteractions(eventPublisher, appointmentReservation, auditLogRepository);
     }
 
     @Test

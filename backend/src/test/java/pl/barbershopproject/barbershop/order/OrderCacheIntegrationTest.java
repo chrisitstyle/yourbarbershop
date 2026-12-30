@@ -13,21 +13,26 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
 import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarStreamService;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferRepository;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
+import pl.barbershopproject.barbershop.order.event.OrderCreatedEvent;
 import pl.barbershopproject.barbershop.order.mapper.OrderDTOMapper;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
@@ -67,8 +72,12 @@ import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 import static pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities.createOrder;
 
 /** Compares warm Valkey reads with committed MySQL state, independently of calendar streaming. */
+@RecordApplicationEvents
 @TestPropertySource(properties = "application.calendar.sse.enabled=false")
 class OrderCacheIntegrationTest extends BaseIntegrationTest {
+    @Autowired private ApplicationEvents applicationEvents;
+    @MockitoSpyBean private AppointmentCalendarStreamService calendarStream;
+    @MockitoBean private EmailSenderService emailSender;
     @MockitoSpyBean private OrderRepository orders;
     @MockitoBean private StripeRefundService refunds;
     @Autowired private StripeWebhookService webhooks;
@@ -108,12 +117,7 @@ class OrderCacheIntegrationTest extends BaseIntegrationTest {
     @ValueSource(booleans = {true, false})
     void checkoutWebhookRefreshesPaymentAndStatusMembership(boolean expired) throws Exception {
         warmOrder(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
-        webhooks.handleEvent("""
-                {"type":"checkout.session.%s","data":{"object":{
-                  "id":"cs_cache","payment_status":"%s","payment_intent":"pi_cache",
-                  "amount_total":2550,"currency":"pln","payment_method_types":["card"],
-                  "metadata":{"paymentId":"%d"}}}}
-                """.formatted(expired ? "expired" : "completed", expired ? "unpaid" : "paid", paymentId));
+        webhooks.handleEvent(checkoutPayload(expired));
 
         OrderDTO committed = fromDatabase();
         assertThat(committed.paymentStatus()).isEqualTo(expired ? PaymentStatus.WYGASLA : PaymentStatus.OPLACONA);
@@ -121,6 +125,77 @@ class OrderCacheIntegrationTest extends BaseIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE id_order=?", Long.class, orderId))
                 .isEqualTo(expired ? 0L : 6L);
         assertViews(committed);
+    }
+
+    @Test
+    void paidWebhookCommitsWithoutLinkedCustomer() throws Exception {
+        customer = null;
+        assertPaidWebhookAndReplay(null);
+    }
+
+    @Test
+    void paidWebhookCommitsWithoutCustomerEmail() throws Exception {
+        // The user table requires a non-null email but permits blank values.
+        jdbc.update("UPDATE `user` SET email = '   ' WHERE id_user = ?", customer.getIdUser());
+        customer = users.findById(customer.getIdUser()).orElseThrow();
+        assertPaidWebhookAndReplay(null);
+    }
+
+    @Test
+    void paidWebhookConfirmsRegisteredOrderOnlyOnce() throws Exception {
+        assertPaidWebhookAndReplay(customer.getEmail());
+    }
+
+    private void assertPaidWebhookAndReplay(String expectedRecipient) throws Exception {
+        warmOrder(PaymentStatus.OCZEKUJE_NA_PLATNOSC);
+        OrderDTO original = fromDatabase();
+        String payload = checkoutPayload(false);
+
+        webhooks.handleEvent(payload);
+
+        assertThat(cache.get("all")).isNull();
+        OrderDTO settled = fromDatabase();
+        assertThat(settled.paymentStatus()).isEqualTo(PaymentStatus.OPLACONA);
+        assertThat(settled).usingRecursiveComparison().ignoringFields("paymentStatus").isEqualTo(original);
+        LocalDateTime paidAt = paymentTimestamp();
+        assertThat(paidAt).isNotNull();
+        assertViews(settled);
+
+        webhooks.handleEvent(payload);
+
+        assertWarm();
+        assertThat(fromDatabase()).isEqualTo(settled);
+        assertThat(paymentTimestamp()).isEqualTo(paidAt);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE id_order=?", Long.class, orderId))
+                .isEqualTo(6L);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM audit_logs WHERE action='PAYMENT_CAPTURE_REQUIRES_REVIEW'
+                AND entity_type='ORDER' AND entity_id=?
+                """, Long.class, orderId.toString())).isZero();
+        verify(calendarStream).changed(any(AppointmentCalendarChangedEvent.class));
+
+        var confirmations = applicationEvents.stream(OrderCreatedEvent.class);
+        if (expectedRecipient == null) {
+            assertThat(confirmations).isEmpty();
+            verifyNoInteractions(emailSender);
+        } else {
+            assertThat(confirmations.map(OrderCreatedEvent::email)).containsExactly(expectedRecipient);
+            verify(emailSender, timeout(3000))
+                    .sendHtmlEmail(eq(expectedRecipient), anyString(), anyString(), anyString());
+        }
+    }
+
+    private LocalDateTime paymentTimestamp() {
+        return jdbc.queryForObject("SELECT paid_at FROM payment WHERE id_payment=?", LocalDateTime.class, paymentId);
+    }
+
+    private String checkoutPayload(boolean expired) {
+        return """
+                {"type":"checkout.session.%s","data":{"object":{
+                  "id":"cs_cache","payment_status":"%s","payment_intent":"pi_cache",
+                  "amount_total":2550,"currency":"pln","payment_method_types":["card"],
+                  "metadata":{"paymentId":"%d"}}}}
+                """.formatted(expired ? "expired" : "completed", expired ? "unpaid" : "paid", paymentId);
     }
 
     @Test
