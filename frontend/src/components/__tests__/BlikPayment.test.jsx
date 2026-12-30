@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -12,7 +12,7 @@ import RegisterOrderLoggedForm from "../RegisterOrderLoggedForm";
 import RegisterOrderWithoutAccForm from "../RegisterOrderWithoutAccForm";
 import StatusBadge from "../common/StatusBadge";
 
-vi.mock("../../api/paymentService", () => ({ getCheckoutHold: async () => ({ seconds: 75 }) }));
+vi.mock("../../api/paymentService", () => ({ getCheckoutHold: async () => ({ seconds: 75, serverTime: "2026-01-16T12:00:00Z" }) }));
 
 vi.mock("../../hooks/useOffers", () => ({ default: () => ({ offers: [] }) }));
 
@@ -38,7 +38,9 @@ it.each([
   );
   const select = screen.getByRole("combobox", { name: translation.orders.paymentMethod });
   expect(within(select).getAllByRole("option")).toHaveLength(4);
-  await userEvent.selectOptions(select, within(select).getByRole("option", { name: "BLIK" }));
+  const blik = within(select).getByRole("option", { name: "BLIK" });
+  await waitFor(() => expect(blik).toBeEnabled());
+  await userEvent.selectOptions(select, blik);
   expect(select).toHaveValue("BLIK_ONLINE");
   const notice = i18n.t("payment.holdNotice", { time: "01:15" });
   expect(await screen.findByText(notice)).toBeVisible();

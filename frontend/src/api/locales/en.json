@@ -782,6 +782,10 @@
     "or": "or"
   },
   "payment": {
+    "leadMinutes": "Online payment requires at least {{leadTime}} min before the appointment.",
+    "leadSeconds": "Online payment requires at least {{leadTime}} s before the appointment.",
+    "chooseMethod": "Choose another payment method.",
+    "holdError": "We could not check online payment availability. You can pay at the salon.",
     "holdNotice": "Time to pay after booking: {{time}} (min:sec).",
     "underReview": "Your payment is under review.",
     "holdHint": "Your booking email will include the payment deadline.",

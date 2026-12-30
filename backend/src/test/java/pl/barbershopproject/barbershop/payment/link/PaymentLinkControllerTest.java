@@ -60,6 +60,8 @@ class PaymentLinkControllerTest {
 
         mockMvc.perform(MockMvcRequestBuilders.get("/payments/link/hold"))
                 .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.header().string("Cache-Control", "no-store"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.serverTime").value("2026-01-16T12:00:00Z"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.seconds").value(75));
     }
 

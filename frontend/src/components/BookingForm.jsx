@@ -4,6 +4,7 @@ import { formatSelectedDateTime, formatShortDate } from "../api/dataParser";
 import BookingDateTimePicker from "./BookingDateTimePicker";
 import BookingSummary from "./BookingSummary";
 import BookingServiceSelect from "./BookingServiceSelect";
+import useOnlinePaymentAvailability from "../hooks/useOnlinePaymentAvailability";
 import useSalonTime from "../hooks/useSalonTime";
 import useAppointmentAvailability from "../hooks/useAppointmentAvailability";
 import useOffers from "../hooks/useOffers";
@@ -13,7 +14,7 @@ import ButtonSpinner from "./common/ButtonSpinner";
 import LoadingSpinner from "./common/LoadingSpinner";
 import "./styles/OrderForm.css";
 
-function PaymentMethodField({ value, onChange, disabled }) {
+function PaymentMethodField({ value, onChange, disabled, online }) {
   const { t } = useTranslation();
   return (
     <div className="mb-4">
@@ -23,18 +24,20 @@ function PaymentMethodField({ value, onChange, disabled }) {
       <select
         className="form-select"
         id="paymentMethod"
+        aria-describedby="payment-availability"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required
         disabled={disabled}
       >
+        {!value && <option value="" disabled>{t("payment.chooseMethod")}</option>}
         {getPaymentMethods(t).map((method) => (
-          <option key={method.value} value={method.value}>
+          <option key={method.value} value={method.value} disabled={online.unavailable && isOnlinePayment(method.value)}>
             {method.label}
           </option>
         ))}
       </select>
-      {isOnlinePayment(value) && <CheckoutHoldNotice />}
+      <CheckoutHoldNotice online={online} method={value} />
     </div>
   );
 }
@@ -64,8 +67,14 @@ export default function BookingForm({
   const availability = useAppointmentAvailability(selectedOffer, selectedDate, verified);
   const [paymentMethod, setPaymentMethod] = useState("GOTOWKA");
 
-  const { now, refresh } = useSalonTime();
   const visitDate = selectedTime ? formatSelectedDateTime(selectedDate, ...selectedTime.split(":").map(Number)) : "";
+  const online = useOnlinePaymentAvailability(visitDate);
+  const { now, refresh } = useSalonTime(online.serverNow);
+
+  if (online.unavailable && isOnlinePayment(paymentMethod)) {
+    setPaymentMethod("");
+  }
+
   const usable = availability.isOnline && !availability.isError && availability.fetchStatus !== "paused" && availability.data;
   const current = usable && availability.data.slots.some((slot) => slot.time === selectedTime && slot.available);
   const retryAllowed = canRetry({ idOffer: Number(selectedOffer), visitDate, paymentMethod });
@@ -91,9 +100,16 @@ export default function BookingForm({
     setNotice("");
   }
 
+  function handlePaymentRejection(error, requestedVisit) {
+    if ((error.status ?? error.response?.status) === 400
+        && error.response?.data?.code === "ONLINE_PAYMENT_UNAVAILABLE") {
+      online.reject(requestedVisit);
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
-    if (submitting.current || isPending || !selectedTime || !current || visitDate <= refresh()) return;
+    if (!paymentMethod || submitting.current || isPending || !selectedTime || !current || visitDate <= refresh()) return;
     submitting.current = true;
     setChecking(true);
     try {
@@ -106,8 +122,13 @@ export default function BookingForm({
         setNotice("stale");
         return;
       }
+      if (!retryAllowed && isOnlinePayment(paymentMethod) && !online.canPayOnline()) {
+        setPaymentMethod("");
+        return;
+      }
       await onSubmit({ idOffer: Number(selectedOffer), visitDate, paymentMethod });
     } catch (error) {
+      handlePaymentRejection(error, visitDate);
       if ((error.status ?? error.response?.status) === 409
           && error.response?.data?.code === "APPOINTMENT_SLOT_TAKEN") {
         setSelectedTime("");
@@ -161,9 +182,10 @@ export default function BookingForm({
             setNotice("");
           }}
           onTimeChange={value => { if (value !== selectedTime) onSelectionChange(); setSelectedTime(value); setNotice(""); }}
-          availability={availability} now={now} disabled={isPending || checking} notice={notice} timeLabel={timeLabel} />
+          availability={availability} now={now} refreshTime={refresh} disabled={isPending || checking} notice={notice} timeLabel={timeLabel} />
 
         <PaymentMethodField
+          online={online}
           value={paymentMethod}
           onChange={setPaymentMethod}
           disabled={isPending || checking}
@@ -176,7 +198,9 @@ export default function BookingForm({
         {uncertainBookings.length > 0 && <div className="booking-recovery" role="status">
           <p>{t("availability.uncertainBooking")}</p>
           {uncertainBookings.map(attempt => <button key={attempt.signature} type="button" disabled={isPending || checking || !availability.isOnline}
-            onClick={() => { void onRetryBooking(attempt.signature).catch(() => {}); }}>
+            onClick={() => {
+              void onRetryBooking(attempt.signature).catch(error => handlePaymentRejection(error, attempt.data.visitDate));
+            }}>
             {t("availability.retryBooking", { date: formatShortDate(attempt.data.visitDate, i18n.resolvedLanguage) })}
           </button>)}
         </div>}
@@ -185,7 +209,7 @@ export default function BookingForm({
           type="submit"
           variant="primary"
           className="order-form__submit d-block mx-auto px-4"
-          disabled={!selectedTime || expired || !usable || checking || !current}
+          disabled={!paymentMethod || !selectedTime || expired || !usable || checking || !current}
           loading={isPending || checking}
           loadingText={t("orders.registeringOrder")}
         >

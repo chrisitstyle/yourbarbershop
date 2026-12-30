@@ -10,10 +10,10 @@ import AvailableTimeSlots from "./AvailableTimeSlots";
 import "./styles/BookingDateTimePicker.css";
 
 export default function BookingDateTimePicker({ offerId, selectedDate, selectedTime, onDateChange, onTimeChange,
-  availability, now, disabled, notice, timeLabel, onVerifiedSelection }) {
+  availability, now, refreshTime = getCurrentDateTime, disabled, notice, timeLabel, onVerifiedSelection }) {
   const { t, i18n } = useTranslation();
   const today = now.slice(0, 10);
-  const [viewMonth, setViewMonth] = useState(today.slice(0, 7));
+  const [viewMonth, setViewMonth] = useState("");
   const month = viewMonth < today.slice(0, 7) ? today.slice(0, 7) : viewMonth;
   const currentMonth = today.slice(0, 7);
   const expanded = useMonthlyAvailability(offerId, currentMonth, today, { includeNext: true, poll: false });
@@ -66,7 +66,7 @@ export default function BookingDateTimePicker({ offerId, selectedDate, selectedT
     setFeedback(null);
     const options = dailyAvailabilityOptions(offerId, slot.date);
     const stillCurrent = () => attempt.current === request && onlineManager.isOnline();
-    const isFuture = () => visit > now && visit > getCurrentDateTime();
+    const isFuture = () => visit > now && visit > refreshTime();
 
     async function slotLost() {
       if (!stillCurrent()) return;

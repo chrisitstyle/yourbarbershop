@@ -786,6 +786,10 @@
     "or": "lub"
   },
   "payment": {
+    "leadMinutes": "P?atno?? online jest dost?pna dla wizyt rezerwowanych z co najmniej {{leadTime}}-minutowym wyprzedzeniem.",
+    "leadSeconds": "P?atno?? online jest dost?pna dla wizyt rezerwowanych z co najmniej {{leadTime}}-sekundowym wyprzedzeniem.",
+    "chooseMethod": "Wybierz inn? metod? p?atno?ci.",
+    "holdError": "Nie uda?o si? sprawdzi? dost?pno?ci p?atno?ci online. Mo?esz zap?aci? na miejscu.",
     "holdNotice": "Czas na płatność od rezerwacji: {{time}} (min:s).",
     "underReview": "Trwa weryfikacja płatności.",
     "holdHint": "Termin płatności znajdziesz w wiadomości e-mail po rezerwacji.",

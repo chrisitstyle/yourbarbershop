@@ -14,8 +14,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy;
+import pl.barbershopproject.barbershop.payment.dto.PaymentHoldResponseDTO;
 import pl.barbershopproject.barbershop.payment.dto.PaymentLinkCheckoutResponseDTO;
 import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
+
+import java.time.Clock;
 
 @RestController
 @RequiredArgsConstructor
@@ -28,16 +31,19 @@ public class PaymentLinkController {
     private final PaymentLinkService paymentLinkService;
 
     private final PaymentDeadlinePolicy paymentDeadlinePolicy;
+    private final Clock clock;
 
     /**
-     * @return the configured local hold in whole seconds, also required before a new online visit
+     * @return a non-cacheable snapshot of the online lead time and current server instant
      */
+    @Operation(summary = "Get the online booking lead time and server clock")
+    @SecurityRequirements()
     @GetMapping("/hold")
-    public HoldDuration getHoldDuration() {
-        return new HoldDuration(paymentDeadlinePolicy.requiredLeadTime().toSeconds());
+    public ResponseEntity<PaymentHoldResponseDTO> getHoldDuration() {
+        PaymentHoldResponseDTO response = new PaymentHoldResponseDTO(
+                paymentDeadlinePolicy.requiredLeadTime().toSeconds(), clock.instant());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
-
-    public record HoldDuration(long seconds) {}
 
     @GetMapping("/{token}/status")
     public ResponseEntity<PaymentLinkStatusDTO> getStatus(@PathVariable String token) {

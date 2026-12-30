@@ -40,6 +40,7 @@ export default function useCreateBooking({ createOrder, queryKeys, onSuccess }) 
         uncertain.current.delete(attempt.signature);
       }
       syncUncertain();
+      if (status === 400 && error.response?.data?.code === "ONLINE_PAYMENT_UNAVAILABLE") return;
       const message = error?.response?.data || error?.message;
       toast.error(typeof message === "string" && message ? message : t("orders.errorMessage"));
     },

@@ -11,6 +11,7 @@ import { apiRequest } from "../../api/httpClient";
 import en from "../../api/locales/en.json";
 import pl from "../../api/locales/pl.json";
 import { getAppointmentAvailability, getMonthlyAppointmentAvailability } from "../../api/appointmentService";
+import { getCheckoutHold } from "../../api/paymentService";
 import { getOffers } from "../../api/offerService";
 import { AuthContext } from "../../auth/AuthContextValue";
 import { createTestQueryClient } from "../../hooks/__tests__/wrapper";
@@ -20,7 +21,7 @@ import RegisterOrderWithoutAccForm from "../RegisterOrderWithoutAccForm";
 vi.mock("../../api/httpClient", () => ({ apiRequest: vi.fn() }));
 vi.mock("../../api/appointmentService", () => ({ getAppointmentAvailability: vi.fn(), getMonthlyAppointmentAvailability: vi.fn() }));
 vi.mock("../../api/offerService", () => ({ getOffers: vi.fn() }));
-vi.mock("../../api/paymentService", () => ({ getCheckoutHold: async () => ({ seconds: 75 }) }));
+vi.mock("../../api/paymentService", () => ({ getCheckoutHold: vi.fn(async () => ({ seconds: 75, serverTime: new Date().toISOString() })) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const offers = [
@@ -323,7 +324,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     vi.setSystemTime(new Date("2099-01-02T18:31:00Z"));
     fireEvent(document,new Event("visibilitychange"));
     await waitFor(()=>expect(shortcut().queryByRole("button",{name:translation.availability.next.choose})).toBeNull());
-    expectNoSummary();
+    await waitFor(expectNoSummary);
     expect(apiRequest).not.toHaveBeenCalled();
   });
 
@@ -471,6 +472,68 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(apiRequest.mock.calls[1][1].headers).not.toEqual(apiRequest.mock.calls[0][1].headers);
   });
 
+  it("retries the original online request after losing its response and crossing the cutoff", async () => {
+    const { actor, payment, submit } = await fillForm();
+    await actor.selectOptions(payment, "BLIK_ONLINE");
+    apiRequest.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({ data: {} });
+    await actor.click(submit);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+
+    getCheckoutHold.mockResolvedValueOnce({ seconds: 900, serverTime: "2099-01-02T18:16:00Z" });
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(payment).toHaveValue(""));
+    const retryLabel = new RegExp(translation.availability.retryBooking.split(":")[0]);
+    await actor.click(screen.getByRole("button", { name: retryLabel }));
+
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
+    expect(apiRequest.mock.calls[0][1].data.paymentMethod).toBe("BLIK_ONLINE");
+    expect(apiRequest.mock.calls[1]).toEqual(apiRequest.mock.calls[0]);
+  });
+
+  it("keeps the form after an online rejection and requires a new payment choice", async () => {
+    const { actor, payment, submit } = await fillForm();
+    await actor.selectOptions(payment, "BLIK_ONLINE");
+    apiRequest.mockRejectedValueOnce({ response: { status: 400, data: { code: "ONLINE_PAYMENT_UNAVAILABLE" } } });
+    await actor.click(submit);
+
+    await waitFor(() => expect(payment).toHaveValue(""));
+    expect(submit).toBeDisabled();
+    expect(screen.getByText(translation.payment.chooseMethod, { selector: "p" })).toBeVisible();
+    expect(summary()).toBeDefined();
+    if (!user) {
+      for (const [id, value] of Object.entries(guest)) expect(document.getElementById(id)).toHaveValue(value);
+    }
+    await actor.selectOptions(payment, "KARTA_NA_MIEJSCU");
+    apiRequest.mockResolvedValueOnce({ data: {} });
+    await actor.click(submit);
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
+    expect(apiRequest.mock.calls[1][1].headers).not.toEqual(apiRequest.mock.calls[0][1].headers);
+  });
+
+  it("offers on-site payment and a retry when the hold cannot be loaded", async () => {
+    getCheckoutHold.mockRejectedValueOnce(new Error("offline"));
+    const { actor, payment, submit } = await fillForm();
+    expect(payment.querySelector('[value="BLIK_ONLINE"]')).toBeDisabled();
+    expect(payment.querySelector('[value="KARTA_ONLINE"]')).toBeDisabled();
+    expect(submit).toBeEnabled();
+    await actor.click(screen.getByRole("button", { name: translation.availability.retry }));
+    await waitFor(() => expect(payment.querySelector('[value="BLIK_ONLINE"]')).toBeEnabled());
+  });
+
+  it("clears online payment on resume and re-enables it for a later visit", async () => {
+    const { actor, payment, submit } = await fillForm();
+    await actor.selectOptions(payment, "KARTA_ONLINE");
+    getCheckoutHold.mockResolvedValueOnce({ seconds: 1200, serverTime: "2099-01-02T18:11:00Z" });
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(payment).toHaveValue(""));
+    expect(submit).toBeDisabled();
+    expect(payment.querySelector('[value="BLIK_ONLINE"]')).toBeDisabled();
+    await selectDay("2099-01-03");
+    await actor.click(await screen.findByRole("button", { name: /^19:30/ }));
+    expect(payment.querySelector('[value="KARTA_ONLINE"]')).toBeEnabled();
+    expect(payment).toHaveValue("");
+  });
+
   it("redirects online bookings without showing the on-site confirmation", async () => {
     const { actor, payment, submit, onSuccess, invalidate } = await fillForm();
     const checkoutUrl = "https://checkout.example.test/session";
@@ -538,12 +601,12 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     const {submit,actor}=await fillForm();
     vi.setSystemTime(new Date("2099-01-02T18:30:00Z"));
     fireEvent(document,new Event("visibilitychange"));
-    expect(submit).toBeDisabled();
+    await waitFor(() => expect(submit).toBeDisabled());
     expect(screen.queryByRole("button",{name:/^19:30/})).toBeNull();
     expect(apiRequest).not.toHaveBeenCalled();
     vi.setSystemTime(new Date("2099-01-02T17:00:00Z"));
     fireEvent(document,new Event("visibilitychange"));
-    await actor.click(screen.getByRole("button",{name:/^19:30/}));
+    await actor.click(await screen.findByRole("button",{name:/^19:30/}));
     getAppointmentAvailability.mockResolvedValue({closed:false,slots:[{time:"19:30",available:false}]});
     await actor.click(submit);
     await waitFor(()=>expect(submit).toBeDisabled());
@@ -594,7 +657,7 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     const {submit}=await fillForm();
     vi.setSystemTime(new Date("2099-01-02T23:00:00Z"));
     fireEvent(document,new Event("visibilitychange"));
-    expect(submit).toBeDisabled();
+    await waitFor(() => expect(submit).toBeDisabled());
     expect(document.querySelector('[data-day="2099-01-02"]')).not.toHaveAttribute("data-selected");
     expect(document.querySelector('[data-day="2099-01-02"] button')).toBeDisabled();
     expect(screen.queryByRole("button",{name:/^19:30/})).toBeNull();

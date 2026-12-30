@@ -224,3 +224,7 @@ html[data-bs-theme="dark"] .order-form__divider,
     width: 100%;
   }
 }
+
+.order-form #paymentMethod option:disabled {
+  color: var(--bs-secondary-color);
+}
