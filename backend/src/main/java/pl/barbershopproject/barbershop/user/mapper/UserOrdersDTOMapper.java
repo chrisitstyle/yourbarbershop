@@ -18,7 +18,7 @@ public final class UserOrdersDTOMapper {
      * @param order order from the customer profile with its booking snapshot
      * @return history entry with a nullable offer ID and null payment fields if no payment exists
      */
-    public static UserOrdersDTO toOrdersInUserDTO(Order order) {
+    public static UserOrdersDTO toDTO(Order order) {
         Payment payment = order.getPayment();
         BookedOfferDTO bookedOffer = BookedOfferDTO.from(order.getOffer(), order.getBookedOffer());
 

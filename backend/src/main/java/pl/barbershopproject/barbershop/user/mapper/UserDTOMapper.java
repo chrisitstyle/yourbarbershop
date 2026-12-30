@@ -19,7 +19,7 @@ public final class UserDTOMapper {
      */
     public static UserDTO toDTO(User user) {
         List<UserOrdersDTO> orderHistory = user.getUserOrders().stream()
-                .map(UserOrdersDTOMapper::toOrdersInUserDTO)
+                .map(UserOrdersDTOMapper::toDTO)
                 .toList();
 
         return new UserDTO(

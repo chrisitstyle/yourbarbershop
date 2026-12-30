@@ -21,7 +21,7 @@ public final class OrderDTOMapper {
      * @throws NullPointerException if the order has no linked customer
      */
     public static OrderDTO toDTO(Order order) {
-        UserInOrderDTO customer = UserInOrderDTOMapper.toUserInOrderDTO(order.getUser());
+        UserInOrderDTO customer = UserInOrderDTOMapper.toDTO(order.getUser());
         Payment payment = order.getPayment();
         BookedOfferDTO bookedOffer = BookedOfferDTO.from(order.getOffer(), order.getBookedOffer());
 

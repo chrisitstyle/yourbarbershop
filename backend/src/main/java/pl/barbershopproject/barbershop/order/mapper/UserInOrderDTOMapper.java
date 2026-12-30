@@ -15,7 +15,7 @@ public final class UserInOrderDTOMapper {
      * @return customer details without credentials, role or order history
      * @throws NullPointerException if the customer is missing
      */
-    public static UserInOrderDTO toUserInOrderDTO(User user) {
+    public static UserInOrderDTO toDTO(User user) {
         return new UserInOrderDTO(
                 user.getIdUser(),
                 user.getFirstname(),
