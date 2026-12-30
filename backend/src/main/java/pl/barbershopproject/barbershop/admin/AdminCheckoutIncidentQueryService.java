@@ -29,13 +29,14 @@ class AdminCheckoutIncidentQueryService {
      *
      * @param reservationId optional order identifier across both reservation types
      * @param paymentMethod optional payment method filter
-     * @param page requested page and size
+     * @param pageable requested page and size
      * @return open incidents ordered by intervention deadline and then payment ID
      */
     public Page<AdminCheckoutIncidentResponseDTO> findOpenIncidents(
-            Long reservationId, PaymentMethod paymentMethod, Pageable page) {
-        return paymentRepository.findCheckoutIncidents(reservationId, paymentMethod, absenceCutoff(), page)
-                .map(this::toResponse);
+            Long reservationId, PaymentMethod paymentMethod, Pageable pageable) {
+        return paymentRepository.findCheckoutIncidents(
+                        reservationId, paymentMethod, calculateAbsenceCutoff(), pageable)
+                .map(this::toResponseDTO);
     }
 
     /**
@@ -45,16 +46,16 @@ class AdminCheckoutIncidentQueryService {
      * @return the current state even after resolution, or empty for unknown or never escalated payments
      */
     public Optional<AdminCheckoutIncidentResponseDTO> findIncident(long paymentId) {
-        return paymentRepository.findCheckoutIncident(paymentId, absenceCutoff())
-                .map(this::toResponse);
+        return paymentRepository.findCheckoutIncident(paymentId, calculateAbsenceCutoff())
+                .map(this::toResponseDTO);
     }
 
     /** The wait starts at the original attempt. Equality with the cutoff satisfies the time requirement. */
-    private Instant absenceCutoff() {
+    private Instant calculateAbsenceCutoff() {
         return clock.instant().minus(CheckoutAttemptStore.ABSENCE_WAIT);
     }
 
-    private AdminCheckoutIncidentResponseDTO toResponse(CheckoutIncidentProjection incident) {
+    private AdminCheckoutIncidentResponseDTO toResponseDTO(CheckoutIncidentProjection incident) {
         return new AdminCheckoutIncidentResponseDTO(
                 incident.getIdPayment(),
                 incident.getReservationId(),

@@ -6,7 +6,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,6 +27,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.context.WebApplicationContext;
+import pl.barbershopproject.barbershop.admin.dto.AdminCheckoutAbsenceConfirmationRequestDTO;
+import pl.barbershopproject.barbershop.admin.dto.AdminCheckoutSessionVerificationRequestDTO;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.integration.SqlStatementRecorder;
 import pl.barbershopproject.barbershop.payment.*;
@@ -44,11 +48,13 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -370,10 +376,97 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         mvc.perform(MockMvcRequestBuilders.get(INCIDENTS))
                 .andExpect(status().isForbidden());
         mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID)).andExpect(status().isForbidden());
+        mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/verify-session", ID)
+                        .contentType("application/json").content("{\"sessionId\":\"cs_test\"}"))
+                .andExpect(status().isForbidden());
         mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/900001/confirm-absence")
                         .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
                 .andExpect(status().isForbidden());
         assertThat(slots()).isEqualTo(6);
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidIncidentRequests")
+    @WithMockUser(authorities = "ADMIN")
+    void invalidIncidentRequestIdentifiesTheRejectedField(String operation, String field, String value)
+            throws Exception {
+        String body = value == null ? "{}" : "{\"%s\":\"%s\"}".formatted(field, value);
+
+        incidentMvc().perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/{operation}", ID, operation)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$." + field).isNotEmpty());
+
+        api.verify(0, anyRequestedFor(anyUrl()));
+        assertThat(slots()).isEqualTo(6);
+    }
+
+    private static Stream<Arguments> invalidIncidentRequests() {
+        return Stream.of(
+                Arguments.of("verify-session", "sessionId", null),
+                Arguments.of("verify-session", "sessionId", " "),
+                Arguments.of("verify-session", "sessionId", "cs_"),
+                Arguments.of("verify-session", "sessionId", "pi_test"),
+                Arguments.of("verify-session", "sessionId", "cs_bad-id"),
+                Arguments.of("verify-session", "sessionId", "cs_" + "a".repeat(251)),
+                Arguments.of("confirm-absence", "stripeSupportCase", null),
+                Arguments.of("confirm-absence", "stripeSupportCase", " "),
+                Arguments.of("confirm-absence", "stripeSupportCase", "a".repeat(161))
+        );
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void validSessionIdBoundariesReachTheIncidentEligibilityCheck() throws Exception {
+        MockMvc mvc = incidentMvc();
+
+        // This payment has not been escalated. Valid input reaches the business conflict.
+        for (String sessionId : List.of("cs_A", "cs_9_" + "a".repeat(248))) {
+            mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/verify-session", ID)
+                            .contentType("application/json").content("{\"sessionId\":\"" + sessionId + "\"}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(status().reason("Brak incydentu po terminie płatności"));
+        }
+        api.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void verifiesTheRequestedSessionAndReturnsItsOutcome(@Autowired ObjectMapper json) throws Exception {
+        escalatePayment(clock.instant().minus(Duration.ofHours(2)));
+        api.stubFor(get(RESOURCE).willReturn(okJson(object("card", "expired", "unpaid"))));
+        String body = "{\"sessionId\":\"cs_reconcile\"}";
+        var request = json.readValue(body, AdminCheckoutSessionVerificationRequestDTO.class);
+        assertThat(request.sessionId()).isEqualTo(SESSION);
+        assertThat(json.writeValueAsString(request)).isEqualTo(body);
+
+        incidentMvc().perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/verify-session", ID)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk())
+                .andExpect(content().string("\"TERMINAL\""));
+
+        api.verify(1, getRequestedFor(urlEqualTo(RESOURCE)));
+        assertThat(slots()).isZero();
+    }
+
+    @Test
+    @WithMockUser(username = "support-admin", authorities = "ADMIN")
+    void recordsTheFullSupportCaseWithTheAuthenticatedAdministrator(@Autowired ObjectMapper json) throws Exception {
+        escalatePayment(clock.instant().minus(Duration.ofHours(48)));
+        String supportCase = "CASE-" + "7".repeat(155);
+        String body = "{\"stripeSupportCase\":\"" + supportCase + "\"}";
+        var request = json.readValue(body, AdminCheckoutAbsenceConfirmationRequestDTO.class);
+        assertThat(request.stripeSupportCase()).isEqualTo(supportCase);
+        assertThat(json.writeValueAsString(request)).isEqualTo(body);
+
+        incidentMvc().perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/confirm-absence", ID)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk())
+                .andExpect(content().string(""));
+
+        assertThat(payment().getCheckoutReviewResolution()).startsWith("support-admin | ").endsWith(supportCase);
+        assertThat(slots()).isZero();
+        api.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test
@@ -431,11 +524,25 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void anonymousRequestsCannotReadIncidents() throws Exception {
+    void anonymousRequestsCannotReadOrResolveIncidents() throws Exception {
         MockMvc mvc = incidentMvc();
 
         mvc.perform(MockMvcRequestBuilders.get(INCIDENTS)).andExpect(status().isUnauthorized());
         mvc.perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", ID)).andExpect(status().isUnauthorized());
+        mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/verify-session", ID)
+                        .contentType("application/json").content("{\"sessionId\":\"cs_test\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(MockMvcRequestBuilders.post(INCIDENTS + "/{id}/confirm-absence", ID)
+                        .contentType("application/json").content("{\"stripeSupportCase\":\"case_123\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void invalidPaymentIdKeepsThePublicPathVariableName() throws Exception {
+        incidentMvc().perform(MockMvcRequestBuilders.get(INCIDENTS + "/{id}", 0))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$[0].fieldName").value("id"));
     }
 
     @Test
@@ -537,10 +644,27 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
 
     @Test
     @WithMockUser(authorities = "ADMIN")
-    void incidentReadsShareTheCheckoutIncidentSchema(@Autowired ObjectMapper json) throws Exception {
+    void incidentOperationsKeepTheirIdentifiersAndSchemas(@Autowired ObjectMapper json) throws Exception {
         JsonNode docs = json.readTree(incidentMvc().perform(MockMvcRequestBuilders.get("/v3/api-docs"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
         JsonNode paths = docs.path("paths");
+        JsonNode details = paths.path(INCIDENTS + "/{id}").path("get");
+        JsonNode verification = paths.path(INCIDENTS + "/{id}/verify-session").path("post");
+        JsonNode confirmation = paths.path(INCIDENTS + "/{id}/confirm-absence").path("post");
+
+        assertThat(paths.path(INCIDENTS).at("/get/operationId").asString()).isEqualTo("incidents");
+        assertThat(details.path("operationId").asString()).isEqualTo("detail");
+        assertThat(verification.path("operationId").asString()).isEqualTo("verify");
+        assertThat(confirmation.path("operationId").asString()).isEqualTo("confirmAbsence");
+        for (JsonNode operation : List.of(details, verification, confirmation)) {
+            assertThat(operation.at("/parameters/0/name").asString()).isEqualTo("id");
+            assertThat(operation.at("/parameters/0/in").asString()).isEqualTo("path");
+        }
+
+        String requestSchema = "/requestBody/content/application~1json/schema/$ref";
+        assertThat(verification.at(requestSchema).asString()).isEqualTo("#/components/schemas/Session");
+        assertThat(confirmation.at(requestSchema).asString()).isEqualTo("#/components/schemas/AbsenceEvidence");
+
         String responseSchema = "/get/responses/200/content/*~1*/schema";
 
         assertThat(paths.path(INCIDENTS).at(responseSchema + "/items/$ref").asString())

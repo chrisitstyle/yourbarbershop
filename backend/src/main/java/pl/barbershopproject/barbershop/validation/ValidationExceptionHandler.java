@@ -4,6 +4,7 @@ import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
@@ -51,7 +52,13 @@ public class ValidationExceptionHandler {
         return ResponseEntity.badRequest().body(violations);
     }
 
+    /** Keeps validation errors tied to the public path variable even when the Java parameter is renamed. */
     private String resolveFieldName(ParameterValidationResult result) {
+        PathVariable pathVariable = result.getMethodParameter().getParameterAnnotation(PathVariable.class);
+        if (pathVariable != null && !pathVariable.value().isBlank()) {
+            return pathVariable.value();
+        }
+
         RequestHeader requestHeader = result
                 .getMethodParameter()
                 .getParameterAnnotation(RequestHeader.class);
