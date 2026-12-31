@@ -1,3 +1,5 @@
+import ContactInput from "../components/ContactInput";
+import { validateEmailLength } from "../utils/contactValidation";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContextValue";
@@ -12,6 +14,7 @@ const Register = () => {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const emailError = validateEmailLength(email);
   const [password, setPassword] = useState("");
 
   const [captchaToken, setCaptchaToken] = useState(null);
@@ -71,6 +74,10 @@ const Register = () => {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+
+    if (emailError) {
+      return;
+    }
 
     setIsLoading(true);
 
@@ -156,9 +163,9 @@ const Register = () => {
                     {t("auth.email")}
                   </label>
 
-                  <input
+                  <ContactInput
                     type="email"
-                    className="form-control"
+                    error={emailError}
                     id="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
@@ -200,7 +207,7 @@ const Register = () => {
                   className="w-100 py-2 fw-semibold"
                   loading={isLoading}
                   loadingText={t("auth.registering")}
-                  disabled={!captchaToken || isLoading}
+                  disabled={Boolean(emailError) || !captchaToken || isLoading}
                 >
                   {t("auth.registerBtn")}
                 </ButtonSpinner>

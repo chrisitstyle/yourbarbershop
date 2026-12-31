@@ -1,3 +1,4 @@
+import { validateGuestContactLengths } from "../utils/contactValidation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Offcanvas from "react-bootstrap/Offcanvas";
@@ -38,8 +39,18 @@ export default function CalendarAppointmentCreateSheet({ show, seed, today, onli
   const busy = useRef(false);
   const nearest = useRef(null);
   const offer = offers.find((item) => String(item.idOffer) === offerId);
-  const hasEmail = type === "REGISTERED" ? customer?.canNotify : Boolean(guest.email.trim());
-  const canBook = type === "REGISTERED" ? Boolean(customer) : [guest.firstName, guest.lastName, guest.phone].every((value) => value.trim());
+  const guestContact = {
+    firstName: guest.firstName.trim(),
+    lastName: guest.lastName.trim(),
+    phone: guest.phone.trim(),
+    email: guest.email?.trim() || null,
+  };
+  const contactErrors = type === "GUEST" ? validateGuestContactLengths(guestContact) : {};
+  const hasEmail = type === "REGISTERED" ? customer?.canNotify : Boolean(guestContact.email);
+  const canBook = type === "REGISTERED"
+    ? Boolean(customer)
+    : Boolean(guestContact.firstName && guestContact.lastName && guestContact.phone)
+      && Object.keys(contactErrors).length === 0;
   const enabled = show && online && Boolean(offer && date && date >= today);
   const availability = useQuery({
     ...liveRefresh,
@@ -108,8 +119,7 @@ export default function CalendarAppointmentCreateSheet({ show, seed, today, onli
       const payload = {
         offerId: Number(offerId), start, sendConfirmation: Boolean(hasEmail && (notification ?? true)),
         customer: type === "REGISTERED" ? { type, userId: customer.id }
-          : { type, ...Object.fromEntries(Object.entries(guest).map(([field, value]) => [field, value.trim()])),
-              email: guest.email.trim() || null },
+          : { type, ...guestContact },
       };
       const signature = JSON.stringify(payload);
       if (attempt?.signature !== signature) attempt = { payload, signature, key: crypto.randomUUID() };
@@ -158,8 +168,10 @@ export default function CalendarAppointmentCreateSheet({ show, seed, today, onli
         <form hidden={confirm} onSubmit={submit} className="calendar-create-form" aria-busy={pending}>
           <CalendarAppointmentCustomer type={type} selectType={(value) => change(() => { setType(value); setNotification(null); })}
             customer={customer} selectCustomer={(value) => change(() => { setCustomer(value); setNotification(null); })}
-            guest={guest} updateGuest={(patch) => change(() => {
-              if ("email" in patch && Boolean(patch.email.trim()) !== Boolean(guest.email.trim())) setNotification(null);
+            guest={guest} contactErrors={contactErrors} updateGuest={(patch) => change(() => {
+              if ("email" in patch && Boolean(patch.email?.trim()) !== Boolean(guestContact.email)) {
+                setNotification(null);
+              }
               setGuest({ ...guest, ...patch });
             })} onDenied={onDenied} disabled={locked || !show} />
           <fieldset className="calendar-create-fields" disabled={locked || finding}>

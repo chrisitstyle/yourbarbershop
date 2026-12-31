@@ -439,6 +439,35 @@ describe.each(variants)("booking via $endpoint", ({ Form, lng, translation, user
     expect(uuid).not.toHaveBeenCalled();
   });
 
+  if (!user) {
+    it("blocks an oversized guest draft but retries the saved payload and key", async () => {
+      const { actor, submit, uuid } = await fillForm();
+      const firstName = document.getElementById("firstname");
+      await actor.clear(firstName);
+      await actor.paste("😀".repeat(46));
+      expect(firstName).toHaveValue("😀".repeat(46));
+      expect(firstName).toHaveAccessibleDescription("First name exceeds the 45-character limit.");
+      expect(submit).toBeDisabled();
+      fireEvent.submit(submit.form);
+      expect(uuid).not.toHaveBeenCalled();
+      expect(apiRequest).not.toHaveBeenCalled();
+
+      fireEvent.change(firstName, { target: { value: "ą".repeat(44) + "😀" } });
+      expect(submit).toBeEnabled();
+      apiRequest.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({ data: {} });
+      await actor.click(submit);
+      const retry = await screen.findByRole("button", {
+        name: new RegExp(translation.availability.retryBooking.split(":")[0]),
+      });
+      fireEvent.change(firstName, { target: { value: "x".repeat(46) } });
+      expect(submit).toBeDisabled();
+      await actor.click(retry);
+      await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
+      expect(apiRequest.mock.calls[1]).toEqual(apiRequest.mock.calls[0]);
+      expect(uuid).toHaveBeenCalledTimes(1);
+    });
+  }
+
   it("locks all controls during a cash booking and clears the key on success", async () => {
     const request = Promise.withResolvers();
     apiRequest.mockReturnValueOnce(request.promise).mockResolvedValueOnce({ data: {} });

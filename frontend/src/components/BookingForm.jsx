@@ -50,6 +50,7 @@ export default function BookingForm({
   footer,
   isPending,
   onSubmit,
+  hasContactErrors = false,
   canRetry = () => false,
   onSelectionChange = () => {},
   uncertainBookings = [],
@@ -109,6 +110,10 @@ export default function BookingForm({
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (hasContactErrors && !retryAllowed) {
+      return;
+    }
+
     if (!paymentMethod || submitting.current || isPending || !selectedTime || !current || visitDate <= refresh()) return;
     submitting.current = true;
     setChecking(true);
@@ -209,7 +214,7 @@ export default function BookingForm({
           type="submit"
           variant="primary"
           className="order-form__submit d-block mx-auto px-4"
-          disabled={!paymentMethod || !selectedTime || expired || !usable || checking || !current}
+          disabled={(hasContactErrors && !retryAllowed) || !paymentMethod || !selectedTime || expired || !usable || checking || !current}
           loading={isPending || checking}
           loadingText={t("orders.registeringOrder")}
         >

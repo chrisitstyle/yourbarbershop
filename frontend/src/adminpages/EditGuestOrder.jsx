@@ -1,3 +1,5 @@
+import ContactInput from "../components/ContactInput";
+import { validateGuestContactLengths } from "../utils/contactValidation";
 import { invalidateAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -81,6 +83,15 @@ const EditGuestOrder = () => {
 
   const expectedVersion = useRef(null);
   const isFormDirtyRef = useRef(false);
+
+  const guestEmail = email?.trim() || null;
+  const contactErrors = validateGuestContactLengths({
+    firstName: firstname,
+    lastName: lastname,
+    phone: phonenumber,
+    email: guestEmail,
+  });
+  const hasContactErrors = Object.keys(contactErrors).length > 0;
 
   const { isTerminalOrder, isOfferChangeBlocked, canComplete } =
     getOrderModificationRules(guestOrderData);
@@ -200,6 +211,10 @@ const EditGuestOrder = () => {
   const handleSubmit = (event) => {
     event.preventDefault();
 
+    if (hasContactErrors) {
+      return;
+    }
+
     if (isTerminalOrder) {
       toast.error(t("admin.orderRules.terminal"));
       return;
@@ -228,7 +243,7 @@ const EditGuestOrder = () => {
       firstname,
       lastname,
       phonenumber,
-      email: email.trim() || null,
+      email: guestEmail,
       expectedVersion: expectedVersion.current,
       idOffer: offerIdToSend || null,
       visitDate: formatSelectedDateTime(
@@ -310,10 +325,10 @@ const EditGuestOrder = () => {
                       {t("auth.firstname")}
                     </label>
 
-                    <input
+                    <ContactInput
                       type="text"
                       id="ego-firstname"
-                      className="form-control"
+                      error={contactErrors.firstName}
                       value={firstname}
                       onChange={handleFirstnameChange}
                       required
@@ -326,10 +341,10 @@ const EditGuestOrder = () => {
                       {t("auth.lastname")}
                     </label>
 
-                    <input
+                    <ContactInput
                       type="text"
                       id="ego-lastname"
-                      className="form-control"
+                      error={contactErrors.lastName}
                       value={lastname}
                       onChange={handleLastnameChange}
                       required
@@ -344,10 +359,10 @@ const EditGuestOrder = () => {
                       {t("orders.phoneNumber")}
                     </label>
 
-                    <input
+                    <ContactInput
                       type="tel"
                       id="ego-phone"
-                      className="form-control"
+                      error={contactErrors.phone}
                       value={phonenumber}
                       onChange={handlePhonenumberChange}
                       required
@@ -360,10 +375,10 @@ const EditGuestOrder = () => {
                       {t("auth.email")}
                     </label>
 
-                    <input
+                    <ContactInput
                       type="email"
                       id="ego-email"
-                      className="form-control"
+                      error={contactErrors.email}
                       value={email}
                       onChange={handleEmailChange}
                       required={Boolean(guestOrderData.email)}
@@ -537,7 +552,7 @@ const EditGuestOrder = () => {
                   className="d-block mx-auto px-4"
                   loading={editGuestOrderMutation.isPending}
                   loadingText={t("admin.common.saving")}
-                  disabled={isFormDisabled}
+                  disabled={isFormDisabled || hasContactErrors}
                 >
                   {t("admin.common.save")}
                 </ButtonSpinner>

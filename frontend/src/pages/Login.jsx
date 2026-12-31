@@ -1,3 +1,5 @@
+import ContactInput from "../components/ContactInput";
+import { validateEmailLength } from "../utils/contactValidation";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContextValue";
@@ -19,6 +21,7 @@ const LOGIN_MODE = {
 
 const Login = () => {
   const [email, setEmail] = useState("");
+  const emailError = validateEmailLength(email);
   const [password, setPassword] = useState("");
 
   const [loginMode, setLoginMode] = useState(LOGIN_MODE.PASSWORD);
@@ -77,6 +80,10 @@ const Login = () => {
   const handleLogin = async (event) => {
     event.preventDefault();
 
+    if (emailError) {
+      return;
+    }
+
     setIsLoading(true);
 
     try {
@@ -107,13 +114,12 @@ const Login = () => {
           {t("auth.email")}
         </label>
 
-        <input
+        <ContactInput
           type="email"
-          className="form-control"
+          error={emailError}
           id="login"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          aria-describedby="emailHelp"
           required
           disabled={isLoading}
         />
@@ -138,6 +144,7 @@ const Login = () => {
       {/* primary submit - matches btn-primary gold accent in dark mode */}
       <ButtonSpinner
         type="submit"
+        disabled={Boolean(emailError)}
         variant="primary"
         className="w-100 py-2 fw-semibold"
         loading={isLoading}

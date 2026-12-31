@@ -618,6 +618,10 @@
     "emailCodeDescription": "Enter your email address and we will send you a one-time login code."
   },
   "validation": {
+    "emailTooLong": "Email address exceeds the {{max}}-character limit.",
+    "firstNameTooLong": "First name exceeds the {{max}}-character limit.",
+    "lastNameTooLong": "Last name exceeds the {{max}}-character limit.",
+    "phoneTooLong": "Phone number exceeds the {{max}}-character limit.",
     "genericError": "Something went wrong. Please try again."
   },
   "home": {

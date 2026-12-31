@@ -1,3 +1,5 @@
+import ContactInput from "../components/ContactInput";
+import { validateEmailLength } from "../utils/contactValidation";
 import { invalidateAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -22,6 +24,7 @@ const EditUser = () => {
   const [firstname, setFirstname] = useState("");
   const [lastname, setLastname] = useState("");
   const [email, setEmail] = useState("");
+  const emailError = validateEmailLength(email);
   const [selectedRole, setSelectedRole] = useState("");
 
   useEffect(() => {
@@ -62,6 +65,10 @@ const EditUser = () => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+
+    if (emailError) {
+      return;
+    }
 
     updateUserMutation.mutate({
       firstname,
@@ -123,9 +130,9 @@ const EditUser = () => {
                     {t("auth.email")}
                   </label>
 
-                  <input
+                  <ContactInput
                     type="email"
-                    className="form-control"
+                    error={emailError}
                     id="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -157,6 +164,7 @@ const EditUser = () => {
 
                 <ButtonSpinner
                   type="submit"
+                  disabled={Boolean(emailError)}
                   variant="primary"
                   className="d-block mx-auto px-4"
                   loading={updateUserMutation.isPending}

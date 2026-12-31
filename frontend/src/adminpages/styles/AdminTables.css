@@ -50,6 +50,10 @@
   border-color: var(--bs-border-color, #dee2e6);
 }
 
+.rtable > tbody > tr > td.rtable-email {
+  overflow-wrap: anywhere;
+}
+
 /* sticky header when the table scrolls horizontally on desktop */
 @media (min-width: 768px) {
   .rtable-wrap {

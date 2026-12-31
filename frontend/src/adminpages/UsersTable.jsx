@@ -47,7 +47,7 @@ const UserRow = memo(function UserRow({
       {userFields.map((field, i) => (
         <td
           key={field}
-          className="align-middle text-center"
+          className={`align-middle text-center${field === "email" ? " rtable-email" : ""}`}
           data-label={headerLabels[i]}
         >
           {field === "role" ? <StatusBadge value={user[field]} /> : user[field]}

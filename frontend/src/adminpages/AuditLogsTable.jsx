@@ -89,7 +89,7 @@ const AuditRow = memo(function AuditRow({ log, onViewDetails }) {
         <td
           key={field}
           data-label={t(fieldLabels[field])}
-          className="align-middle text-center"
+          className={`align-middle text-center${field === "actorEmail" ? " rtable-email" : ""}`}
         >
           {field === "action" ? (
             <StatusBadge value={log[field]} />

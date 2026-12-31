@@ -1,3 +1,5 @@
+import ContactInput from "../components/ContactInput";
+import { validateEmailLength } from "../utils/contactValidation";
 import { useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -9,6 +11,7 @@ import { RECAPTCHA_SITE_KEY } from "../api/config";
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState("");
+  const emailError = validateEmailLength(email);
   const [submittedEmail, setSubmittedEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
@@ -32,6 +35,10 @@ const ForgotPassword = () => {
 
   const handleForgotPassword = async (e) => {
     e.preventDefault();
+
+    if (emailError) {
+      return;
+    }
 
     if (!captchaToken) {
       toast.error(t("auth.captchaRequired"));
@@ -132,14 +139,13 @@ const ForgotPassword = () => {
                 {t("auth.email")}
               </label>
 
-              <input
+              <ContactInput
                 type="email"
-                className="form-control"
+                error={emailError}
                 id="inputEmail"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
-                aria-describedby="emailHelp"
                 required
                 disabled={isLoading}
               />
@@ -159,7 +165,7 @@ const ForgotPassword = () => {
               className="mx-auto d-block"
               loading={isLoading}
               loadingText={t("auth.sending")}
-              disabled={!captchaToken || isLoading}
+              disabled={Boolean(emailError) || !captchaToken || isLoading}
             >
               {t("auth.send")}
             </ButtonSpinner>

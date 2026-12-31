@@ -1,0 +1,4 @@
+export const MAX_EMAIL_LENGTH = 254;
+export const MAX_GUEST_FIRST_NAME_LENGTH = 45;
+export const MAX_GUEST_LAST_NAME_LENGTH = 45;
+export const MAX_GUEST_PHONE_NUMBER_LENGTH = 45;

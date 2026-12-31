@@ -1,3 +1,5 @@
+import ContactInput from "../components/ContactInput";
+import { validateEmailLength } from "../utils/contactValidation";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,6 +11,7 @@ const AddUser = ({ onSubmit }) => {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const emailError = validateEmailLength(email);
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("USER");
   const { t } = useTranslation();
@@ -39,6 +42,10 @@ const AddUser = ({ onSubmit }) => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+
+    if (emailError) {
+      return;
+    }
 
     const newUser = {
       firstname: firstName,
@@ -100,10 +107,10 @@ const AddUser = ({ onSubmit }) => {
                   <label htmlFor="add-email" className="form-label">
                     {t("auth.email")}
                   </label>
-                  <input
+                  <ContactInput
                     type="email"
                     id="add-email"
-                    className="form-control"
+                    error={emailError}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
@@ -144,6 +151,7 @@ const AddUser = ({ onSubmit }) => {
 
                 <ButtonSpinner
                   type="submit"
+                  disabled={Boolean(emailError)}
                   variant="primary"
                   className="d-block mx-auto px-4"
                   loading={addUserMutation.isPending}

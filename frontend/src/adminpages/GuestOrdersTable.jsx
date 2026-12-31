@@ -119,7 +119,7 @@ const GuestOrderRow = memo(function GuestOrderRow({
         return (
           <td
             key={field}
-            className="align-middle text-center"
+            className={`align-middle text-center${field === "email" ? " rtable-email" : ""}`}
             data-label={headerLabels[index]}
           >
             {STATUS_FIELDS.has(field) ? (

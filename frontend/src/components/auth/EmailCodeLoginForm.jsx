@@ -1,3 +1,5 @@
+import ContactInput from "../ContactInput";
+import { validateEmailLength } from "../../utils/contactValidation";
 import { useState } from "react";
 import { Alert } from "react-bootstrap";
 import { useNavigate } from "react-router-dom";
@@ -24,6 +26,7 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
   const navigate = useNavigate();
 
   const { t } = useTranslation();
+  const emailError = validateEmailLength(email);
 
   const getErrorMessages = (error) => {
     const data = error?.data || error?.response?.data;
@@ -48,6 +51,10 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
   const handleRequestCode = async (event) => {
     event?.preventDefault();
 
+    if (emailError) {
+      return;
+    }
+
     setIsLoading(true);
     setErrors(null);
     setSuccessMessage(null);
@@ -66,6 +73,10 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
 
   const handleVerifyCode = async (event) => {
     event.preventDefault();
+
+    if (emailError) {
+      return;
+    }
 
     setIsLoading(true);
     setErrors(null);
@@ -129,7 +140,7 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
 
         <p className="text-muted small mb-3">
           {t("auth.emailCodeInstruction")}{" "}
-          <strong className="text-body">{email}</strong>
+          <strong className="text-body text-break">{email}</strong>
         </p>
 
         <div className="mb-3">
@@ -157,7 +168,7 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
           className="w-100 py-2 fw-semibold"
           loading={isLoading}
           loadingText={t("auth.loggingIn")}
-          disabled={code.length !== 6 || isLoading}
+          disabled={Boolean(emailError) || code.length !== 6 || isLoading}
         >
           {t("auth.continueBtn")}
         </ButtonSpinner>
@@ -205,9 +216,9 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
           {t("auth.email")}
         </label>
 
-        <input
+        <ContactInput
           type="email"
-          className="form-control"
+          error={emailError}
           id="emailCodeLoginEmail"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -223,7 +234,7 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
         className="w-100 py-2 fw-semibold mb-3"
         loading={isLoading}
         loadingText={t("auth.sendingCode")}
-        disabled={isLoading}
+        disabled={Boolean(emailError) || isLoading}
       >
         {t("auth.continueBtn")}
       </ButtonSpinner>

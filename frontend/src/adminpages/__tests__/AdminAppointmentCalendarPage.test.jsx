@@ -246,6 +246,17 @@ it.each([
   await user.click(await fields.findByRole("option", { name: /Haircut/ }));
   await fields.findByRole("option", { name: "09:05" });
   await user.selectOptions(fields.getByLabelText("time"), "09:05");
+  const guestEmail = fields.getByLabelText("emailOptional");
+  await user.click(guestEmail);
+  const oversized = "a".repeat(255) + "@example.com";
+  await user.paste(oversized);
+  expect(guestEmail).toHaveValue(oversized);
+  expect(guestEmail).toHaveAccessibleName("emailOptional");
+  expect(guestEmail).toHaveAccessibleDescription("emailTooLong");
+  expect(fields.getByRole("button", { name: "title" })).toBeDisabled();
+  expect(createAdminAppointment).not.toHaveBeenCalled();
+  await user.clear(guestEmail);
+  expect(guestEmail).not.toHaveAttribute("aria-describedby");
   await client.refetchQueries({ queryKey: ["adminAppointmentCalendar", 1, "ADMIN"] });
   expect(fields.getByLabelText("firstName")).toHaveValue("Alicja");
   await user.click(fields.getByRole("button", { name: "title" }));
@@ -263,4 +274,34 @@ it.each([
   expect(await screen.findByText(message)).toBeVisible();
   expect(createAdminAppointment.mock.calls[1][1]).not.toBe(createAdminAppointment.mock.calls[0][1]);
   await waitFor(() => expect(document.querySelector(".appointment-calendar-event.appointment-calendar-created")).toBeInTheDocument());
+});
+it("checks trimmed guest contact lengths and replays the original booking after a lost response", async () => {
+  getAdminAppointmentAvailability.mockResolvedValue({ slots: [{ time: "09:05", available: true }] });
+  createAdminAppointment.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce(visit);
+  const user = userEvent.setup();
+  start("?view=day&date=2099-01-05");
+  await user.click(screen.getByRole("button", { name: "title" }));
+  const fields = within(await screen.findByRole("dialog"));
+  await user.click(fields.getByRole("radio", { name: "GUEST" }));
+
+  const firstName = "ą".repeat(44) + "😀";
+  const firstNameField = fields.getByLabelText("firstName");
+  await user.click(firstNameField);
+  await user.paste(` ${firstName} `);
+  expect(firstNameField).toHaveValue(` ${firstName} `);
+  await user.type(fields.getByLabelText("lastName"), "Kowal");
+  await user.type(fields.getByLabelText("phone"), "500600700");
+  fields.getByRole("combobox", { name: "selectService" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await fields.findByRole("option", { name: /Haircut/ }));
+  await fields.findByRole("option", { name: "09:05" });
+  await user.selectOptions(fields.getByLabelText("time"), "09:05");
+  await user.click(fields.getByRole("button", { name: "title" }));
+
+  expect(await fields.findByRole("alert")).toHaveTextContent("uncertain");
+  expect(firstNameField).toBeDisabled();
+  expect(createAdminAppointment.mock.calls[0][0].customer).toMatchObject({ firstName, email: null });
+  await user.click(fields.getByRole("button", { name: "retry" }));
+  expect(createAdminAppointment).toHaveBeenCalledTimes(2);
+  expect(createAdminAppointment.mock.calls[1]).toEqual(createAdminAppointment.mock.calls[0]);
 });

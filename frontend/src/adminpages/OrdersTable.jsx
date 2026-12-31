@@ -121,7 +121,7 @@ const OrderRow = memo(function OrderRow({
           <td
             key={field}
             data-label={t(fieldLabels[field])}
-            className="align-middle text-center"
+            className={`align-middle text-center${field === "user.email" ? " rtable-email" : ""}`}
           >
             {BADGE_FIELDS.has(field) ? (
               <StatusBadge value={fieldValue} />

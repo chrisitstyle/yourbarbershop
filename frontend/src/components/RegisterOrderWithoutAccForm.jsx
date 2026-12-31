@@ -1,3 +1,5 @@
+import ContactInput from "./ContactInput";
+import { validateGuestContactLengths } from "../utils/contactValidation";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -11,9 +13,8 @@ function GuestField({ id, label, value, onChange, type = "text", ...props }) {
       <label htmlFor={id} className="form-label">
         {label}
       </label>
-      <input
+      <ContactInput
         type={type}
-        className="form-control"
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -36,6 +37,8 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
     onSuccess,
   });
 
+  const contactErrors = validateGuestContactLengths({ firstName, lastName, phone: phoneNumber, email });
+
   function submitGuestOrder(appointment) {
     return createBooking({
       firstname: firstName,
@@ -49,6 +52,7 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
   return (
     <BookingForm
       variant="guest"
+      hasContactErrors={Object.keys(contactErrors).length > 0}
       timeLabel={t("orders.selectTime")}
       subtitle={t("orders.guestReservation")}
       isPending={isPending}
@@ -69,6 +73,7 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
       <div className="row g-3 mb-3">
         <GuestField
           id="firstname"
+          error={contactErrors.firstName}
           label={t("auth.firstname")}
           value={firstName}
           onChange={setFirstName}
@@ -77,6 +82,7 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
         />
         <GuestField
           id="lastname"
+          error={contactErrors.lastName}
           label={t("auth.lastname")}
           value={lastName}
           onChange={setLastName}
@@ -88,6 +94,7 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
       <div className="row g-3 mb-4">
         <GuestField
           id="phonenumber"
+          error={contactErrors.phone}
           label={t("orders.phoneNumber")}
           type="tel"
           value={phoneNumber}
@@ -98,6 +105,7 @@ const RegisterOrderWithoutAccForm = ({ onSuccess }) => {
         />
         <GuestField
           id="email"
+          error={contactErrors.email}
           label={t("auth.email")}
           type="email"
           value={email}

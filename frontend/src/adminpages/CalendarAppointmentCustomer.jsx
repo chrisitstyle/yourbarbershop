@@ -1,3 +1,4 @@
+import ContactInput from "../components/ContactInput";
 import { UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -5,7 +6,9 @@ import { appointmentAccessDenied, searchAppointmentCustomers } from "../api/admi
 
 const prefix = "admin.appointmentCreation.";
 
-export default function CalendarAppointmentCustomer({ type, selectType, customer, selectCustomer, guest, updateGuest, onDenied, disabled }) {
+export default function CalendarAppointmentCustomer({
+  type, selectType, customer, selectCustomer, guest, contactErrors, updateGuest, onDenied, disabled,
+}) {
   const { t } = useTranslation();
   const label = (name) => t(prefix + name);
   const [text, setText] = useState("");
@@ -73,22 +76,51 @@ export default function CalendarAppointmentCustomer({ type, selectType, customer
           </>}
         </>
       ) : <div className="calendar-create-contact">
-        <label>{label("firstName")}
-          <input required className="form-control" autoComplete="off" maxLength={45} value={guest.firstName}
-            onChange={(event) => updateGuest({ firstName: event.target.value })} />
-        </label>
-        <label>{label("lastName")}
-          <input required className="form-control" autoComplete="off" maxLength={45} value={guest.lastName}
-            onChange={(event) => updateGuest({ lastName: event.target.value })} />
-        </label>
-        <label>{label("phone")}
-          <input type="tel" required className="form-control" autoComplete="off" maxLength={45} value={guest.phone}
-            onChange={(event) => updateGuest({ phone: event.target.value })} />
-        </label>
-        <label>{label("emailOptional")}
-          <input type="email" className="form-control" autoComplete="off" maxLength={45} value={guest.email}
-            onChange={(event) => updateGuest({ email: event.target.value })} />
-        </label>
+        <div>
+          <label htmlFor="calendar-guest-firstName">{label("firstName")}</label>
+          <ContactInput
+            id="calendar-guest-firstName"
+            required
+            autoComplete="off"
+            value={guest.firstName}
+            error={contactErrors.firstName}
+            onChange={(event) => updateGuest({ firstName: event.target.value })}
+          />
+        </div>
+        <div>
+          <label htmlFor="calendar-guest-lastName">{label("lastName")}</label>
+          <ContactInput
+            id="calendar-guest-lastName"
+            required
+            autoComplete="off"
+            value={guest.lastName}
+            error={contactErrors.lastName}
+            onChange={(event) => updateGuest({ lastName: event.target.value })}
+          />
+        </div>
+        <div>
+          <label htmlFor="calendar-guest-phone">{label("phone")}</label>
+          <ContactInput
+            id="calendar-guest-phone"
+            type="tel"
+            required
+            autoComplete="off"
+            value={guest.phone}
+            error={contactErrors.phone}
+            onChange={(event) => updateGuest({ phone: event.target.value })}
+          />
+        </div>
+        <div>
+          <label htmlFor="calendar-guest-email">{label("emailOptional")}</label>
+          <ContactInput
+            id="calendar-guest-email"
+            type="email"
+            autoComplete="off"
+            value={guest.email}
+            error={contactErrors.email}
+            onChange={(event) => updateGuest({ email: event.target.value })}
+          />
+        </div>
       </div>}
     </fieldset>
   );

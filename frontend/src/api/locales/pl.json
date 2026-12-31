@@ -622,6 +622,10 @@
     "emailCodeDescription": "Wpisz swój adres e-mail, a my wyślemy Ci jednorazowy kod logowania."
   },
   "validation": {
+    "emailTooLong": "Adres e-mail przekracza limit {{max}} znaków.",
+    "firstNameTooLong": "Imię przekracza limit {{max}} znaków.",
+    "lastNameTooLong": "Nazwisko przekracza limit {{max}} znaków.",
+    "phoneTooLong": "Numer telefonu przekracza limit {{max}} znaków.",
     "genericError": "Coś poszło nie tak. Spróbuj ponownie."
   },
   "home": {

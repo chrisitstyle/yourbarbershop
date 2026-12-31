@@ -209,7 +209,7 @@ const Profile = () => {
         <div className="d-inline-flex align-items-center gap-2 flex-wrap justify-content-center mb-1">
           <span className="text-body-secondary">{t("profile.loggedInAs")}</span>
 
-          <Badge pill bg="dark" className="fs-6 fw-semibold">
+          <Badge pill bg="dark" className="fs-6 fw-semibold text-wrap text-break mw-100">
             {userDetails?.email ?? t("profile.noData")}
           </Badge>
         </div>
