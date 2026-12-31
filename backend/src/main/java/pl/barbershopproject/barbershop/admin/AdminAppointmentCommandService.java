@@ -3,8 +3,9 @@ package pl.barbershopproject.barbershop.admin;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
-import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationResponse;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCustomerRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingResponse;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
@@ -41,8 +42,8 @@ class AdminAppointmentCommandService {
      */
     @CacheEvict(value = "guestOrders", allEntries = true, condition = "#request.customer().type().name() == 'GUEST'")
     public AdminAppointmentCreationResponse create(
-            String idempotencyKey, AdminAppointmentCreationRequest request, UserPrincipal adminPrincipal) {
-        var customer = request.customer();
+            String idempotencyKey, AdminAppointmentCreationRequestDTO request, UserPrincipal adminPrincipal) {
+        AdminAppointmentCustomerRequestDTO customer = request.customer();
         String requestHash = requestHasher.hash(
                 request.offerId(), request.start(), request.sendConfirmation(),
                 customer.type(), customer.userId(), customer.firstName(), customer.lastName(),

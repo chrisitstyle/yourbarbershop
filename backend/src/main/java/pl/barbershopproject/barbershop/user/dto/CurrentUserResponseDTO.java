@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
 
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+
 @Schema(description = "Details of the currently authenticated user session")
 public record CurrentUserResponseDTO(
         @Schema(description = "Unique user ID", example = "1")
@@ -15,7 +17,8 @@ public record CurrentUserResponseDTO(
         @Schema(description = "User's last name", example = "Doe")
         String lastname,
 
-        @Schema(description = "User's email address", example = "john.doe@example.com")
+        @Schema(description = "User's email address", example = "john.doe@example.com",
+                maxLength = MAX_EMAIL_LENGTH)
         String email,
 
         @Schema(description = "User's role in the system", example = "USER")

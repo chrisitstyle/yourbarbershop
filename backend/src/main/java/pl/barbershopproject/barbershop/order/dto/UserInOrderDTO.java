@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.io.Serializable;
 
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+
 /**
  * Customer summary embedded in an order. An absent account is represented by a null summary.
  *
@@ -23,7 +25,8 @@ public record UserInOrderDTO(
         @Schema(description = "User last name", example = "Doe")
         String lastname,
 
-        @Schema(description = "User email address", example = "john.doe@example.com")
+        @Schema(description = "User email address", example = "john.doe@example.com",
+                maxLength = MAX_EMAIL_LENGTH)
         String email
 ) implements Serializable {
 }

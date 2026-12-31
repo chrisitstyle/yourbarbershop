@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationResponse;
 import pl.barbershopproject.barbershop.admin.dto.AdminCustomerMatchResponse;
 import pl.barbershopproject.barbershop.admin.dto.AdminCustomerSearchRequest;
@@ -56,7 +56,7 @@ public class AdminAppointmentCreationController {
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
     public ResponseEntity<AdminAppointmentCreationResponse> create(
-            @Valid @RequestBody AdminAppointmentCreationRequest request,
+            @Valid @RequestBody AdminAppointmentCreationRequestDTO request,
             @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String idempotencyKey,
             @AuthenticationPrincipal UserPrincipal adminPrincipal
     ) {

@@ -1,12 +1,15 @@
 package pl.barbershopproject.barbershop.appointment.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
 
 /**
  * Administrator view of one appointment, including the original service and current eligibility.
@@ -53,5 +56,11 @@ public record AppointmentCalendarDetailsResponse(
      * @param phone guest phone number
      * @param email contact email address
      */
-    public record Customer(String firstName, String lastName, String phone, String email) {}
+    public record Customer(
+            String firstName,
+            String lastName,
+            String phone,
+            @Schema(maxLength = MAX_EMAIL_LENGTH) String email
+    ) {
+    }
 }

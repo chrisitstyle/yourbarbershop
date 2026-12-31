@@ -4,8 +4,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationResponse;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCustomerRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminCustomerMatchResponse;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderCreationTransaction;
@@ -16,10 +17,12 @@ import pl.barbershopproject.barbershop.order.OrderCreationTransaction;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.payment.Payment;
+import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentRepository;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
+import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
 
 import java.time.LocalDateTime;
@@ -85,24 +88,25 @@ class AdminAppointmentCreationService {
     @Transactional
     @RetryOnDeadlock
     public AdminAppointmentCreationResponse create(
-            long requestId, AdminAppointmentCreationRequest request, UserPrincipal adminPrincipal) {
+            long requestId, AdminAppointmentCreationRequestDTO request, UserPrincipal adminPrincipal) {
         Long existingPaymentId = idempotency.lockAdminAppointment(requestId);
         if (existingPaymentId != null) {
             return toCreationResponse(payments.findById(existingPaymentId)
                     .orElseThrow(() -> new NoSuchElementException("Appointment not found")));
         }
 
-        var customer = request.customer();
-        var booking = switch (customer.type()) {
+        AdminAppointmentCustomerRequestDTO customer = request.customer();
+        PaymentCreationResult booking = switch (customer.type()) {
             case REGISTERED -> {
-                var user = users.findById(customer.userId()).filter(candidate -> candidate.getRole() == Role.USER)
+                User user = users.findById(customer.userId()).filter(candidate -> candidate.getRole() == Role.USER)
                         .orElseThrow(() -> new NoSuchElementException("Customer not found"));
-                var order = new OrderCreationDTO(request.offerId(), request.start(), PaymentMethod.GOTOWKA);
+                OrderCreationDTO order = new OrderCreationDTO(request.offerId(), request.start(), PaymentMethod.GOTOWKA);
                 yield orders.bookForAdmin(order, user, adminPrincipal.email(), request.sendConfirmation());
             }
             case GUEST -> {
                 String email = customer.email();
-                var order = new GuestOrderCreationDTO(customer.firstName().strip(), customer.lastName().strip(),
+                GuestOrderCreationDTO order = new GuestOrderCreationDTO(
+                        customer.firstName().strip(), customer.lastName().strip(),
                         customer.phone().strip(), email == null || email.isBlank() ? null : email.strip(),
                         request.offerId(), request.start(), PaymentMethod.GOTOWKA);
                 yield guests.bookForAdmin(order, adminPrincipal.email(), request.sendConfirmation());

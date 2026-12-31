@@ -10,6 +10,8 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+
 @Getter
 @Setter
 @Table(name = "\"user\"")
@@ -26,7 +28,10 @@ public class User implements Serializable {
     private Long idUser;
     private String firstname;
     private String lastname;
+
+    @Column(length = MAX_EMAIL_LENGTH, nullable = false)
     private String email;
+
     private String password;
     @Enumerated(EnumType.STRING)
     private Role role;

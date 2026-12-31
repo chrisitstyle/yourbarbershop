@@ -5,6 +5,8 @@ import pl.barbershopproject.barbershop.user.Role;
 
 import java.util.List;
 
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+
 @Schema(description = "Detailed user profile including historical reservations")
 public record UserDTO(
         @Schema(description = "Unique user ID", example = "1")
@@ -16,7 +18,8 @@ public record UserDTO(
         @Schema(description = "User's last name", example = "Doe")
         String lastname,
 
-        @Schema(description = "User's email address", example = "john.doe@example.com")
+        @Schema(description = "User's email address", example = "john.doe@example.com",
+                maxLength = MAX_EMAIL_LENGTH)
         String email,
 
         @Schema(description = "User's system role", example = "ADMIN")

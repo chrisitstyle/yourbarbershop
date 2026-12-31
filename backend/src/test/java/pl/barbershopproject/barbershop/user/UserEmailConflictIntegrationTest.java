@@ -4,7 +4,9 @@ import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.framework.Advised;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -22,6 +24,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
+import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.config.TrustedFrontend;
@@ -45,6 +48,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static pl.barbershopproject.barbershop.utils.testentities.EmailTestAddresses.email;
 
 /** Exercises actual MySQL uniqueness checks and verifies committed state outside request transactions. */
 @RecordApplicationEvents
@@ -83,10 +87,93 @@ class UserEmailConflictIntegrationTest extends BaseIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true,true", "false,false", "true,false"})
-    void onlyOneCreationSucceedsAfterBothAvailabilityChecksPass(boolean firstPublic, boolean secondPublic)
-            throws Exception {
-        List<MvcResult> responses = race(create(firstPublic, EMAIL), create(secondPublic, EMAIL));
+    @ValueSource(ints = {45, 46, 199, 200, 201, 253, 254})
+    void preservesAddressesAcrossRegistrationAndProfileChanges(int length) throws Exception {
+        String address = email(length);
+        mvc.perform(create(true, address)).andExpect(status().isOk());
+        assertThat(users.findByEmail(address).orElseThrow().getEmail()).isEqualTo(address);
+        assertThat(events.stream(UserRegisteredEvent.class)).extracting(UserRegisteredEvent::email)
+                .containsExactly(address);
+
+        String adminCreatedAddress = "z" + address.substring(1);
+        mvc.perform(create(false, adminCreatedAddress)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value(adminCreatedAddress));
+
+        String updatedAddress = "y" + address.substring(1);
+        mvc.perform(update(customer, updatedAddress)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(updatedAddress));
+        assertThat(users.findById(customer.getIdUser()).orElseThrow().getEmail()).isEqualTo(updatedAddress);
+    }
+
+    @Test
+    void rejectsInvalidAddressesBeforeWriting() throws Exception {
+        long initialCount = users.count();
+        mvc.perform(create(false, "legacy-invalid")).andExpect(status().isBadRequest());
+        mvc.perform(create(false, email(255))).andExpect(status().isBadRequest());
+        mvc.perform(create(true, email(255))).andExpect(status().isBadRequest());
+        mvc.perform(update(customer, email(255))).andExpect(status().isBadRequest());
+
+        assertThat(users.count()).isEqualTo(initialCount);
+        assertUnchanged(customer);
+        assertThat(events.stream(UserRegisteredEvent.class)).isEmpty();
+        assertThat(events.stream(AuditEvent.class)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/login", "/forgot-password", "/login/email-code/request", "/login/email-code/verify"})
+    void rejectsOversizedAuthenticationAddress(String endpoint) throws Exception {
+        String extraFields = switch (endpoint) {
+            case "/login" -> ",\"password\":\"Test1234!\"";
+            case "/forgot-password" -> ",\"captchaToken\":\"test\"";
+            case "/login/email-code/verify" -> ",\"code\":\"123456\"";
+            default -> "";
+        };
+
+        mvc.perform(post(endpoint).header("Origin", frontend.origin()).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s"%s}
+                                """.formatted(email(255), extraFields)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.email").value("Przekroczono limit 254 znaków dla adresu e-mail"));
+        assertThat(events.stream(PasswordResetRequestedEvent.class)).isEmpty();
+    }
+
+    @Test
+    void acceptsFullLengthLoginAndResetAndRejectsDuplicateByCollation() throws Exception {
+        String address = email(254);
+        mvc.perform(create(false, address)).andExpect(status().isCreated());
+        assertConflict(mvc.perform(create(true, "A" + address.substring(1))).andReturn(), REGISTRATION_CONFLICT);
+
+        mvc.perform(post("/login").header("Origin", frontend.origin()).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"Test1234!"}
+                                """.formatted(address)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accessToken").isNotEmpty());
+
+        mvc.perform(post("/forgot-password").contentType(APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","captchaToken":"test"}
+                                """.formatted(address)))
+                .andExpect(status().isOk());
+        assertThat(events.stream(PasswordResetRequestedEvent.class)).extracting(PasswordResetRequestedEvent::email)
+                .containsExactly(address);
+    }
+
+    private static List<Arguments> competingRegistrations() {
+        return List.of(
+                Arguments.of(true, true, EMAIL),
+                Arguments.of(false, false, EMAIL),
+                Arguments.of(true, false, EMAIL),
+                Arguments.of(true, false, email(254))
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("competingRegistrations")
+    void onlyOneCreationSucceedsAfterBothAvailabilityChecksPass(
+            boolean firstPublic, boolean secondPublic, String address
+    ) throws Exception {
+        List<MvcResult> responses = race(create(firstPublic, address), create(secondPublic, address));
         boolean firstWon = responses.getFirst().getResponse().getStatus() != 422;
         boolean publicWinner = firstWon ? firstPublic : secondPublic;
         boolean publicLoser = firstWon ? secondPublic : firstPublic;
@@ -94,7 +181,7 @@ class UserEmailConflictIntegrationTest extends BaseIntegrationTest {
         status().is(publicWinner ? 200 : 201).match(responses.get(firstWon ? 0 : 1));
         assertConflict(responses.get(firstWon ? 1 : 0), publicLoser ? REGISTRATION_CONFLICT : PROFILE_CONFLICT);
 
-        assertEqualsOneOwner();
+        assertSingleOwner(address);
         assertThat(events.stream(UserRegisteredEvent.class).count()).isEqualTo(publicWinner ? 1 : 0);
         assertAudit(ActionType.USER_CREATED, publicWinner ? 0 : 1);
     }
@@ -107,7 +194,7 @@ class UserEmailConflictIntegrationTest extends BaseIntegrationTest {
         status().isOk().match(responses.get(customerWon ? 0 : 1));
         assertConflict(responses.get(customerWon ? 1 : 0), PROFILE_CONFLICT);
 
-        assertEqualsOneOwner();
+        assertSingleOwner(EMAIL);
         assertUnchanged(customerWon ? administrator : customer);
         assertAudit(ActionType.USER_UPDATED, 1);
     }
@@ -201,8 +288,8 @@ class UserEmailConflictIntegrationTest extends BaseIntegrationTest {
         jsonPath("$.code").doesNotExist().match(response);
     }
 
-    private void assertEqualsOneOwner() {
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM `user` WHERE email = ?", Integer.class, EMAIL))
+    private void assertSingleOwner(String address) {
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM `user` WHERE email = ?", Integer.class, address))
                 .isEqualTo(1);
     }
 

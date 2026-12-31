@@ -32,6 +32,7 @@ import static org.mockito.Mockito.reset;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static pl.barbershopproject.barbershop.utils.testentities.EmailTestAddresses.email;
 
 class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
 
@@ -67,6 +68,30 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         reset(captchaService);
         clearRedis();
+    }
+
+    @Test
+    void supportsFullLengthAddressForOtpRequestAndVerification() throws Exception {
+        User user = userRepository.findByEmail(EXISTING_EMAIL).orElseThrow();
+        String address = email(254);
+        user.setEmail(address);
+        userRepository.save(user);
+
+        mockMvc.perform(post("/login/email-code/request").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createEmailCodeRequest(address))))
+                .andExpect(status().isOk());
+
+        String codeKey = buildCodeKey(address);
+        assertNotNull(stringRedisTemplate.opsForValue().get(codeKey));
+        stringRedisTemplate.opsForValue().set(codeKey, Objects.requireNonNull(passwordEncoder.encode(VALID_CODE)),
+                Duration.ofMinutes(10));
+
+        ObjectNode verification = createEmailCodeVerifyRequest(address.toUpperCase(Locale.ROOT), VALID_CODE);
+        mockMvc.perform(post("/login/email-code/verify").header("Origin", TrustedFrontend.PRODUCTION.origin())
+                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(verification)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(user.getIdUser()));
+        assertEquals(Boolean.FALSE, stringRedisTemplate.hasKey(codeKey));
     }
 
     @DisplayName("Should request email login code and store code hash when user exists")

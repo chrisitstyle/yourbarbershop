@@ -8,6 +8,8 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+
 @Schema(description = "Complete details of a guest reservation")
 public record GuestOrderDTO(
         @Schema(description = "Unique guest order ID", example = "15")
@@ -22,7 +24,8 @@ public record GuestOrderDTO(
         @Schema(description = "Guest's phone number", example = "+48123456789")
         String phonenumber,
 
-        @Schema(description = "Guest's email address", example = "jan.kowalski@example.com")
+        @Schema(description = "Guest's email address", example = "jan.kowalski@example.com",
+                maxLength = MAX_EMAIL_LENGTH)
         String email,
 
         @Schema(description = "Reserved service offer details")

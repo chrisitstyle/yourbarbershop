@@ -38,11 +38,11 @@ public class GoogleOAuth2Strategy implements OAuth2UserStrategy {
             throw new IllegalArgumentException("Nie otrzymano adresu email od dostawcy Google.");
         }
 
-        String finalEmail = email;
+        String accountEmail = OAuth2UserStrategy.requireStorableEmail(email);
         String finalFirstName = firstName;
         String finalLastName = lastName;
-        return userRepository.findByEmail(finalEmail)
-                .orElseGet(() -> createUser(finalEmail, finalFirstName, finalLastName));
+        return userRepository.findByEmail(accountEmail)
+                .orElseGet(() -> createUser(accountEmail, finalFirstName, finalLastName));
     }
 
     private User createUser(String email, String firstName, String lastName) {

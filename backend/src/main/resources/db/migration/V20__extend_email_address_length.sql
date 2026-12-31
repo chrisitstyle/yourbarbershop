@@ -1,0 +1,5 @@
+ALTER TABLE `user`
+    MODIFY COLUMN `email` VARCHAR(254) NOT NULL;
+
+ALTER TABLE `guest_order`
+    MODIFY COLUMN `email` VARCHAR(254) NULL;

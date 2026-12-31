@@ -1,8 +1,9 @@
 package pl.barbershopproject.barbershop.email.listener;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -14,17 +15,17 @@ import pl.barbershopproject.barbershop.payment.event.OnlinePaymentPendingEvent;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.Month;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static pl.barbershopproject.barbershop.utils.testentities.EmailTestAddresses.email;
 
 @ExtendWith(MockitoExtension.class)
 class OnlinePaymentNotificationListenerTest {
 
     private static final Long PAYMENT_ID = 15L;
-
-    private static final String EMAIL = "customer@example.com";
 
     private static final String PAYMENT_LINK = "http://localhost:3000/payment/signed-token";
 
@@ -43,13 +44,18 @@ class OnlinePaymentNotificationListenerTest {
                 paymentLinkGenerator);
     }
 
-    @Test
-    void shouldSendPaymentLinkEmail() {
+    private static List<String> recipients() {
+        return List.of("customer@example.com", email(254));
+    }
+
+    @ParameterizedTest
+    @MethodSource("recipients")
+    void shouldSendPaymentLinkEmail(String recipient) {
         // given
         OnlinePaymentPendingEvent event =
                 new OnlinePaymentPendingEvent(
                         PAYMENT_ID,
-                        EMAIL,
+                        recipient,
                         "Jan",
                         LocalDateTime.of(
                                 2030,
@@ -78,7 +84,7 @@ class OnlinePaymentNotificationListenerTest {
                 .createLink(PAYMENT_ID);
 
         verify(emailSenderService).sendHtmlEmail(
-                org.mockito.ArgumentMatchers.eq(EMAIL),
+                org.mockito.ArgumentMatchers.eq(recipient),
                 org.mockito.ArgumentMatchers.eq(
                         OnlinePaymentPendingEmailTemplate.subject()
                 ),

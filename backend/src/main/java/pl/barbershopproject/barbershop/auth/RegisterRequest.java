@@ -4,6 +4,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.hibernate.validator.constraints.CodePointLength;
+
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.EMAIL_TOO_LONG_MESSAGE;
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
 
 @Schema(description = "Request payload for registering a new user account with CAPTCHA verification")
 public record RegisterRequest(
@@ -15,9 +19,11 @@ public record RegisterRequest(
         @NotBlank(message = "Nazwisko jest wymagane")
         String lastname,
 
-        @Schema(description = "User's email address", example = "john.doe@example.com")
+        @Schema(description = "User's email address", example = "john.doe@example.com",
+                maxLength = MAX_EMAIL_LENGTH)
         @NotBlank(message = "Email jest wymagany")
         @Email(message = "Nieprawidłowy format adresu email")
+        @CodePointLength(max = MAX_EMAIL_LENGTH, message = EMAIL_TOO_LONG_MESSAGE)
         String email,
 
         @Schema(description = "Account password", example = "Secret123!")

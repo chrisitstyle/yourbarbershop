@@ -15,6 +15,11 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.guestorder.validation.GuestContactConstraints.MAX_FIRST_NAME_LENGTH;
+import static pl.barbershopproject.barbershop.guestorder.validation.GuestContactConstraints.MAX_LAST_NAME_LENGTH;
+import static pl.barbershopproject.barbershop.guestorder.validation.GuestContactConstraints.MAX_PHONE_NUMBER_LENGTH;
+import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
@@ -30,10 +35,19 @@ public class GuestOrder implements OrderUpdateTarget, Serializable {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Id
     private Long idGuestOrder;
+
+    @Column(length = MAX_FIRST_NAME_LENGTH, nullable = false)
     private String firstname;
+
+    @Column(length = MAX_LAST_NAME_LENGTH, nullable = false)
     private String lastname;
+
+    @Column(length = MAX_PHONE_NUMBER_LENGTH, nullable = false)
     private String phonenumber;
+
+    @Column(length = MAX_EMAIL_LENGTH)
     private String email;
+
     @ManyToOne
     @JoinColumn(name = "id_offer")
     private Offer offer;

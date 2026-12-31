@@ -3,10 +3,9 @@ package pl.barbershopproject.barbershop.admin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest;
-import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest.Customer;
-import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequest.CustomerType;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCreationResponse;
+import pl.barbershopproject.barbershop.admin.dto.AdminAppointmentCustomerRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingResponse;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestHasher;
@@ -51,9 +50,10 @@ class AdminAppointmentCommandServiceTest {
 
     @Test
     void registeredBookingRetriesOnlyRegistrationWithTheSameKeyHashAndOwner() {
-        var customer = new Customer(CustomerType.REGISTERED, 27L, null, null, null, null);
-        var request = new AdminAppointmentCreationRequest(19L, START, false, customer);
-        var createdAppointment = mock(AdminAppointmentCreationResponse.class);
+        AdminAppointmentCustomerRequestDTO customer = new AdminAppointmentCustomerRequestDTO(
+                AdminAppointmentCustomerType.REGISTERED, 27L, null, null, null, null);
+        AdminAppointmentCreationRequestDTO request = new AdminAppointmentCreationRequestDTO(19L, START, false, customer);
+        AdminAppointmentCreationResponse createdAppointment = mock(AdminAppointmentCreationResponse.class);
 
         when(requestManager.registerAdminAppointment(IDEMPOTENCY_KEY, REGISTERED_HASH, ADMIN_PRINCIPAL.userId()))
                 .thenThrow(collision()).thenReturn(51L);
@@ -68,8 +68,9 @@ class AdminAppointmentCommandServiceTest {
 
     @Test
     void guestBookingHashesTheOriginalContactFieldsBeforeNormalization() {
-        var customer = new Customer(CustomerType.GUEST, null, " Łukasz ", "Żak", "500600700", "guest@example.com");
-        var request = new AdminAppointmentCreationRequest(19L, START, true, customer);
+        AdminAppointmentCustomerRequestDTO customer = new AdminAppointmentCustomerRequestDTO(
+                AdminAppointmentCustomerType.GUEST, null, " Łukasz ", "Żak", "500600700", "guest@example.com");
+        AdminAppointmentCreationRequestDTO request = new AdminAppointmentCreationRequestDTO(19L, START, true, customer);
         when(requestManager.registerAdminAppointment(IDEMPOTENCY_KEY, GUEST_HASH, ADMIN_PRINCIPAL.userId()))
                 .thenReturn(52L);
 
@@ -82,8 +83,8 @@ class AdminAppointmentCommandServiceTest {
     @CsvSource({"order, true, " + ORDER_MOVE_HASH, "guest-order, false, " + GUEST_MOVE_HASH})
     void moveKeepsTheOriginalHashAndDelegatesOnceAfterCollision(
             String orderType, boolean sendNotification, String expectedHash) {
-        var request = new AdminReschedulingRequest(START.plusHours(1), 3L, sendNotification);
-        var rescheduledAppointment = mock(AdminReschedulingResponse.class);
+        AdminReschedulingRequest request = new AdminReschedulingRequest(START.plusHours(1), 3L, sendNotification);
+        AdminReschedulingResponse rescheduledAppointment = mock(AdminReschedulingResponse.class);
 
         when(requestManager.registerRescheduling(IDEMPOTENCY_KEY, expectedHash, ADMIN_PRINCIPAL.userId()))
                 .thenThrow(collision()).thenReturn(53L);
@@ -99,7 +100,7 @@ class AdminAppointmentCommandServiceTest {
 
     @Test
     void repeatedRegistrationCollisionStopsBeforeAnyMove() {
-        var request = new AdminReschedulingRequest(START.plusHours(1), 3L, true);
+        AdminReschedulingRequest request = new AdminReschedulingRequest(START.plusHours(1), 3L, true);
         when(requestManager.registerRescheduling(IDEMPOTENCY_KEY, ORDER_MOVE_HASH, ADMIN_PRINCIPAL.userId()))
                 .thenThrow(collision());
 
@@ -113,8 +114,8 @@ class AdminAppointmentCommandServiceTest {
 
     @Test
     void aFailureAfterRegistrationCannotRestartTheCommand() {
-        var request = new AdminReschedulingRequest(START.plusHours(1), 3L, true);
-        var failure = collision();
+        AdminReschedulingRequest request = new AdminReschedulingRequest(START.plusHours(1), 3L, true);
+        IdempotencyRequestCollisionException failure = collision();
         when(requestManager.registerRescheduling(IDEMPOTENCY_KEY, ORDER_MOVE_HASH, ADMIN_PRINCIPAL.userId()))
                 .thenReturn(54L);
         when(reschedulingService.move(54L, "order", 42L, request, ADMIN_PRINCIPAL)).thenThrow(failure);

@@ -28,19 +28,17 @@ public class GithubOAuth2Strategy implements OAuth2UserStrategy {
         String login = oAuth2User.getAttribute("login");
         String name = oAuth2User.getAttribute("name");
 
-        // github mail fallback
         if (email == null) {
             String fallbackLogin = login != null ? login : UUID.randomUUID().toString();
             email = fallbackLogin + "@github.placeholder.com";
         }
 
-        // parsing fullname
         String fullName = name != null ? name : login;
         String[] names = extractFirstAndLastName(fullName);
 
-        final String finalEmail = email;
-        return userRepository.findByEmail(finalEmail)
-                .orElseGet(() -> createUser(finalEmail, names[0], names[1]));
+        String accountEmail = OAuth2UserStrategy.requireStorableEmail(email);
+        return userRepository.findByEmail(accountEmail)
+                .orElseGet(() -> createUser(accountEmail, names[0], names[1]));
     }
 
     private User createUser(String email, String firstName, String lastName) {
