@@ -18,9 +18,11 @@ import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Duration;
 import java.util.Objects;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.reset;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -51,6 +53,18 @@ class AuthRateLimitIntegrationTest extends BaseIntegrationTest {
     @AfterEach
     void tearDown() {
         clearRedis();
+    }
+
+    @Test
+    void repairsMissingExpirationEvenWhenTheRequestExceedsTheLimit() throws Exception {
+        String key = "rate_limit:127.0.0.1:/login";
+        stringRedisTemplate.opsForValue().set(key, "5");
+        assertEquals(-1L, stringRedisTemplate.getExpire(key));
+
+        performRequestExpectingRateLimit("/login", createLoginRequest());
+
+        assertEquals("6", stringRedisTemplate.opsForValue().get(key));
+        assertRemainingTtl(stringRedisTemplate, key, Duration.ofMinutes(5));
     }
 
     @DisplayName("Should rate limit register endpoint after configured limit")

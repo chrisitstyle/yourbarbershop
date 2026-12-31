@@ -7,6 +7,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,6 +19,7 @@ import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
+import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -56,6 +58,9 @@ class EmailLoginCodeServiceTest {
     private ValueOperations<String, String> valueOperations;
 
     @Mock
+    private FixedWindowCounter fixedWindowCounter;
+
+    @Mock
     private PasswordEncoder passwordEncoder;
 
     @Mock
@@ -86,7 +91,7 @@ class EmailLoginCodeServiceTest {
         emailLoginCodeService.requestCode(new EmailLoginCodeRequest(RAW_EMAIL));
 
         verify(valueOperations).set(codeKey(), CODE_HASH, CODE_TTL);
-        verify(stringRedisTemplate).delete(attemptsKey());
+        verify(stringRedisTemplate).delete(verificationAttemptsKey());
 
         ArgumentCaptor<String> plainTextBodyCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> htmlBodyCaptor = ArgumentCaptor.forClass(String.class);
@@ -147,7 +152,7 @@ class EmailLoginCodeServiceTest {
 
         when(valueOperations.get(codeKey()))
                 .thenReturn(CODE_HASH);
-        when(valueOperations.increment(attemptsKey()))
+        when(fixedWindowCounter.increment(verificationAttemptsKey(), ATTEMPTS_TTL))
                 .thenReturn(1L);
         when(passwordEncoder.matches(CODE, CODE_HASH))
                 .thenReturn(true);
@@ -169,7 +174,7 @@ class EmailLoginCodeServiceTest {
         assertEquals(Role.USER, result.user().getRole());
 
         verify(stringRedisTemplate).delete(codeKey());
-        verify(stringRedisTemplate).delete(attemptsKey());
+        verify(stringRedisTemplate).delete(verificationAttemptsKey());
         verify(jwtService).generateAccessToken(principal);
     }
 
@@ -185,7 +190,7 @@ class EmailLoginCodeServiceTest {
                 () -> emailLoginCodeService.verifyCode(request)
         );
 
-        verify(valueOperations, never()).increment(anyString());
+        verifyNoInteractions(fixedWindowCounter);
         verifyNoInteractions(passwordEncoder);
         verifyNoInteractions(jwtService);
     }
@@ -194,7 +199,7 @@ class EmailLoginCodeServiceTest {
     void shouldThrowExceptionWhenCodeIsInvalid() {
         when(valueOperations.get(codeKey()))
                 .thenReturn(CODE_HASH);
-        when(valueOperations.increment(attemptsKey()))
+        when(fixedWindowCounter.increment(verificationAttemptsKey(), ATTEMPTS_TTL))
                 .thenReturn(1L);
         when(passwordEncoder.matches(CODE, CODE_HASH))
                 .thenReturn(false);
@@ -212,7 +217,7 @@ class EmailLoginCodeServiceTest {
     void shouldDeleteCodeAndAttemptsWhenMaxAttemptsExceeded() {
         when(valueOperations.get(codeKey()))
                 .thenReturn(CODE_HASH);
-        when(valueOperations.increment(attemptsKey()))
+        when(fixedWindowCounter.increment(verificationAttemptsKey(), ATTEMPTS_TTL))
                 .thenReturn(6L);
 
         EmailLoginCodeVerifyRequest request =
@@ -223,44 +228,37 @@ class EmailLoginCodeServiceTest {
                 () -> emailLoginCodeService.verifyCode(request)
         );
 
-        verify(stringRedisTemplate).delete(List.of(codeKey(), attemptsKey()));
+        verify(stringRedisTemplate).delete(List.of(codeKey(), verificationAttemptsKey()));
         verifyNoInteractions(passwordEncoder);
         verifyNoInteractions(jwtService);
     }
 
     @Test
-    void shouldSetAttemptsTtlWhenFirstAttemptIsCreated() {
-        when(valueOperations.increment(attemptsKey()))
-                .thenReturn(1L);
+    void rejectsCodeAndClearsKeysWhenAttemptCountIsNull() {
+        when(valueOperations.get(codeKey())).thenReturn(CODE_HASH);
+        when(fixedWindowCounter.increment(verificationAttemptsKey(), ATTEMPTS_TTL)).thenReturn(null);
+        EmailLoginCodeVerifyRequest request = new EmailLoginCodeVerifyRequest(RAW_EMAIL, CODE);
 
-        long attempts = invokeIncrementAttempts();
+        assertThrows(InvalidEmailLoginCodeException.class, () -> emailLoginCodeService.verifyCode(request));
 
-        assertEquals(1L, attempts);
-        verify(stringRedisTemplate).expire(attemptsKey(), ATTEMPTS_TTL);
+        verify(stringRedisTemplate).delete(List.of(codeKey(), verificationAttemptsKey()));
+        verifyNoInteractions(passwordEncoder, jwtService);
     }
 
     @Test
-    void shouldReturnExceededAttemptsWhenRedisIncrementReturnsNull() {
-        when(valueOperations.increment(attemptsKey()))
-                .thenReturn(null);
+    void propagatesCounterFailureWithoutRetryOrCodeConsumption() {
+        RedisConnectionFailureException failure = new RedisConnectionFailureException("Unavailable");
+        when(valueOperations.get(codeKey())).thenReturn(CODE_HASH);
+        when(fixedWindowCounter.increment(verificationAttemptsKey(), ATTEMPTS_TTL)).thenThrow(failure);
+        EmailLoginCodeVerifyRequest request = new EmailLoginCodeVerifyRequest(RAW_EMAIL, CODE);
 
-        long attempts = invokeIncrementAttempts();
+        assertSame(failure, assertThrows(RedisConnectionFailureException.class,
+                () -> emailLoginCodeService.verifyCode(request)));
 
-        assertEquals(6L, attempts);
-    }
-
-    private long invokeIncrementAttempts() {
-        try {
-            var method = EmailLoginCodeService.class.getDeclaredMethod(
-                    "incrementAttempts",
-                    String.class
-            );
-            method.setAccessible(true);
-
-            return (long) method.invoke(emailLoginCodeService, attemptsKey());
-        } catch (Exception ex) {
-            throw new IllegalStateException("Could not invoke incrementAttempts", ex);
-        }
+        verify(fixedWindowCounter).increment(verificationAttemptsKey(), ATTEMPTS_TTL);
+        verify(stringRedisTemplate, never()).delete(anyString());
+        verify(stringRedisTemplate, never()).delete(anyCollection());
+        verifyNoInteractions(passwordEncoder, jwtService);
     }
 
     private User createUserForEmailSending() {
@@ -286,7 +284,7 @@ class EmailLoginCodeServiceTest {
         return "auth:email-login-code:" + hashedEmail();
     }
 
-    private static String attemptsKey() {
+    private static String verificationAttemptsKey() {
         return "auth:email-login-attempts:" + hashedEmail();
     }
 

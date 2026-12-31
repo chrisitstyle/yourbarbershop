@@ -8,7 +8,6 @@ import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAu
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -26,6 +25,7 @@ import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedEx
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.GuestOrderTestEntities;
+import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
@@ -64,7 +64,7 @@ class GuestOrderControllerTest {
     @MockitoBean
     private JwtAuthFilter jwtAuthFilter;
     @MockitoBean
-    private StringRedisTemplate stringRedisTemplate;
+    private FixedWindowCounter fixedWindowCounter;
 
     private GuestOrderCreationDTO visitFromNow(long seconds) {
         var guest = GuestOrderTestEntities.createGuestOrderCreationDTO();

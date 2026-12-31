@@ -3,14 +3,18 @@ package pl.barbershopproject.barbershop.interceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.method.HandlerMethod;
 import pl.barbershopproject.barbershop.annotation.RateLimited;
+import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
 
 import java.lang.reflect.Method;
 import java.time.Duration;
@@ -22,16 +26,13 @@ import static org.mockito.Mockito.*;
 class RateLimitInterceptorTest {
 
     @Mock
-    private StringRedisTemplate redisTemplate;
-
-    @Mock
-    private ValueOperations<String, String> valueOperations;
+    private FixedWindowCounter fixedWindowCounter;
 
     private RateLimitInterceptor rateLimitInterceptor;
 
     @BeforeEach
     void setUp() {
-        rateLimitInterceptor = new RateLimitInterceptor(redisTemplate);
+        rateLimitInterceptor = new RateLimitInterceptor(fixedWindowCounter);
     }
 
     @Test
@@ -47,7 +48,7 @@ class RateLimitInterceptorTest {
         assertTrue(result);
         assertEquals(200, response.getStatus());
 
-        verifyNoInteractions(redisTemplate);
+        verifyNoInteractions(fixedWindowCounter);
     }
 
     @Test
@@ -64,20 +65,19 @@ class RateLimitInterceptorTest {
         assertTrue(result);
         assertEquals(200, response.getStatus());
 
-        verifyNoInteractions(redisTemplate);
+        verifyNoInteractions(fixedWindowCounter);
     }
 
     @Test
-    void preHandle_AllowsRequestAndSetsExpiration_WhenFirstRequestIsWithinLimit() throws Exception {
+    void preHandle_AllowsRequest_WhenFirstRequestIsWithinLimit() throws Exception {
         // given
         MockHttpServletRequest request = createRequest("/login");
         MockHttpServletResponse response = new MockHttpServletResponse();
         HandlerMethod handlerMethod = createHandlerMethod("limitedEndpoint");
 
-        String expectedKey = "rate_limit:127.0.0.1:/login";
+        String rateLimitKey = "rate_limit:127.0.0.1:/login";
 
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(expectedKey)).thenReturn(1L);
+        when(fixedWindowCounter.increment(rateLimitKey, Duration.ofSeconds(60))).thenReturn(1L);
 
         // when
         boolean result = rateLimitInterceptor.preHandle(request, response, handlerMethod);
@@ -86,22 +86,20 @@ class RateLimitInterceptorTest {
         assertTrue(result);
         assertEquals(200, response.getStatus());
 
-        verify(valueOperations).increment(expectedKey);
-        verify(redisTemplate).expire(expectedKey, Duration.ofSeconds(60));
-        verify(redisTemplate, never()).getExpire(anyString());
+        verify(fixedWindowCounter).increment(rateLimitKey, Duration.ofSeconds(60));
+        verify(fixedWindowCounter, never()).getRemainingTtlSeconds(anyString());
     }
 
     @Test
-    void preHandle_AllowsRequestWithoutSettingExpiration_WhenRequestIsNotFirstAndStillWithinLimit() throws Exception {
+    void preHandle_AllowsRequest_WhenRequestIsNotFirstAndStillWithinLimit() throws Exception {
         // given
         MockHttpServletRequest request = createRequest("/login");
         MockHttpServletResponse response = new MockHttpServletResponse();
         HandlerMethod handlerMethod = createHandlerMethod("limitedEndpoint");
 
-        String expectedKey = "rate_limit:127.0.0.1:/login";
+        String rateLimitKey = "rate_limit:127.0.0.1:/login";
 
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(expectedKey)).thenReturn(2L);
+        when(fixedWindowCounter.increment(rateLimitKey, Duration.ofSeconds(60))).thenReturn(2L);
 
         // when
         boolean result = rateLimitInterceptor.preHandle(request, response, handlerMethod);
@@ -110,23 +108,23 @@ class RateLimitInterceptorTest {
         assertTrue(result);
         assertEquals(200, response.getStatus());
 
-        verify(valueOperations).increment(expectedKey);
-        verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
-        verify(redisTemplate, never()).getExpire(anyString());
+        verify(fixedWindowCounter).increment(rateLimitKey, Duration.ofSeconds(60));
+        verify(fixedWindowCounter, never()).getRemainingTtlSeconds(anyString());
     }
 
-    @Test
-    void preHandle_BlocksRequestAndSetsRetryAfterHeader_WhenLimitIsExceeded() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"0,0", "1,1", "42,1", "59,1", "60,1", "61,2", "120,2", "300,5"})
+    void roundsOnlyTheMessageMinutesWhenTheLimitIsExceeded(long remainingTtlSeconds, long retryAfterMinutes)
+            throws Exception {
         // given
         MockHttpServletRequest request = createRequest("/login");
         MockHttpServletResponse response = new MockHttpServletResponse();
         HandlerMethod handlerMethod = createHandlerMethod("limitedEndpoint");
 
-        String expectedKey = "rate_limit:127.0.0.1:/login";
+        String rateLimitKey = "rate_limit:127.0.0.1:/login";
 
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(expectedKey)).thenReturn(3L);
-        when(redisTemplate.getExpire(expectedKey)).thenReturn(42L);
+        when(fixedWindowCounter.increment(rateLimitKey, Duration.ofSeconds(60))).thenReturn(3L);
+        when(fixedWindowCounter.getRemainingTtlSeconds(rateLimitKey)).thenReturn(remainingTtlSeconds);
 
         // when
         boolean result = rateLimitInterceptor.preHandle(request, response, handlerMethod);
@@ -134,26 +132,28 @@ class RateLimitInterceptorTest {
         // then
         assertFalse(result);
         assertEquals(429, response.getStatus());
-        assertEquals("42", response.getHeader("Retry-After"));
+        assertEquals(Long.toString(remainingTtlSeconds), response.getHeader("Retry-After"));
         assertEquals("text/plain;charset=UTF-8", response.getContentType());
-        assertTrue(response.getContentAsString().contains("Przekroczono limit zapytań."));
+        assertEquals("Przekroczono limit zapytań. Spróbuj ponownie za około %d minut.".formatted(retryAfterMinutes),
+                response.getContentAsString());
 
-        verify(valueOperations).increment(expectedKey);
-        verify(redisTemplate).getExpire(expectedKey);
+        verify(fixedWindowCounter).increment(rateLimitKey, Duration.ofSeconds(60));
+        verify(fixedWindowCounter).getRemainingTtlSeconds(rateLimitKey);
     }
 
-    @Test
-    void preHandle_UsesRateLimitWindowAsRetryAfter_WhenRedisExpireTimeIsUnavailable() throws Exception {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {-1, -2})
+    void usesConfiguredWindowWhenTtlIsUnavailable(Long remainingTtlSeconds) throws Exception {
         // given
         MockHttpServletRequest request = createRequest("/login");
         MockHttpServletResponse response = new MockHttpServletResponse();
         HandlerMethod handlerMethod = createHandlerMethod("limitedEndpoint");
 
-        String expectedKey = "rate_limit:127.0.0.1:/login";
+        String rateLimitKey = "rate_limit:127.0.0.1:/login";
 
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(expectedKey)).thenReturn(3L);
-        when(redisTemplate.getExpire(expectedKey)).thenReturn(-1L);
+        when(fixedWindowCounter.increment(rateLimitKey, Duration.ofSeconds(60))).thenReturn(3L);
+        when(fixedWindowCounter.getRemainingTtlSeconds(rateLimitKey)).thenReturn(remainingTtlSeconds);
 
         // when
         boolean result = rateLimitInterceptor.preHandle(request, response, handlerMethod);
@@ -164,8 +164,8 @@ class RateLimitInterceptorTest {
         assertEquals("60", response.getHeader("Retry-After"));
         assertTrue(response.getContentAsString().contains("Przekroczono limit zapytań."));
 
-        verify(valueOperations).increment(expectedKey);
-        verify(redisTemplate).getExpire(expectedKey);
+        verify(fixedWindowCounter).increment(rateLimitKey, Duration.ofSeconds(60));
+        verify(fixedWindowCounter).getRemainingTtlSeconds(rateLimitKey);
     }
 
     @Test
@@ -177,10 +177,9 @@ class RateLimitInterceptorTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
         HandlerMethod handlerMethod = createHandlerMethod("limitedEndpoint");
 
-        String expectedKey = "rate_limit:203.0.113.10:/login";
+        String rateLimitKey = "rate_limit:203.0.113.10:/login";
 
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(expectedKey)).thenReturn(1L);
+        when(fixedWindowCounter.increment(rateLimitKey, Duration.ofSeconds(60))).thenReturn(1L);
 
         // when
         boolean result = rateLimitInterceptor.preHandle(request, response, handlerMethod);
@@ -189,8 +188,27 @@ class RateLimitInterceptorTest {
         assertTrue(result);
         assertEquals(200, response.getStatus());
 
-        verify(valueOperations).increment(expectedKey);
-        verify(redisTemplate).expire(expectedKey, Duration.ofSeconds(60));
+        verify(fixedWindowCounter).increment(rateLimitKey, Duration.ofSeconds(60));
+    }
+
+    @Test
+    void allowsRequestWhenCounterReturnsNull() throws Exception {
+        HandlerMethod handler = createHandlerMethod("limitedEndpoint");
+        when(fixedWindowCounter.increment("rate_limit:127.0.0.1:/login", Duration.ofSeconds(60))).thenReturn(null);
+
+        assertTrue(rateLimitInterceptor.preHandle(createRequest("/login"), new MockHttpServletResponse(), handler));
+        verify(fixedWindowCounter, never()).getRemainingTtlSeconds(anyString());
+    }
+
+    @Test
+    void propagatesConnectionFailuresWithoutRetry() throws Exception {
+        HandlerMethod handler = createHandlerMethod("limitedEndpoint");
+        RedisConnectionFailureException failure = new RedisConnectionFailureException("Unavailable");
+        when(fixedWindowCounter.increment(anyString(), any(Duration.class))).thenThrow(failure);
+
+        assertSame(failure, assertThrows(RedisConnectionFailureException.class,
+                () -> rateLimitInterceptor.preHandle(createRequest("/login"), new MockHttpServletResponse(), handler)));
+        verify(fixedWindowCounter).increment(anyString(), any(Duration.class));
     }
 
     private static MockHttpServletRequest createRequest(String uri) {
@@ -200,23 +218,17 @@ class RateLimitInterceptorTest {
         return request;
     }
 
-    private static HandlerMethod createHandlerMethod(String methodName) throws NoSuchMethodException {
-        TestController testController = new TestController();
-        Method method = TestController.class.getMethod(methodName);
-
-        return new HandlerMethod(testController, method);
+    private HandlerMethod createHandlerMethod(String methodName) throws NoSuchMethodException {
+        Method method = RateLimitInterceptorTest.class.getDeclaredMethod(methodName);
+        return new HandlerMethod(this, method);
     }
 
-    @SuppressWarnings("unused")
-    private static class TestController {
+    @RateLimited(limit = 2)
+    void limitedEndpoint() {
+        // Handler metadata for interceptor tests.
+    }
 
-        @RateLimited(limit = 2)
-        public void limitedEndpoint() {
-            // Intentionally empty. This method is used only as HandlerMethod metadata in interceptor tests.
-        }
-
-        public void notLimitedEndpoint() {
-            // Intentionally empty. This method is used only as HandlerMethod metadata in interceptor tests.
-        }
+    void notLimitedEndpoint() {
+        // Handler metadata for interceptor tests.
     }
 }

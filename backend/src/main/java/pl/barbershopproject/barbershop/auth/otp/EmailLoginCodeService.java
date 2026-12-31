@@ -11,6 +11,7 @@ import pl.barbershopproject.barbershop.email.EmailSenderService;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
+import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+/** Issues and verifies single-use email login codes with a cooldown and a fixed attempt window. */
 @Service
 @RequiredArgsConstructor
 public class EmailLoginCodeService {
@@ -40,17 +42,19 @@ public class EmailLoginCodeService {
 
     private final UserRepository userRepository;
     private final StringRedisTemplate stringRedisTemplate;
+    private final FixedWindowCounter fixedWindowCounter;
     private final PasswordEncoder passwordEncoder;
     private final EmailSenderService emailSenderService;
     private final JwtService jwtService;
 
+    /**
+     * Applies the same cooldown to all addresses and resets attempts when issuing a new code.
+     *
+     * @param request email address for passwordless login
+     */
     public void requestCode(EmailLoginCodeRequest request) {
         String email = normalizeEmail(request.email());
 
-        /*
-         * The cooldown is always set, even for non-existing accounts.
-         * This prevents the endpoint from revealing whether an email exists in the database.
-         */
         boolean canSendCode = Boolean.TRUE.equals(
                 stringRedisTemplate.opsForValue().setIfAbsent(
                         buildCooldownKey(email),
@@ -81,7 +85,7 @@ public class EmailLoginCodeService {
                 CODE_TTL
         );
 
-        stringRedisTemplate.delete(buildAttemptsKey(email));
+        stringRedisTemplate.delete(buildVerificationAttemptsKey(email));
 
         int expirationMinutes = (int) CODE_TTL.toMinutes();
 
@@ -93,11 +97,19 @@ public class EmailLoginCodeService {
         );
     }
 
+    /**
+     * Consumes a matching code once. An unavailable attempt count is treated as
+     * exceeding the limit, while Valkey exceptions propagate without a retry.
+     *
+     * @param request email address and submitted code
+     * @return the authenticated account and its access token
+     * @throws InvalidEmailLoginCodeException if verification fails or the attempt limit is exceeded
+     */
     public AuthResult verifyCode(EmailLoginCodeVerifyRequest request) {
         String email = normalizeEmail(request.email());
 
         String codeKey = buildCodeKey(email);
-        String attemptsKey = buildAttemptsKey(email);
+        String verificationAttemptsKey = buildVerificationAttemptsKey(email);
 
         String storedCodeHash = stringRedisTemplate.opsForValue().get(codeKey);
 
@@ -105,10 +117,10 @@ public class EmailLoginCodeService {
             throw invalidCodeException();
         }
 
-        long attempts = incrementAttempts(attemptsKey);
+        Long verificationAttemptCount = fixedWindowCounter.increment(verificationAttemptsKey, ATTEMPTS_TTL);
 
-        if (attempts > MAX_VERIFY_ATTEMPTS) {
-            stringRedisTemplate.delete(List.of(codeKey, attemptsKey));
+        if (verificationAttemptCount == null || verificationAttemptCount > MAX_VERIFY_ATTEMPTS) {
+            stringRedisTemplate.delete(List.of(codeKey, verificationAttemptsKey));
             throw invalidCodeException();
         }
 
@@ -116,19 +128,14 @@ public class EmailLoginCodeService {
             throw invalidCodeException();
         }
 
-        /*
-         * The code is removed after successful verification.
-         * delete(...) returns true only if the key actually existed.
-         * This ensures that if two valid requests are sent at the same time,
-         * only the first one can consume the code.
-         */
+        // Only the request that deletes the code may complete login.
         boolean codeConsumed = Boolean.TRUE.equals(stringRedisTemplate.delete(codeKey));
 
         if (!codeConsumed) {
             throw invalidCodeException();
         }
 
-        stringRedisTemplate.delete(attemptsKey);
+        stringRedisTemplate.delete(verificationAttemptsKey);
 
         User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(this::invalidCodeException);
@@ -136,20 +143,6 @@ public class EmailLoginCodeService {
         String accessToken = jwtService.generateAccessToken(UserPrincipal.from(user));
 
         return new AuthResult(accessToken, user);
-    }
-
-    private long incrementAttempts(String attemptsKey) {
-        Long attempts = stringRedisTemplate.opsForValue().increment(attemptsKey);
-
-        if (attempts == null) {
-            return MAX_VERIFY_ATTEMPTS + 1L;
-        }
-
-        if (attempts == 1L) {
-            stringRedisTemplate.expire(attemptsKey, ATTEMPTS_TTL);
-        }
-
-        return attempts;
     }
 
     private String generateCode() {
@@ -164,7 +157,8 @@ public class EmailLoginCodeService {
         return CODE_KEY_PREFIX + hashEmail(email);
     }
 
-    private String buildAttemptsKey(String email) {
+    /** Uses the normalized email hash to keep the address out of the counter key. */
+    private String buildVerificationAttemptsKey(String email) {
         return ATTEMPTS_KEY_PREFIX + hashEmail(email);
     }
 

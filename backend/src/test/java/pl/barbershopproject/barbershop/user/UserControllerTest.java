@@ -7,7 +7,6 @@ import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAu
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -21,6 +20,7 @@ import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.UserTestEntities;
+import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
@@ -53,7 +53,7 @@ class UserControllerTest {
     private JwtAuthFilter jwtAuthFilter;
 
     @MockitoBean
-    private StringRedisTemplate stringRedisTemplate;
+    private FixedWindowCounter fixedWindowCounter;
 
     @Autowired
     private ObjectMapper objectMapper;

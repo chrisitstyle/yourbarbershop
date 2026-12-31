@@ -6,7 +6,6 @@ import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAu
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -16,6 +15,7 @@ import pl.barbershopproject.barbershop.auth.oauth2.OAuth2LoginSuccessHandler;
 import pl.barbershopproject.barbershop.config.JwtAuthFilter;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
+import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.mockito.ArgumentMatchers.anyString;
@@ -46,7 +46,7 @@ class EmailControllerTest {
     @MockitoBean
     private OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
     @MockitoBean
-    private StringRedisTemplate stringRedisTemplate;
+    private FixedWindowCounter fixedWindowCounter;
 
     @Test
     void sendEmail_ReturnsOk_WhenServiceSucceeds() throws Exception {

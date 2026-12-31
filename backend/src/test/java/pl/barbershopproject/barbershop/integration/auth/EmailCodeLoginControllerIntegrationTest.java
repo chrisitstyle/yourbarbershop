@@ -123,8 +123,8 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
                 .orElseThrow();
 
         String codeKey = buildCodeKey(EXISTING_EMAIL);
-        String attemptsKey = buildAttemptsKey(EXISTING_EMAIL);
-        stringRedisTemplate.opsForValue().set(attemptsKey, "1", Duration.ofMinutes(10));
+        String verificationAttemptsKey = buildVerificationAttemptsKey(EXISTING_EMAIL);
+        stringRedisTemplate.opsForValue().set(verificationAttemptsKey, "1", Duration.ofMinutes(10));
 
         stringRedisTemplate.opsForValue().set(
                 codeKey,
@@ -147,7 +147,56 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(cookie().httpOnly("refresh_token", true));
 
         assertNull(stringRedisTemplate.opsForValue().get(codeKey));
-        assertNull(stringRedisTemplate.opsForValue().get(attemptsKey));
+        assertNull(stringRedisTemplate.opsForValue().get(verificationAttemptsKey));
+    }
+
+    @Test
+    void acceptsCorrectCodeOnFifthAttempt() throws Exception {
+        String codeKey = buildCodeKey(EXISTING_EMAIL);
+        String verificationAttemptsKey = buildVerificationAttemptsKey(EXISTING_EMAIL);
+        stringRedisTemplate.opsForValue().set(codeKey, Objects.requireNonNull(passwordEncoder.encode(VALID_CODE)),
+                Duration.ofMinutes(10));
+        stringRedisTemplate.opsForValue().set(verificationAttemptsKey, "4", Duration.ofMinutes(10));
+
+        ObjectNode request = createEmailCodeVerifyRequest(EXISTING_EMAIL, VALID_CODE);
+        mockMvc.perform(post("/login/email-code/verify")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+
+        assertNull(stringRedisTemplate.opsForValue().get(codeKey));
+        assertNull(stringRedisTemplate.opsForValue().get(verificationAttemptsKey));
+        verifyRejectedCode(VALID_CODE);
+    }
+
+    @Test
+    void repairsMissingExpirationOnFifthAttemptAndRejectsTheSixthEvenWithTheRightCode() throws Exception {
+        String codeKey = buildCodeKey(EXISTING_EMAIL);
+        String verificationAttemptsKey = buildVerificationAttemptsKey(EXISTING_EMAIL);
+        stringRedisTemplate.opsForValue().set(codeKey, Objects.requireNonNull(passwordEncoder.encode(VALID_CODE)),
+                Duration.ofMinutes(10));
+        stringRedisTemplate.opsForValue().set(verificationAttemptsKey, "4");
+        assertEquals(-1L, stringRedisTemplate.getExpire(verificationAttemptsKey));
+
+        verifyRejectedCode("000000");
+        assertEquals("5", stringRedisTemplate.opsForValue().get(verificationAttemptsKey));
+        assertRemainingTtl(stringRedisTemplate, verificationAttemptsKey, Duration.ofMinutes(10));
+
+        verifyRejectedCode(VALID_CODE);
+        assertNull(stringRedisTemplate.opsForValue().get(codeKey));
+        assertNull(stringRedisTemplate.opsForValue().get(verificationAttemptsKey));
+    }
+
+    private void verifyRejectedCode(String code) throws Exception {
+        ObjectNode request = createEmailCodeVerifyRequest(EXISTING_EMAIL, code);
+        mockMvc.perform(post("/login/email-code/verify")
+                        .header("Origin", TrustedFrontend.PRODUCTION.origin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid or expired login code"));
     }
 
     @DisplayName("Should return unauthorized when email login code is invalid")
@@ -173,9 +222,9 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.message").value("Invalid or expired login code"))
                 .andExpect(jsonPath("$.status").value("UNAUTHORIZED"));
 
-        String attemptsKey = buildAttemptsKey(EXISTING_EMAIL);
-        assertEquals("1", stringRedisTemplate.opsForValue().get(attemptsKey));
-        assertRemainingTtl(stringRedisTemplate, attemptsKey, Duration.ofMinutes(10));
+        String verificationAttemptsKey = buildVerificationAttemptsKey(EXISTING_EMAIL);
+        assertEquals("1", stringRedisTemplate.opsForValue().get(verificationAttemptsKey));
+        assertRemainingTtl(stringRedisTemplate, verificationAttemptsKey, Duration.ofMinutes(10));
     }
 
     @DisplayName("Should return unauthorized when email login code does not exist")
@@ -224,7 +273,7 @@ class EmailCodeLoginControllerIntegrationTest extends BaseIntegrationTest {
         return CODE_KEY_PREFIX + sha256Hex(normalizeEmail(email));
     }
 
-    private String buildAttemptsKey(String email) {
+    private String buildVerificationAttemptsKey(String email) {
         return ATTEMPTS_KEY_PREFIX + sha256Hex(normalizeEmail(email));
     }
 
