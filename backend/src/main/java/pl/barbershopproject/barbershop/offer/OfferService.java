@@ -10,13 +10,14 @@ import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
-import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
-import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferCreationRequestDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferUpdateRequestDTO;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 
 import java.math.BigDecimal;
 import java.util.List;
 
+import static pl.barbershopproject.barbershop.offer.validation.OfferConstraints.*;
 import static pl.barbershopproject.barbershop.utils.SecurityUtils.getActorEmailSafely;
 
 @Service
@@ -27,13 +28,16 @@ class OfferService implements OfferQuery {
     private final ApplicationEventPublisher eventPublisher;
     private final AuditDetailsFactory auditDetails;
 
+    /** Creates a validated offer, applying catalogue defaults to omitted timing fields. */
     @CacheEvict(value = "offers", allEntries = true)
-    public Offer addOffer(OfferCreationDTO offerCreationDTO) {
+    public Offer addOffer(OfferCreationRequestDTO creationRequest) {
         Offer offer = Offer.builder()
-                .kind(offerCreationDTO.kind())
-                .cost(offerCreationDTO.cost())
-                .durationMinutes(offerCreationDTO.durationMinutes() == null ? 30 : offerCreationDTO.durationMinutes().intValueExact())
-                .bufferMinutes(offerCreationDTO.bufferMinutes() == null ? 0 : offerCreationDTO.bufferMinutes().intValueExact())
+                .kind(creationRequest.kind())
+                .cost(creationRequest.cost())
+                .durationMinutes(creationRequest.durationMinutes() == null
+                        ? DEFAULT_DURATION_MINUTES : creationRequest.durationMinutes().intValueExact())
+                .bufferMinutes(creationRequest.bufferMinutes() == null
+                        ? DEFAULT_BUFFER_MINUTES : creationRequest.bufferMinutes().intValueExact())
                 .build();
 
         Offer savedOffer = offerRepository.save(offer);
@@ -71,21 +75,22 @@ class OfferService implements OfferQuery {
                 .orElseThrow(() -> new OfferNotFoundException(idOffer));
     }
 
+    /** Updates only the catalogue entry, retaining omitted timing fields. */
     @Transactional
     @CacheEvict(value = "offers", allEntries = true)
-    public Offer updateOffer(UpdateOfferDTO updatedOffer, Long idOffer) {
+    public Offer updateOffer(OfferUpdateRequestDTO updateRequest, Long idOffer) {
         Offer existingOffer = getRequiredOffer(idOffer);
 
         String oldKind = existingOffer.getKind();
         BigDecimal oldCost = existingOffer.getCost();
 
-        existingOffer.setKind(updatedOffer.kind());
-        existingOffer.setCost(updatedOffer.cost());
-        if (updatedOffer.durationMinutes() != null) {
-            existingOffer.setDurationMinutes(updatedOffer.durationMinutes().intValueExact());
+        existingOffer.setKind(updateRequest.kind());
+        existingOffer.setCost(updateRequest.cost());
+        if (updateRequest.durationMinutes() != null) {
+            existingOffer.setDurationMinutes(updateRequest.durationMinutes().intValueExact());
         }
-        if (updatedOffer.bufferMinutes() != null) {
-            existingOffer.setBufferMinutes(updatedOffer.bufferMinutes().intValueExact());
+        if (updateRequest.bufferMinutes() != null) {
+            existingOffer.setBufferMinutes(updateRequest.bufferMinutes().intValueExact());
         }
 
         Offer savedOffer = offerRepository.save(existingOffer);
@@ -95,7 +100,7 @@ class OfferService implements OfferQuery {
                 ActionType.OFFER_UPDATED,
                 EntityType.OFFER,
                 String.valueOf(idOffer),
-                auditDetails.offerUpdated(oldKind, updatedOffer.kind(), oldCost, updatedOffer.cost())
+                auditDetails.offerUpdated(oldKind, updateRequest.kind(), oldCost, updateRequest.cost())
         ));
 
         return savedOffer;

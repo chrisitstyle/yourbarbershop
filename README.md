@@ -1046,6 +1046,11 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 Public `GET /offers` and `GET /offers/{idOffer}` return both `durationMinutes` and `bufferMinutes`.
 Creating, editing and deleting offers still require administrator access.
+Offer names must be nonblank and contain at most 45 Unicode code points.
+Prices must be between 0.01 and 999.99 PLN inclusive and representable exactly in grosze.
+For example, `12.340` is accepted and `12.345` is rejected without rounding.
+Online payment methods may have separate minimum amounts.
+
 POST and PUT under `/offers` accept both fields. Duration is 5–180 minutes and buffer is 0–30 minutes,
 both in five-minute increments. Legacy creates default to 30/0 and updates retain omitted values.
 The admin form requires explicit duration. Total occupancy is duration plus buffer.

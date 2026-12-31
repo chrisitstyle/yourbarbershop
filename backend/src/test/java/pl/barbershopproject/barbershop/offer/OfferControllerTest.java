@@ -13,8 +13,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import pl.barbershopproject.barbershop.config.JwtAuthFilter;
 import pl.barbershopproject.barbershop.config.JwtService;
-import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
-import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferCreationRequestDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferUpdateRequestDTO;
 import pl.barbershopproject.barbershop.utils.TestClockConfig;
 import pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities;
 import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
@@ -59,19 +59,19 @@ class OfferControllerTest {
     @Test
     void addOffer_ReturnsSavedOffer() throws Exception {
 
-        OfferCreationDTO offerCreationDTO = new OfferCreationDTO(
+        OfferCreationRequestDTO creationRequest = new OfferCreationRequestDTO(
                 "test_kind",
                 BigDecimal.valueOf(120)
         );
 
         Offer savedOffer = OfferTestEntities.createOffer();
 
-        when(offerService.addOffer(any(OfferCreationDTO.class))).thenReturn(savedOffer);
+        when(offerService.addOffer(any(OfferCreationRequestDTO.class))).thenReturn(savedOffer);
 
         // when then
         mockMvc.perform(MockMvcRequestBuilders.post("/offers")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(offerCreationDTO)))
+                        .content(objectMapper.writeValueAsString(creationRequest)))
                 .andExpect(MockMvcResultMatchers.status().isCreated())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.idOffer").value(1L))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.kind").value("test_kind"))
@@ -118,7 +118,7 @@ class OfferControllerTest {
 
     @Test
     void updateOffer_ReturnsUpdatedOffer() throws Exception {
-        UpdateOfferDTO updateOfferDTO = new UpdateOfferDTO(
+        OfferUpdateRequestDTO updateRequest = new OfferUpdateRequestDTO(
                 "updated_kind",
                 BigDecimal.valueOf(120)
         );
@@ -126,13 +126,13 @@ class OfferControllerTest {
         Offer updatedOffer = OfferTestEntities.createOffer();
         updatedOffer.setKind("updated_kind");
 
-        when(offerService.updateOffer(any(UpdateOfferDTO.class), eq(1L)))
+        when(offerService.updateOffer(any(OfferUpdateRequestDTO.class), eq(1L)))
                 .thenReturn(updatedOffer);
 
         // when then
         mockMvc.perform(MockMvcRequestBuilders.put("/offers/1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateOfferDTO)))
+                        .content(objectMapper.writeValueAsString(updateRequest)))
                 .andExpect(MockMvcResultMatchers.status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.idOffer").value(1L))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.kind").value("updated_kind"));
@@ -175,12 +175,12 @@ class OfferControllerTest {
     @Test
     void addOffer_ReturnsBadRequest_WhenIllegalArgumentException() throws Exception {
         // given
-        OfferCreationDTO invalidOffer = new OfferCreationDTO(
+        OfferCreationRequestDTO invalidOffer = new OfferCreationRequestDTO(
                 "invalid_kind",
                 BigDecimal.valueOf(120)
         );
 
-        when(offerService.addOffer(any(OfferCreationDTO.class)))
+        when(offerService.addOffer(any(OfferCreationRequestDTO.class)))
                 .thenThrow(new IllegalArgumentException("Invalid offer data"));
 
         // when then

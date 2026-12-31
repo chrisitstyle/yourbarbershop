@@ -4,12 +4,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
 import org.springframework.cache.interceptor.SimpleKey;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
-import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferUpdateRequestDTO;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -59,8 +60,8 @@ class ValkeyCacheIntegrationTest extends BaseIntegrationTest {
     /** Verifies that updating an offer through the service invalidates both cached representations. */
     @Test
     void shouldCacheOffersForOneDayAndEvictThemOnUpdate() {
-        var offers = requireNonNull(cacheManager.getCache("offers"));
-        var offer = offerRepository.findAll().getFirst();
+        Cache offers = requireNonNull(cacheManager.getCache("offers"));
+        Offer offer = offerRepository.findAll().getFirst();
         Long id = offer.getIdOffer();
         String originalKind = offer.getKind();
         assertThat(offerService.getSingleOffer(id).getKind()).isEqualTo(originalKind);
@@ -75,7 +76,7 @@ class ValkeyCacheIntegrationTest extends BaseIntegrationTest {
         assertThat(offerService.getSingleOffer(id).getKind()).isEqualTo(originalKind);
         assertThat(offerService.getAllOffers().getFirst().getKind()).isEqualTo(originalKind);
 
-        var update = new UpdateOfferDTO("Updated haircut", offer.getCost());
+        OfferUpdateRequestDTO update = new OfferUpdateRequestDTO("Updated haircut", offer.getCost());
         offerService.updateOffer(update, id);
         await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
             assertThat(offers.get(id)).isNull();

@@ -233,6 +233,21 @@ class OrderCacheIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void editingCatalogueOfferPreservesTheEntireBookedSnapshot() throws Exception {
+        warmOrder(PaymentStatus.NIE_WYMAGANA);
+        OrderDTO original = fromDatabase();
+
+        mvc.perform(put("/offers/{id}", offer.getIdOffer()).contentType(APPLICATION_JSON).content("""
+                        {"kind":"New service","cost":12.340,"durationMinutes":90,"bufferMinutes":15}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("New service"));
+
+        assertThat(fromDatabase().offer()).isEqualTo(original.offer());
+        assertViews(original);
+    }
+
+    @Test
     void deletingCatalogueOfferDropsOnlyTheLinkToTheSnapshot() throws Exception {
         warmOrder(PaymentStatus.NIE_WYMAGANA);
         mvc.perform(delete("/offers/{id}", offer.getIdOffer())).andExpect(status().isNoContent());

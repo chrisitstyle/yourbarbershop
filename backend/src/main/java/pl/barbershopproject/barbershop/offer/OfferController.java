@@ -10,8 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
-import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferCreationRequestDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferUpdateRequestDTO;
 
 import java.net.URI;
 import java.util.List;
@@ -24,14 +24,15 @@ class OfferController {
 
     private final OfferService offerService;
 
+    /** Returns the created offer and its location after request validation. */
     @Operation(summary = "Add a new offer", description = "Creates a new service offer. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "201", description = "Offer successfully created")
     @ApiResponse(responseCode = "400", description = "Invalid input data provided")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
     @PostMapping
-    public ResponseEntity<Offer> addOffer(@Valid @RequestBody OfferCreationDTO offerCreationDTO) {
-        Offer savedOffer = offerService.addOffer(offerCreationDTO);
+    public ResponseEntity<Offer> addOffer(@Valid @RequestBody OfferCreationRequestDTO creationRequest) {
+        Offer savedOffer = offerService.addOffer(creationRequest);
 
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
@@ -58,6 +59,7 @@ class OfferController {
         return offerService.getSingleOffer(idOffer);
     }
 
+    /** Returns the updated catalogue entry after request validation. */
     @Operation(summary = "Update an offer", description = "Updates an existing service offer. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "200", description = "Offer successfully updated")
     @ApiResponse(responseCode = "400", description = "Invalid input data provided")
@@ -66,10 +68,10 @@ class OfferController {
     @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
     @PutMapping("/{idOffer}")
     public Offer updateOffer(
-            @Valid @RequestBody UpdateOfferDTO updatedOffer,
+            @Valid @RequestBody OfferUpdateRequestDTO updateRequest,
             @PathVariable Long idOffer
     ) {
-        return offerService.updateOffer(updatedOffer, idOffer);
+        return offerService.updateOffer(updateRequest, idOffer);
     }
 
     @Operation(summary = "Delete an offer", description = "Deletes a service offer from the database. Restricted to ADMIN users.")

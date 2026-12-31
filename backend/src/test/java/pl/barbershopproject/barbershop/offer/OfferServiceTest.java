@@ -8,8 +8,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
-import pl.barbershopproject.barbershop.offer.dto.OfferCreationDTO;
-import pl.barbershopproject.barbershop.offer.dto.UpdateOfferDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferCreationRequestDTO;
+import pl.barbershopproject.barbershop.offer.dto.OfferUpdateRequestDTO;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.utils.testentities.OfferTestEntities;
 import tools.jackson.databind.ObjectMapper;
@@ -43,14 +43,14 @@ class OfferServiceTest {
 
     @Test
     void addOffer_ShouldReturnOffer() {
-        OfferCreationDTO offerCreationDTO = new OfferCreationDTO(
+        OfferCreationRequestDTO creationRequest = new OfferCreationRequestDTO(
                 offer.getKind(),
                 offer.getCost()
         );
 
         when(offerRepository.save(any(Offer.class))).thenReturn(offer);
 
-        Offer savedOffer = offerService.addOffer(offerCreationDTO);
+        Offer savedOffer = offerService.addOffer(creationRequest);
 
         assertNotNull(savedOffer);
         assertEquals(offer.getIdOffer(), savedOffer.getIdOffer());
@@ -58,8 +58,8 @@ class OfferServiceTest {
         assertEquals(offer.getCost(), savedOffer.getCost());
 
         verify(offerRepository, times(1)).save(argThat(saved ->
-                saved.getKind().equals(offerCreationDTO.kind())
-                        && saved.getCost().compareTo(offerCreationDTO.cost()) == 0));
+                saved.getKind().equals(creationRequest.kind())
+                        && saved.getCost().compareTo(creationRequest.cost()) == 0));
 
         verify(eventPublisher, times(1)).publishEvent(any(AuditEvent.class));
     }
@@ -68,16 +68,16 @@ class OfferServiceTest {
     void updatesPreserveSnapshotsAndOmittedTimes() {
         when(offerRepository.findById(1L)).thenReturn(Optional.of(offer));
         when(offerRepository.save(any(Offer.class))).thenAnswer(call -> call.getArgument(0));
-        Offer created = offerService.addOffer(new OfferCreationDTO("Trim", BigDecimal.TEN, BigDecimal.valueOf(35), BigDecimal.valueOf(10)));
+        Offer created = offerService.addOffer(new OfferCreationRequestDTO("Trim", BigDecimal.TEN, BigDecimal.valueOf(35), BigDecimal.valueOf(10)));
         assertEquals(35, created.getDurationMinutes());
         assertEquals(10, created.getBufferMinutes());
 
-        offerService.updateOffer(new UpdateOfferDTO("Trim", BigDecimal.TEN, BigDecimal.valueOf(45), BigDecimal.valueOf(5)), 1L);
+        offerService.updateOffer(new OfferUpdateRequestDTO("Trim", BigDecimal.TEN, BigDecimal.valueOf(45), BigDecimal.valueOf(5)), 1L);
         BookedOffer snapshot = BookedOffer.from(offer);
-        offerService.updateOffer(new UpdateOfferDTO("Combo", BigDecimal.ONE), 1L);
+        offerService.updateOffer(new OfferUpdateRequestDTO("Combo", BigDecimal.ONE), 1L);
         assertEquals(45, offer.getDurationMinutes());
         assertEquals(5, offer.getBufferMinutes());
-        offerService.updateOffer(new UpdateOfferDTO("Combo", BigDecimal.ONE, BigDecimal.valueOf(75), BigDecimal.valueOf(15)), 1L);
+        offerService.updateOffer(new OfferUpdateRequestDTO("Combo", BigDecimal.ONE, BigDecimal.valueOf(75), BigDecimal.valueOf(15)), 1L);
         assertEquals(45, snapshot.getDurationMinutes());
         assertEquals(5, snapshot.getBufferMinutes());
         assertEquals("Trim", snapshot.getName());
@@ -106,7 +106,7 @@ class OfferServiceTest {
 
     @Test
     void updateOffer_ShouldUpdateAndReturnOffer_WhenOfferExists() {
-        UpdateOfferDTO updatedOffer = new UpdateOfferDTO(
+        OfferUpdateRequestDTO updateRequest = new OfferUpdateRequestDTO(
                 "New Kind",
                 new BigDecimal("150.0")
         );
@@ -114,7 +114,7 @@ class OfferServiceTest {
         when(offerRepository.findById(1L)).thenReturn(Optional.of(offer));
         when(offerRepository.save(any(Offer.class))).thenReturn(offer);
 
-        Offer savedOffer = offerService.updateOffer(updatedOffer, 1L);
+        Offer savedOffer = offerService.updateOffer(updateRequest, 1L);
 
         assertNotNull(savedOffer);
         assertEquals("New Kind", savedOffer.getKind());
@@ -127,14 +127,14 @@ class OfferServiceTest {
 
     @Test
     void updateOffer_ShouldThrowException_WhenOfferDoesNotExist() {
-        UpdateOfferDTO updatedOffer = new UpdateOfferDTO(
+        OfferUpdateRequestDTO updateRequest = new OfferUpdateRequestDTO(
                 "New Kind",
                 new BigDecimal("150.0")
         );
 
         when(offerRepository.findById(1L)).thenReturn(Optional.empty());
 
-        assertThrows(OfferNotFoundException.class, () -> offerService.updateOffer(updatedOffer, 1L));
+        assertThrows(OfferNotFoundException.class, () -> offerService.updateOffer(updateRequest, 1L));
 
         verify(offerRepository, times(1)).findById(1L);
         verify(offerRepository, never()).save(any(Offer.class));
