@@ -32,7 +32,8 @@ import java.time.LocalDate;
 public class AdminAppointmentCalendarController {
     private final AppointmentCalendarService calendarService;
 
-    @Operation(summary = "Read the salon calendar for a half-open range of up to 42 days")
+    @Operation(summary = "Get the salon calendar for up to 42 days",
+            description = "The start date is inclusive and the end date is exclusive.")
     @GetMapping("/admin/appointments/calendar")
     public ResponseEntity<AppointmentCalendarResponse> calendar(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -42,6 +43,8 @@ public class AdminAppointmentCalendarController {
                 .body(calendarService.getCalendar(from, to));
     }
 
+    @Operation(summary = "Search the appointment calendar",
+            description = "Returns matching appointments and a separate list of service names for the calendar filters.")
     @PostMapping("/admin/appointments/calendar/search")
     public ResponseEntity<AppointmentCalendarSearchResponse> search(
             @Valid @RequestBody AppointmentCalendarSearchRequest request) {
@@ -49,6 +52,8 @@ public class AdminAppointmentCalendarController {
                 .body(calendarService.searchAppointments(request));
     }
 
+    @Operation(summary = "Get appointment details",
+            description = "Use both the order type and ID because registered and guest orders can share an ID.")
     @GetMapping("/admin/appointments/calendar/{type}/{id}")
     public ResponseEntity<AppointmentCalendarDetailsResponse> details(@PathVariable String type, @PathVariable long id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

@@ -9,7 +9,7 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
 import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
 
 /** Administrative account creation. Email format validation applies only to incoming requests. */
-@Schema(description = "Data transfer object for creating a new user profile by an admin")
+@Schema(description = "User account creation request for administrators")
 public record UserCreationDTO(
         @Schema(description = "User's first name", example = "John")
         @NotBlank String firstname,

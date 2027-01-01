@@ -6,16 +6,17 @@ import pl.barbershopproject.barbershop.audit.enums.EntityType;
 
 import java.time.OffsetDateTime;
 
-@Schema(description = "Data Transfer Object representing an audit log entry")
+@Schema(description = "Audit log entry")
 public record AuditLogDTO(
 
         @Schema(description = "Unique audit log identifier", example = "1")
         Long id,
 
-        @Schema(description = "Timestamp when the audit action occurred", example = "2026-07-27T20:15:30Z")
+        @Schema(description = "Timestamp when the audit action occurred", example = "2027-07-27T20:15:30Z")
         OffsetDateTime timestamp,
 
-        @Schema(description = "Email of the user who performed the action, or SYSTEM", example = "admin@barbershop.pl")
+        @Schema(description = "Email address of the user who performed the action, or SYSTEM",
+                example = "admin@barbershop.pl")
         String actorEmail,
 
         @Schema(description = "Specific action type performed", example = "ORDER_CREATED")

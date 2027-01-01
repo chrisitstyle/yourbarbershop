@@ -11,7 +11,7 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
 /**
  * Request body used to start passwordless login with a one-time email code.
  */
-@Schema(description = "Request payload for requesting a one-time login code via email")
+@Schema(description = "Request for a one-time login code by email")
 public record EmailLoginCodeRequest(
         @Schema(description = "Email address associated with the account", example = "john.doe@example.com",
                 maxLength = MAX_EMAIL_LENGTH)

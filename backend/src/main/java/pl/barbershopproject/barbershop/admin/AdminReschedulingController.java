@@ -45,9 +45,9 @@ class AdminReschedulingController {
      * @param includeNext also search for the nearest alternative
      * @return candidate starts and optionally the nearest start within 90 days and the booking horizon
      */
-    @Operation(summary = "Preview replacement starts for an existing visit",
+    @Operation(summary = "Preview available times for rescheduling an appointment",
             description = "Every requested day must be within the booking horizon. The range end is exclusive.")
-    @ApiResponse(responseCode = "200", description = "Replacement starts")
+    @ApiResponse(responseCode = "200", description = "Available appointment times for rescheduling")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/availability")
     public ResponseEntity<AppointmentMoveAvailabilityResponse> availability(
@@ -80,8 +80,8 @@ class AdminReschedulingController {
      * @param adminPrincipal authenticated administrator
      * @return the original result of the move, including on replay
      */
-    @Operation(summary = "Reschedule a visit without changing its service or payment")
-    @ApiResponse(responseCode = "200", description = "Rescheduled visit or original replay result")
+    @Operation(summary = "Reschedule an appointment without changing the service or payment")
+    @ApiResponse(responseCode = "200", description = "Rescheduled appointment or the original result on replay")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
     public ResponseEntity<AdminReschedulingResponse> move(

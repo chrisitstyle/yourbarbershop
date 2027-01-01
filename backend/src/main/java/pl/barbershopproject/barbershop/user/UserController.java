@@ -22,7 +22,7 @@ public class UserController {
 
     private final UserService userService;
 
-    @Operation(summary = "Add a new user (e.g., by an administrator)")
+    @Operation(summary = "Create a user account as an administrator")
     @ApiResponse(responseCode = "201", description = "User created")
     @ApiResponse(responseCode = "400", description = "Invalid input data")
     @ApiResponse(responseCode = "422", description = "Email already exists in the system")
@@ -56,7 +56,7 @@ public class UserController {
         return userService.getAllUsers();
     }
 
-    @Operation(summary = "Get specific user data by ID")
+    @Operation(summary = "Get a user by ID")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved user data")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to view this user")

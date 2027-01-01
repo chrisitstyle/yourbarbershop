@@ -147,7 +147,8 @@ public class AdminCheckoutIncidentController {
      */
     @PostMapping("/{id}/confirm-absence")
     @Operation(operationId = "confirmAbsence",
-            summary = "Record Stripe Support confirmation that no payable session or charge exists; minimum wait 48h")
+            summary = "Confirm the absence of a payable Stripe session or charge",
+            description = "Requires confirmation from Stripe Support and a minimum wait of 48 hours.")
     public void confirmAbsence(
             @PathVariable("id") long paymentId,
             @Valid @RequestBody AdminCheckoutAbsenceConfirmationRequestDTO request,

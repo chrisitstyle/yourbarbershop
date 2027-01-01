@@ -33,7 +33,8 @@ public class GuestOrderController {
      * Creates a visit through December 31 of next year in Europe/Warsaw, inclusive, or replays a matching request.
      * Only new online bookings require at least the configured checkout hold before the visit starts.
      */
-    @Operation(summary = "Create a guest order/reservation", description = "Allows unauthenticated users to create a new appointment reservation. Publicly accessible.")
+    @Operation(summary = "Book an appointment as a guest",
+            description = "Creates a guest order without requiring a user account.")
     @ApiResponse(responseCode = "201", description = "Guest order successfully created")
     @ApiResponse(responseCode = "400", description = "Invalid payload, visit after December 31 of next year in Europe/Warsaw, "
             + "or insufficient time for the configured online checkout hold (ONLINE_PAYMENT_UNAVAILABLE)")
@@ -66,13 +67,14 @@ public class GuestOrderController {
         return ResponseEntity.created(location).body(addedGuestOrder);
     }
 
-    @Operation(summary = "Get all guest orders", description = "Retrieves a list of all guest orders with optional orderStatus filtering. Restricted to ADMIN users.")
+    @Operation(summary = "Get all guest orders",
+            description = "Administrators can filter guest orders by status using the exact enum value.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of guest orders")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
     @GetMapping
     public List<GuestOrderDTO> getAllGuestOrders(
-            @Parameter(description = "Optional orderStatus filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
+            @Parameter(description = "Optional order status filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
             @RequestParam(required = false) OrderStatus orderStatus
     ) {
         return orderStatus != null
@@ -80,7 +82,8 @@ public class GuestOrderController {
                 : guestOrderService.getAllGuestOrders();
     }
 
-    @Operation(summary = "Get guest order details by ID", description = "Retrieves details of a specific guest order. Restricted to ADMIN users.")
+    @Operation(summary = "Get guest order details by ID",
+            description = "Retrieves details of a specific guest order. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved guest order details")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
@@ -91,12 +94,13 @@ public class GuestOrderController {
     }
 
     /** Only a changed start must fall within the current horizon. Existing later starts may be retained. */
-    @Operation(summary = "Update an existing guest order", description = "Updates guest order details or visit orderStatus. Restricted to ADMIN users.")
+    @Operation(summary = "Update an existing guest order",
+            description = "Administrators can update guest details, the service, the appointment time or the order status.")
     @ApiResponse(responseCode = "200", description = "Guest order successfully updated")
     @ApiResponse(responseCode = "400", description = "Invalid payload or changed start after December 31 of next year in Europe/Warsaw")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
-    @ApiResponse(responseCode = "404", description = "Guest order or Offer not found")
+    @ApiResponse(responseCode = "404", description = "Guest order or offer not found")
     @ApiResponse(responseCode = "409", description = "Conflict - Appointment slot is taken or the modification is not allowed by the current order or payment state")
     @PutMapping("/{idGuestOrder}")
     public GuestOrderDTO updateGuestOrder(
@@ -106,7 +110,8 @@ public class GuestOrderController {
         return guestOrderService.updateGuestOrder(updatedGuestOrder, idGuestOrder);
     }
 
-    @Operation(summary = "Delete a guest order", description = "Deletes a guest order from the database and releases any reserved slot. Restricted to ADMIN users.")
+    @Operation(summary = "Delete a guest order",
+            description = "Deletes a guest order from the database and releases any reserved slot. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "204", description = "Guest order successfully deleted")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")

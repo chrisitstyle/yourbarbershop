@@ -26,7 +26,7 @@ public record ErrorDTO(
         @JsonFormat(shape = JsonFormat.Shape.STRING)
         String status,
 
-        @Schema(description = "Exact timestamp when the error occurred", example = "2026-07-24T20:15:00")
+        @Schema(description = "Exact timestamp when the error occurred", example = "2027-07-24T20:15:00")
         LocalDateTime timestamp,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         String code

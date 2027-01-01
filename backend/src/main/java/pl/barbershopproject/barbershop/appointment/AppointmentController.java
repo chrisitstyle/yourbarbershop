@@ -32,7 +32,7 @@ public class AppointmentController {
      * @throws IllegalArgumentException for an unsupported month or nearest-start request
      * @throws OfferNotFoundException if the service does not exist
      */
-    @Operation(summary = "Monthly public availability summary for one service",
+    @Operation(summary = "Get monthly appointment availability for a service",
             description = "From the current salon month through December of next year, inclusive. "
                     + "The optional nearest-start search covers up to 90 days including today.")
     @ApiResponse(responseCode = "200", description = "Daily availability counts and statuses")
@@ -54,9 +54,10 @@ public class AppointmentController {
      * @throws IllegalArgumentException for a past day or a day beyond the booking horizon
      * @throws OfferNotFoundException if the service does not exist
      */
-    @Operation(summary = "List salon-local starts for a service. Availability is rechecked when booking.",
-            description = "Available through December 31 of next year in Europe/Warsaw, inclusive.")
-    @ApiResponse(responseCode = "200", description = "Public quarter-hour starts")
+    @Operation(summary = "List available appointment times for a service",
+            description = "Times are shown in Europe/Warsaw through December 31 of next year, inclusive. "
+                    + "Availability is checked again at booking.")
+    @ApiResponse(responseCode = "200", description = "Available appointment times at 15-minute intervals")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/appointments/availability")
     public AppointmentAvailabilityResponse availability(

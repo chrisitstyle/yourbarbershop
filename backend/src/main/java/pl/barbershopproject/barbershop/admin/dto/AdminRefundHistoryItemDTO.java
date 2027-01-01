@@ -45,12 +45,12 @@ public record AdminRefundHistoryItemDTO(
         @Schema(description = "Current refund lifecycle status", example = "SUCCEEDED")
         RefundStatus status,
 
-        @Schema(description = "Timestamp when the refund was requested", example = "2026-11-05T14:30:00Z")
+        @Schema(description = "Timestamp when the refund was requested", example = "2027-11-05T14:30:00Z")
         Instant requestedAt,
 
         @Schema(description = "Timestamp when a terminal refund outcome "
                         + "was recorded. May be null",
-                example = "2026-11-05T14:31:00Z",
+                example = "2027-11-05T14:31:00Z",
                 nullable = true)
         Instant completedAt,
         @Schema(description = "Original late capture incident, when applicable", nullable = true)

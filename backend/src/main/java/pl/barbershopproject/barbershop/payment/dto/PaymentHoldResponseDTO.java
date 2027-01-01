@@ -13,6 +13,6 @@ import java.time.Instant;
 @Schema(name = "HoldDuration", description = "Minimum lead time for a new online booking, independent of Stripe session expiry")
 public record PaymentHoldResponseDTO(
         @Schema(description = "Required lead time in seconds, inclusive") long seconds,
-        @Schema(description = "Server time in UTC", example = "2026-01-16T12:00:00Z") Instant serverTime
+        @Schema(description = "Server time in UTC", example = "2027-01-16T12:00:00Z") Instant serverTime
 ) {
 }

@@ -6,16 +6,16 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
 
-@Schema(description = "Payload for updating an existing user order")
+@Schema(description = "Order update for a registered customer")
 public record OrderUpdatedRequestDTO(
         @Schema(description = "ID of the service offer", example = "2")
         Long idOffer,
 
-        @Schema(description = "Updated visit date and time", example = "2026-08-16T11:30:00")
+        @Schema(description = "New appointment time in Europe/Warsaw", example = "2027-08-18T11:30:00")
         @NotNull(message = "Data wizyty jest wymagana")
         LocalDateTime visitDate,
 
-        @Schema(description = "Updated order orderStatus", example = "ZAKONCZONE")
+        @Schema(description = "Updated order status", example = "ZREALIZOWANE")
         OrderStatus orderStatus,
         @NotNull Long expectedVersion
 ) {

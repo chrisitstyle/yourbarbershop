@@ -27,7 +27,7 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
  * @param visitDate salon-local appointment start
  * @param paymentMethod selected payment method
  */
-@Schema(description = "Payload for creating a reservation without an existing account (guest mode)")
+@Schema(description = "Guest appointment booking request")
 public record GuestOrderCreationDTO(
         @Schema(description = "Guest's first name", example = "Jan",
                 maxLength = MAX_FIRST_NAME_LENGTH)
@@ -58,7 +58,7 @@ public record GuestOrderCreationDTO(
         @NotNull(message = "ID oferty jest wymagane")
         Long idOffer,
 
-        @Schema(description = "Scheduled appointment date and time", example = "2026-08-15T14:30:00")
+        @Schema(description = "Scheduled appointment time in Europe/Warsaw", example = "2027-08-17T14:30:00")
         @NotNull(message = "Data wizyty jest wymagana")
         @Future(message = "Data wizyty musi być w przyszłości")
         LocalDateTime visitDate,

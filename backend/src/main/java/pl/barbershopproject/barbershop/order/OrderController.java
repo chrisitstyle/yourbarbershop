@@ -35,7 +35,7 @@ class OrderController {
      * Creates a visit through December 31 of next year in Europe/Warsaw, inclusive, or replays a matching request.
      * Only new online bookings require at least the configured checkout hold before the visit starts.
      */
-    @Operation(summary = "Create a new order/reservation by the user")
+    @Operation(summary = "Book an appointment as a registered customer")
     @ApiResponse(responseCode = "201", description = "Order successfully created")
     @ApiResponse(responseCode = "400", description = "Invalid payload, visit after December 31 of next year in Europe/Warsaw, "
             + "or insufficient time for the configured online checkout hold (ONLINE_PAYMENT_UNAVAILABLE)")
@@ -70,14 +70,15 @@ class OrderController {
      * @return registered orders matching the requested filter
      * @throws InvalidOrderStatusException if the non-empty filter is not a status name
      */
-    @Operation(summary = "Get all orders", description = "Results can be filtered using the optional 'orderStatus' parameter")
+    @Operation(summary = "Get all orders",
+            description = "Filters orders by status, ignoring case. Omit the filter or leave it empty to list all orders.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of orders")
-    @ApiResponse(responseCode = "400", description = "Invalid orderStatus filter value")
+    @ApiResponse(responseCode = "400", description = "Invalid order status filter")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to view orders")
     @GetMapping
     public List<OrderDTO> getAllOrders(
-            @Parameter(description = "Optional orderStatus filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
+            @Parameter(description = "Optional order status filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
             @RequestParam(required = false) String orderStatus
     ) {
         if (orderStatus == null || orderStatus.isEmpty()) {
@@ -111,12 +112,12 @@ class OrderController {
     }
 
     /** Only a changed start must fall within the current horizon. Existing later starts may be retained. */
-    @Operation(summary = "Update an existing order (e.g., by an administrator)")
+    @Operation(summary = "Update an order")
     @ApiResponse(responseCode = "200", description = "Order successfully updated")
     @ApiResponse(responseCode = "400", description = "Invalid payload or changed start after December 31 of next year in Europe/Warsaw")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to update this order")
-    @ApiResponse(responseCode = "404", description = "Order or Offer not found")
+    @ApiResponse(responseCode = "404", description = "Order or offer not found")
     @ApiResponse(responseCode = "409", description = "Conflict - Appointment slot is taken or the modification is not allowed by the current order or payment state")
     @PutMapping("/{idOrder}")
     public OrderDTO updateOrder(
@@ -126,7 +127,7 @@ class OrderController {
         return orderService.updateOrder(updatedOrder, idOrder);
     }
 
-    @Operation(summary = "Delete an order from the database (or cancel it)")
+    @Operation(summary = "Delete an order")
     @ApiResponse(responseCode = "204", description = "Order successfully deleted")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to delete this order")

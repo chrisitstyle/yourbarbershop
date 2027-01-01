@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
 
-@Schema(description = "Complete details of a guest reservation")
+@Schema(description = "Guest order details")
 public record GuestOrderDTO(
         @Schema(description = "Unique guest order ID", example = "15")
         Long idGuestOrder,
@@ -28,16 +28,16 @@ public record GuestOrderDTO(
                 maxLength = MAX_EMAIL_LENGTH)
         String email,
 
-        @Schema(description = "Reserved service offer details")
+        @Schema(description = "Service details recorded at booking")
         BookedOfferDTO offer,
 
-        @Schema(description = "Timestamp when the order was placed", example = "2026-07-21T09:15:00")
+        @Schema(description = "Timestamp when the order was placed", example = "2027-07-21T09:15:00")
         LocalDateTime orderDate,
 
-        @Schema(description = "Scheduled visit date and time", example = "2026-08-15T14:30:00")
+        @Schema(description = "Scheduled appointment time in Europe/Warsaw", example = "2027-08-17T14:30:00")
         LocalDateTime visitDate,
 
-        @Schema(description = "Status of the reservation", example = "NOWE")
+        @Schema(description = "Order status", example = "NOWE")
         OrderStatus orderStatus,
 
         @Schema(description = "Selected payment method", example = "KARTA_ONLINE")

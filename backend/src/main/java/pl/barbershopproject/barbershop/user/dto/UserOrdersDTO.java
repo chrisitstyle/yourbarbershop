@@ -13,22 +13,22 @@ public record UserOrdersDTO(
         @Schema(description = "Unique order ID", example = "10")
         Long idOrder,
 
-        @Schema(description = "Reserved service offer")
+        @Schema(description = "Service details recorded at booking")
         BookedOfferDTO offer,
 
-        @Schema(description = "Timestamp when the order was placed", example = "2026-07-20T12:00:00")
+        @Schema(description = "Timestamp when the order was placed", example = "2027-07-20T12:00:00")
         LocalDateTime orderDate,
 
-        @Schema(description = "Scheduled visit date and time", example = "2026-08-15T10:00:00")
+        @Schema(description = "Scheduled appointment time in Europe/Warsaw", example = "2027-08-17T10:00:00")
         LocalDateTime visitDate,
 
-        @Schema(description = "OrderStatus of the reservation", example = "NOWE")
+        @Schema(description = "Order status", example = "NOWE")
         OrderStatus orderStatus,
 
         @Schema(description = "Payment method", example = "KARTA_ONLINE")
         PaymentMethod paymentMethod,
 
-        @Schema(description = "Payment orderStatus", example = "OPLACONA")
+        @Schema(description = "Payment status", example = "OPLACONA")
         PaymentStatus paymentStatus
 ) {
 }

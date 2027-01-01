@@ -42,7 +42,7 @@ class OfferController {
         return ResponseEntity.created(location).body(savedOffer);
     }
 
-    @Operation(summary = "Get all offers", description = "Retrieves a list of all active service offers. Publicly accessible.")
+    @Operation(summary = "Get all offers", description = "Lists the offers in the service catalog. No sign-in is required.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of offers")
     @SecurityRequirements()
     @GetMapping

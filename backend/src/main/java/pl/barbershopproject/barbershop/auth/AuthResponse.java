@@ -3,9 +3,9 @@ package pl.barbershopproject.barbershop.auth;
 import io.swagger.v3.oas.annotations.media.Schema;
 import pl.barbershopproject.barbershop.user.Role;
 
-@Schema(description = "Response payload containing authentication tokens and basic user info")
+@Schema(description = "Access token and authenticated user details")
 public record AuthResponse(
-        @Schema(description = "JWT Access Token used for bearer authentication", example = "eyJhbGciOiJIUzI1NiJ9...")
+        @Schema(description = "JWT access token for bearer authentication", example = "eyJhbGciOiJIUzI1NiJ9...")
         String accessToken,
 
         @Schema(description = "Unique identifier of the authenticated user", example = "1")

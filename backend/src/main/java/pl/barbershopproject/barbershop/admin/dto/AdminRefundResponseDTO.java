@@ -37,13 +37,13 @@ public record AdminRefundResponseDTO(
         @Schema(description = "ISO 4217 currency code", example = "PLN")
         String currency,
 
-        @Schema(description = "Timestamp when the refund was requested", example = "2026-11-05T14:30:00Z")
+        @Schema(description = "Timestamp when the refund was requested", example = "2027-11-05T14:30:00Z")
         Instant requestedAt,
 
         @Schema(
                 description = "Timestamp when a terminal refund "
                         + "outcome was recorded. May be null",
-                example = "2026-11-05T14:31:00Z",
+                example = "2027-11-05T14:31:00Z",
                 nullable = true)
         Instant completedAt,
 

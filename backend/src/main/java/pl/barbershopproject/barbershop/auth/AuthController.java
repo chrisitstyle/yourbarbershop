@@ -39,7 +39,7 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Successfully registered")
     @ApiResponse(responseCode = "400", description = "Invalid registration data")
     @ApiResponse(responseCode = "422", description = "Email already exists in the system")
-    @ApiResponse(responseCode = "429", description = "Too many requests (Rate Limit)")
+    @ApiResponse(responseCode = "429", description = "Too many requests")
     @SecurityRequirements()
     @RateLimited(limit = 3, timeWindowSeconds = 3600)
     @PostMapping("/register")
@@ -52,7 +52,7 @@ public class AuthController {
         return issueLoginResponse(result, servletRequest, servletResponse);
     }
 
-    @Operation(summary = "User login")
+    @Operation(summary = "Log in with an email address and password")
     @ApiResponse(responseCode = "200", description = "Successfully logged in")
     @ApiResponse(responseCode = "401", description = "Invalid email or password")
     @SecurityRequirements()
@@ -80,7 +80,7 @@ public class AuthController {
         );
     }
 
-    @Operation(summary = "Verify one-time code and login")
+    @Operation(summary = "Verify a one-time code and log in")
     @SecurityRequirements()
     @RateLimited(timeWindowSeconds = 900)
     @PostMapping("/login/email-code/verify")
@@ -93,7 +93,7 @@ public class AuthController {
         return issueLoginResponse(result, servletRequest, servletResponse);
     }
 
-    @Operation(summary = "Refresh access token", description = "Requires a valid refresh token cookie")
+    @Operation(summary = "Refresh the access token", description = "Requires a valid refresh token cookie.")
     @SecurityRequirements()
     @PostMapping("/auth/refresh")
     public ResponseEntity<AuthResponse> refresh(
@@ -121,7 +121,7 @@ public class AuthController {
         );
     }
 
-    @Operation(summary = "Logout user", description = "Revokes refresh token and clears the cookie")
+    @Operation(summary = "Log out", description = "Revokes the refresh token and clears its cookie.")
     @PostMapping("/auth/logout")
     public ResponseEntity<Void> logout(
             HttpServletResponse response,
@@ -137,7 +137,7 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Request password reset")
+    @Operation(summary = "Request a password reset")
     @SecurityRequirements()
     @RateLimited(limit = 3, timeWindowSeconds = 900)
     @PostMapping("/forgot-password")

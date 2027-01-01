@@ -1,6 +1,7 @@
 package pl.barbershopproject.barbershop.admin;
 
 import io.jsonwebtoken.Claims;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,6 +28,8 @@ public class AppointmentCalendarStreamController {
     private final JwtService jwt;
     private final RequestAttributeSecurityContextRepository requestContext = new RequestAttributeSecurityContextRepository();
 
+    @Operation(summary = "Subscribe to calendar changes",
+            description = "Streams server-sent events so administrators can refresh affected dates in the calendar.")
     @GetMapping(value = "/admin/appointments/calendar/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal UserPrincipal admin,
                                              @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,

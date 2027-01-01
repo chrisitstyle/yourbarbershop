@@ -51,7 +51,7 @@ public class AdminAppointmentCreationController {
      * @param adminPrincipal authenticated administrator
      * @return the booking and its calendar location, including on replay
      */
-    @Operation(summary = "Book a customer or guest visit on the five-minute grid")
+    @Operation(summary = "Book a registered customer or guest appointment at five-minute intervals")
     @ApiResponse(responseCode = "201", description = "Appointment created or replayed")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @PostMapping
@@ -73,7 +73,7 @@ public class AdminAppointmentCreationController {
      * @param includeNext find a start for this service within 90 days including the requested day
      * @return the five-minute grid and optional nearest start, both bounded by the horizon
      */
-    @Operation(summary = "Preview administrator starts",
+    @Operation(summary = "Preview available appointment times for administrators",
             description = "Nearest-start searches stop after 90 days or on the last bookable day, whichever comes first.")
     @ApiResponse(responseCode = "200", description = "Administrator availability")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
@@ -93,6 +93,8 @@ public class AdminAppointmentCreationController {
      * @param request name or email fragment
      * @return up to ten matching customers
      */
+    @Operation(summary = "Search registered customers",
+            description = "Returns up to ten customers whose name or email address matches the search text.")
     @PostMapping("/customers/search")
     public ResponseEntity<List<AdminCustomerMatchResponse>> search(
             @Valid @RequestBody AdminCustomerSearchRequest request

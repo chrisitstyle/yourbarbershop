@@ -25,12 +25,13 @@ import static pl.barbershopproject.barbershop.offer.validation.OfferConstraints.
  */
 @Schema(name = "OfferCreationDTO", description = "Payload for creating a new service offer in the barbershop catalog")
 public record OfferCreationRequestDTO(
-        @Schema(description = "Service name in Unicode code points", example = "Strzyżenie brody", maxLength = MAX_KIND_LENGTH)
+        @Schema(description = "Service name (length measured in Unicode code points)",
+                example = "Strzyżenie brody", maxLength = MAX_KIND_LENGTH)
         @NotBlank(message = "Rodzaj jest wymagany")
         @CodePointLength(max = MAX_KIND_LENGTH, message = "Rodzaj może mieć maksymalnie {max} znaków")
         String kind,
 
-        @Schema(description = "Price in PLN, exact to one grosz", example = "120.00",
+        @Schema(description = "Price in PLN, expressed in whole grosze", example = "120.00",
                 minimum = MIN_COST, maximum = MAX_COST, multipleOf = 0.01)
         @NotNull(message = "Cena jest wymagana")
         @DecimalMin(value = MIN_COST, message = "Cena musi byc wieksza niz 0")
@@ -38,14 +39,14 @@ public record OfferCreationRequestDTO(
         @ValidMonetaryScale(scale = COST_SCALE, message = "Cena musi być wyrażona w pełnych groszach")
         BigDecimal cost,
 
-        @Schema(description = "Customer service time in minutes", type = "integer", example = "35",
+        @Schema(description = "Service duration in minutes, excluding the buffer", type = "integer", example = "35",
                 multipleOf = TIME_STEP_MINUTES)
         @Min(MIN_DURATION_MINUTES)
         @Max(MAX_DURATION_MINUTES)
         @FiveMinuteStep
         BigDecimal durationMinutes,
 
-        @Schema(description = "Technical buffer in minutes", type = "integer", example = "10",
+        @Schema(description = "Time reserved after the service, in minutes", type = "integer", example = "10",
                 multipleOf = TIME_STEP_MINUTES)
         @Min(MIN_BUFFER_MINUTES)
         @Max(MAX_BUFFER_MINUTES)

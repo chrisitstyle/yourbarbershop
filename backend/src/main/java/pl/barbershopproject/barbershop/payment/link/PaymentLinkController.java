@@ -45,6 +45,8 @@ public class PaymentLinkController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 
+    @Operation(summary = "Get the status of a payment link",
+            description = "Returns order and payment statuses, the payment deadline and server time without starting checkout.")
     @GetMapping("/{token}/status")
     public ResponseEntity<PaymentLinkStatusDTO> getStatus(@PathVariable String token) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(paymentLinkService.getStatus(token));

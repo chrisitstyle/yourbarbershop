@@ -27,7 +27,7 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
  * @param orderStatus requested status, or null to retain the current status
  * @param expectedVersion version used for optimistic concurrency control
  */
-@Schema(description = "Payload for updating guest reservation details by an admin")
+@Schema(description = "Guest order update by an administrator")
 public record GuestOrderUpdateRequestDTO(
         @Schema(description = "Updated guest first name", example = "Jan",
                 maxLength = MAX_FIRST_NAME_LENGTH)
@@ -56,7 +56,7 @@ public record GuestOrderUpdateRequestDTO(
         @Schema(description = "ID of the selected offer", example = "1")
         Long idOffer,
 
-        @Schema(description = "Updated visit date and time", example = "2026-08-15T15:00:00")
+        @Schema(description = "New appointment time in Europe/Warsaw", example = "2027-08-17T15:00:00")
         @NotNull(message = "Data wizyty jest wymagana")
         LocalDateTime visitDate,
 
