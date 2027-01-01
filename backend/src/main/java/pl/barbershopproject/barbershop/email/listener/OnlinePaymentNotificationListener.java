@@ -6,14 +6,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationDiagnostics;
 import pl.barbershopproject.barbershop.email.template.OnlinePaymentPendingEmailTemplate;
-import pl.barbershopproject.barbershop.payment.link.PaymentLinkGenerator;
 import pl.barbershopproject.barbershop.payment.event.OnlinePaymentPendingEvent;
-
-import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
+import pl.barbershopproject.barbershop.payment.link.PaymentLinkGenerator;
 
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+
+import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 /**
  * Sends payment links for online payments after the reservation
@@ -39,37 +40,40 @@ public class OnlinePaymentNotificationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleOnlinePaymentPending(
             OnlinePaymentPendingEvent event) {
-        if (event.email() == null || event.email().isBlank()) return;
-        String paymentLink = paymentLinkGenerator.createLink(
-                        event.paymentId());
+        EmailNotificationDiagnostics.runPaymentLink(event.paymentId(), () -> {
+            if (event.email() == null || event.email().isBlank()) {
+                return;
+            }
 
-        String formattedDate = event.visitDate().format(POLISH_FORMATTER);
+            String paymentLink = paymentLinkGenerator.createLink(event.paymentId());
 
-        String deadline = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss z", Locale.forLanguageTag("pl"))
-                .withZone(BUSINESS_ZONE).format(event.holdUntil());
+            String formattedDate = event.visitDate().format(POLISH_FORMATTER);
 
-        String offerCost =
-                String.valueOf(event.offerCost());
+            String deadline = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss z", Locale.forLanguageTag("pl"))
+                    .withZone(BUSINESS_ZONE).format(event.holdUntil());
 
-        emailSenderService.sendHtmlEmail(
-                event.email(),
-                OnlinePaymentPendingEmailTemplate.subject(),
-                OnlinePaymentPendingEmailTemplate.plainText(
-                        event.firstname(),
-                        formattedDate,
-                        event.offerName(),
-                        offerCost,
-                        deadline,
-                        paymentLink
-                ),
-                OnlinePaymentPendingEmailTemplate.html(
-                        event.firstname(),
-                        formattedDate,
-                        event.offerName(),
-                        offerCost,
-                        deadline,
-                        paymentLink
-                )
-        );
+            String offerCost = String.valueOf(event.offerCost());
+
+            emailSenderService.sendHtmlEmail(
+                    event.email(),
+                    OnlinePaymentPendingEmailTemplate.subject(),
+                    OnlinePaymentPendingEmailTemplate.plainText(
+                            event.firstname(),
+                            formattedDate,
+                            event.offerName(),
+                            offerCost,
+                            deadline,
+                            paymentLink
+                    ),
+                    OnlinePaymentPendingEmailTemplate.html(
+                            event.firstname(),
+                            formattedDate,
+                            event.offerName(),
+                            offerCost,
+                            deadline,
+                            paymentLink
+                    )
+            );
+        });
     }
 }

@@ -23,4 +23,9 @@ public record EmailLoginCodeVerifyRequest(
         @Pattern(regexp = "\\d{6}", message = "Code must contain 6 digits")
         String code
 ) {
+    /** Keeps sensitive fields out of diagnostic representations without changing serialization. */
+    @Override
+    public String toString() {
+        return "EmailLoginCodeVerifyRequest[redacted]";
+    }
 }

@@ -21,4 +21,9 @@ public record ForgotPasswordRequest(
         @NotBlank(message = "CAPTCHA jest wymagana")
         String captchaToken
 ) {
+    /** Keeps sensitive fields out of diagnostic representations without changing serialization. */
+    @Override
+    public String toString() {
+        return "ForgotPasswordRequest[redacted]";
+    }
 }

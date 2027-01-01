@@ -41,4 +41,10 @@ public record UserPrincipal(
     public @NonNull String getUsername() {
         return email;
     }
+
+    /** Spring Security can include the principal in diagnostic output for authorized and denied requests. */
+    @Override
+    public String toString() {
+        return "UserPrincipal[redacted]";
+    }
 }

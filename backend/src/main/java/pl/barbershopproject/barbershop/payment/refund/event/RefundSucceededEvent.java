@@ -34,4 +34,10 @@ public record RefundSucceededEvent(
                                 String customerFirstname, BigDecimal amount, String currency) {
         this(refundId, reservationId, reservationType, customerEmail, customerFirstname, amount, currency, false);
     }
+
+    /** Keeps sensitive fields out of diagnostic representations without changing serialization. */
+    @Override
+    public String toString() {
+        return "RefundSucceededEvent[redacted]";
+    }
 }

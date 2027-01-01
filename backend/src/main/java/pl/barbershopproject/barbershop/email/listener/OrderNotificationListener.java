@@ -7,6 +7,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import pl.barbershopproject.barbershop.email.AppointmentRescheduledEvent;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationDiagnostics;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationOperation;
 import pl.barbershopproject.barbershop.email.template.OrderConfirmationEmailTemplate;
 import pl.barbershopproject.barbershop.email.template.OrderRescheduledEmailTemplate;
 import pl.barbershopproject.barbershop.order.event.OrderCreatedEvent;
@@ -29,52 +31,62 @@ public class OrderNotificationListener {
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void rescheduled(AppointmentRescheduledEvent event) {
-        if (event.email() == null || event.email().isBlank()) return;
-        String previous = event.previous().format(POLISH_FORMATTER);
-        String start = event.start().format(POLISH_FORMATTER);
+        EmailNotificationDiagnostics.runListener(EmailNotificationOperation.RESCHEDULE, () -> {
+            if (event.email() == null || event.email().isBlank()) {
+                return;
+            }
 
-        emailSenderService.sendHtmlEmail(
-                event.email(),
-                OrderRescheduledEmailTemplate.subject(),
-                OrderRescheduledEmailTemplate.plainText(event.service(), previous, start),
-                OrderRescheduledEmailTemplate.html(event.service(), previous, start)
-        );
+            String previous = event.previous().format(POLISH_FORMATTER);
+            String start = event.start().format(POLISH_FORMATTER);
+
+            emailSenderService.sendHtmlEmail(
+                    event.email(),
+                    OrderRescheduledEmailTemplate.subject(),
+                    OrderRescheduledEmailTemplate.plainText(event.service(), previous, start),
+                    OrderRescheduledEmailTemplate.html(event.service(), previous, start)
+            );
+        });
     }
 
-    @Async // mail in other thread
+    @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleOrderCreatedEvent(OrderCreatedEvent event) {
-        if (event.email() == null || event.email().isBlank()) return;
-        String formattedDate = event.visitDate().format(POLISH_FORMATTER);
-        String offerCost = String.valueOf(event.offerCost());
+        EmailNotificationDiagnostics.runListener(EmailNotificationOperation.CONFIRM_ORDER, () -> {
+            if (event.email() == null || event.email().isBlank()) {
+                return;
+            }
 
-        String paymentMethod = event.paymentMethod() != null
-                ? event.paymentMethod().name()
-                : null;
+            String formattedDate = event.visitDate().format(POLISH_FORMATTER);
+            String offerCost = String.valueOf(event.offerCost());
 
-        String paymentStatus = event.paymentStatus() != null
-                ? event.paymentStatus().name()
-                : null;
+            String paymentMethod = event.paymentMethod() != null
+                    ? event.paymentMethod().name()
+                    : null;
 
-        emailSenderService.sendHtmlEmail(
-                event.email(),
-                OrderConfirmationEmailTemplate.subject(),
-                OrderConfirmationEmailTemplate.plainText(
-                        event.firstname(),
-                        formattedDate,
-                        event.offerKind(),
-                        offerCost,
-                        paymentMethod,
-                        paymentStatus
-                ),
-                OrderConfirmationEmailTemplate.html(
-                        event.firstname(),
-                        formattedDate,
-                        event.offerKind(),
-                        offerCost,
-                        paymentMethod,
-                        paymentStatus
-                )
-        );
+            String paymentStatus = event.paymentStatus() != null
+                    ? event.paymentStatus().name()
+                    : null;
+
+            emailSenderService.sendHtmlEmail(
+                    event.email(),
+                    OrderConfirmationEmailTemplate.subject(),
+                    OrderConfirmationEmailTemplate.plainText(
+                            event.firstname(),
+                            formattedDate,
+                            event.offerKind(),
+                            offerCost,
+                            paymentMethod,
+                            paymentStatus
+                    ),
+                    OrderConfirmationEmailTemplate.html(
+                            event.firstname(),
+                            formattedDate,
+                            event.offerKind(),
+                            offerCost,
+                            paymentMethod,
+                            paymentStatus
+                    )
+            );
+        });
     }
 }

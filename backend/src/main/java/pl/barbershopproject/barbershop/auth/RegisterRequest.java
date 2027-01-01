@@ -35,4 +35,9 @@ public record RegisterRequest(
         @NotBlank(message = "CAPTCHA jest wymagana")
         String captchaToken
 ) {
+    /** Keeps sensitive fields out of diagnostic representations without changing serialization. */
+    @Override
+    public String toString() {
+        return "RegisterRequest[redacted]";
+    }
 }

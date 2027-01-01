@@ -2,7 +2,10 @@ package pl.barbershopproject.barbershop.integration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.web.servlet.MockMvc;
@@ -48,7 +51,8 @@ class EmailEndpointIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void onlyAdministratorCanSubmitMail() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void onlyAdministratorCanSubmitMail(CapturedOutput output) throws Exception {
         mockMvc.perform(post("/send-email").contentType(APPLICATION_JSON).content(REQUEST))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/send-email").header(AUTHORIZATION, bearerFor("johndoe@example.com"))
@@ -62,6 +66,9 @@ class EmailEndpointIntegrationTest extends BaseIntegrationTest {
                 .andExpect(content().string(""));
         verify(mailSender).send(any(SimpleMailMessage.class));
         verifyNoMoreInteractions(mailSender);
+
+        assertThat(output.getAll())
+                .doesNotContain("johndoe@example.com", "admin@test.com", "client@example.com", "passwordHash=", "$2a$");
     }
 
     @Test

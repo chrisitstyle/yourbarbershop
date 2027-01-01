@@ -7,6 +7,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationDiagnostics;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationOperation;
 import pl.barbershopproject.barbershop.email.template.RegistrationSuccessEmailTemplate;
 
 @Component
@@ -15,15 +17,11 @@ public class RegistrationEmailListener {
 
     private final EmailSenderService emailSenderService;
 
-
-    /*
-     * Sends the welcome email only after the registration transaction is committed.
-     * This prevents sending an email for a user account that failed to persist.
-     * fallbackExecution allows the listener to run even when the event is published
-     * outside an active transaction.
+    /**
+     * Sends the welcome message asynchronously after commit, or immediately on an
+     * async worker when the event was published outside a transaction.
      *
-     * @Async runs the email sending in a separate thread, so registration response
-     * is not delayed by SMTP communication.
+     * @param event registration details for the welcome message
      */
     @Async
     @TransactionalEventListener(
@@ -31,11 +29,13 @@ public class RegistrationEmailListener {
             fallbackExecution = true
     )
     public void handleUserRegistered(UserRegisteredEvent event) {
-        emailSenderService.sendHtmlEmail(
-                event.email(),
-                RegistrationSuccessEmailTemplate.subject(),
-                RegistrationSuccessEmailTemplate.plainText(event.firstname()),
-                RegistrationSuccessEmailTemplate.html(event.firstname())
-        );
+        EmailNotificationDiagnostics.runListener(EmailNotificationOperation.REGISTRATION, () -> {
+            emailSenderService.sendHtmlEmail(
+                    event.email(),
+                    RegistrationSuccessEmailTemplate.subject(),
+                    RegistrationSuccessEmailTemplate.plainText(event.firstname()),
+                    RegistrationSuccessEmailTemplate.html(event.firstname())
+            );
+        });
     }
 }

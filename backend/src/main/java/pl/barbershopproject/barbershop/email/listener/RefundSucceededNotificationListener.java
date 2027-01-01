@@ -1,13 +1,12 @@
-
 package pl.barbershopproject.barbershop.email.listener;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationDiagnostics;
 import pl.barbershopproject.barbershop.email.template.RefundSucceededEmailTemplate;
 import pl.barbershopproject.barbershop.payment.refund.event.RefundSucceededEvent;
 
@@ -18,7 +17,6 @@ import pl.barbershopproject.barbershop.payment.refund.event.RefundSucceededEvent
  * Notification failures are logged but do not affect the
  * persisted refund or payment state.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class RefundSucceededNotificationListener {
@@ -36,18 +34,12 @@ public class RefundSucceededNotificationListener {
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleRefundSucceeded(RefundSucceededEvent event) {
-        try {
+        EmailNotificationDiagnostics.runRefundConfirmation(event.refundId(), () -> {
             emailSenderService.sendHtmlEmail(
                     event.customerEmail(),
                     RefundSucceededEmailTemplate.subject(),
                     RefundSucceededEmailTemplate.plainText(event),
                     RefundSucceededEmailTemplate.html(event));
-
-        } catch (RuntimeException exception) {
-            log.error("Failed to send successful refund notification "
-                            + "for refund {}",
-                    event.refundId(),
-                    exception);
-        }
+        });
     }
 }

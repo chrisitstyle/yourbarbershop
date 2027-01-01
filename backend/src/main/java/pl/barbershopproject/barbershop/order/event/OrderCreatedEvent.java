@@ -15,4 +15,9 @@ public record OrderCreatedEvent(
         PaymentMethod paymentMethod,
         PaymentStatus paymentStatus
 ) {
+    /** Keeps sensitive fields out of diagnostic representations without changing serialization. */
+    @Override
+    public String toString() {
+        return "OrderCreatedEvent[redacted]";
+    }
 }

@@ -20,4 +20,9 @@ public record EmailLoginCodeRequest(
         @CodePointLength(max = MAX_EMAIL_LENGTH, message = EMAIL_TOO_LONG_MESSAGE)
         String email
 ) {
+    /** Keeps sensitive fields out of diagnostic representations without changing serialization. */
+    @Override
+    public String toString() {
+        return "EmailLoginCodeRequest[redacted]";
+    }
 }

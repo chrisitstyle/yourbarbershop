@@ -10,6 +10,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.order.Order;
@@ -216,12 +218,13 @@ class StripeRefundStatusSynchronizerTest {
     }
 
     @Test
-    void shouldKeepSuccessfulRefundWhenEventPublishingFails() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void shouldKeepSuccessfulRefundWhenEventPublishingFails(CapturedOutput output) {
         PaymentRefund refund = createRegisteredRefund(RefundStatus.PENDING);
 
         mockRefundLookup(refund);
 
-        doThrow(new IllegalStateException("Event publishing failed"))
+        doThrow(new IllegalStateException("private-publisher", new RuntimeException("private-cause")))
                 .when(eventPublisher)
                 .publishEvent(any(RefundSucceededEvent.class));
 
@@ -230,6 +233,10 @@ class StripeRefundStatusSynchronizerTest {
                         REFUND_ID,
                         stripeRefundResponse("succeeded")));
 
+        assertThat(output.getAll())
+                .contains("operation=PUBLISH_REFUND", "refundId=" + REFUND_ID,
+                        "category=NOTIFICATION_PUBLICATION_FAILED", "exceptionType=IllegalStateException")
+                .doesNotContain("private-publisher", "private-cause");
         assertThat(refund.getCompletedAt()).isEqualTo(clock.instant());
         assertThat(result.refundStatus())
                 .isEqualTo(RefundStatus.SUCCEEDED);

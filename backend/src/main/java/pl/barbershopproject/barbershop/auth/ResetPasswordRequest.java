@@ -19,4 +19,10 @@ public class ResetPasswordRequest {
     @Schema(description = "Confirmation of the new password", example = "NewSecret123!")
     @NotBlank(message = "Potwierdzenie hasła nie może być puste")
     private String confirmPassword;
+
+    /** Keeps sensitive fields out of diagnostic representations without changing serialization. */
+    @Override
+    public String toString() {
+        return "ResetPasswordRequest[redacted]";
+    }
 }

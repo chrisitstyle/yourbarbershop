@@ -380,6 +380,10 @@ timeout, network failure or HTTP 502 leaves the draft open with a warning about 
 Only an authentication rejection (401) can trigger the existing single refresh and resubmission.
 A timed-out message is never retried when the shared refresh completes. Other requests can still resume.
 Automatic system notifications retain their existing best-effort behavior.
+Mail diagnostics use operation labels, failure categories, exception type names and, where
+available, numeric payment or refund IDs. Application mail logs omit recipients, message content,
+links, credentials and exception chains. This does not change business audit records.
+Keep SMTP protocol debugging and verbose request logging disabled when handling real data.
 
 ### Order list queries and regression tests
 

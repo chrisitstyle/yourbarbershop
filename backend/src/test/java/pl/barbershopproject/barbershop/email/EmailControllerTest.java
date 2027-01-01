@@ -1,6 +1,9 @@
 package pl.barbershopproject.barbershop.email;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,7 +82,22 @@ class EmailControllerTest {
     }
 
     @Test
-    void reportsTransportFailureWithoutDisclosingDetailsOrRetrying() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void keepsRejectedFieldsOutOfLogs(CapturedOutput output) throws Exception {
+        submit("private-recipient", "private-subject\r", "private-body".repeat(110))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.to").exists())
+                .andExpect(jsonPath("$.subject").exists())
+                .andExpect(jsonPath("$.message").exists())
+                .andExpect(content().string(not(containsString("private-"))));
+
+        verifyNoInteractions(mailSender);
+        assertThat(output.getAll()).doesNotContain("private-");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void reportsTransportFailureWithoutDisclosingDetailsOrRetrying(CapturedOutput output) throws Exception {
         doThrow(new MailSendException("SMTP diagnostic")).when(mailSender).send(any(SimpleMailMessage.class));
 
         mockMvc.perform(post("/send-email").contentType(MediaType.APPLICATION_JSON).content("""
@@ -93,6 +111,9 @@ class EmailControllerTest {
                 .andExpect(content().string(not(containsString("client@example.com"))))
                 .andExpect(content().string(not(containsString("Private body"))));
 
+        assertThat(output.getAll())
+                .contains("operation=SEND_ADMIN", "category=TRANSPORT_FAILED", "exceptionType=MailSendException")
+                .doesNotContain("SMTP diagnostic", "Private body", "client@example.com", "Reminder");
         verify(mailSender).send(any(SimpleMailMessage.class));
         verifyNoMoreInteractions(mailSender);
     }

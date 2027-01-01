@@ -7,6 +7,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.email.EmailSenderService;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationDiagnostics;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationOperation;
 import pl.barbershopproject.barbershop.email.template.PasswordResetEmailTemplate;
 
 @Component
@@ -23,19 +25,21 @@ public class PasswordResetEmailListener {
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handlePasswordResetRequested(PasswordResetRequestedEvent event) {
-        emailSenderService.sendHtmlEmail(
-                event.email(),
-                PasswordResetEmailTemplate.subject(),
-                PasswordResetEmailTemplate.plainText(
-                        event.firstname(),
-                        event.resetUrl(),
-                        event.expirationMinutes()
-                ),
-                PasswordResetEmailTemplate.html(
-                        event.firstname(),
-                        event.resetUrl(),
-                        event.expirationMinutes()
-                )
-        );
+        EmailNotificationDiagnostics.runListener(EmailNotificationOperation.PASSWORD_RESET, () -> {
+            emailSenderService.sendHtmlEmail(
+                    event.email(),
+                    PasswordResetEmailTemplate.subject(),
+                    PasswordResetEmailTemplate.plainText(
+                            event.firstname(),
+                            event.resetUrl(),
+                            event.expirationMinutes()
+                    ),
+                    PasswordResetEmailTemplate.html(
+                            event.firstname(),
+                            event.resetUrl(),
+                            event.expirationMinutes()
+                    )
+            );
+        });
     }
 }

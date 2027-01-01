@@ -3,12 +3,12 @@ package pl.barbershopproject.barbershop.email;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationDiagnostics;
 import pl.barbershopproject.barbershop.email.exception.EmailRecipientUnavailableException;
 import pl.barbershopproject.barbershop.email.exception.EmailSendingException;
 
@@ -16,7 +16,6 @@ import java.util.Locale;
 import java.util.Set;
 
 /** Submits manual administrator messages and best-effort system notifications. */
-@Slf4j
 @RequiredArgsConstructor
 @Service
 public class EmailSenderService {
@@ -50,6 +49,7 @@ public class EmailSenderService {
         try {
             javaMailSender.send(mailMessage);
         } catch (MailException failure) {
+            EmailNotificationDiagnostics.logAdminFailure(failure);
             throw new EmailSendingException(failure);
         }
     }
@@ -63,7 +63,8 @@ public class EmailSenderService {
      * @param htmlContent HTML alternative
      */
     public void sendHtmlEmail(String recipientEmail, String subject, String plainText, String htmlContent) {
-        if (shouldSkipEmail(recipientEmail)) {
+        if (isBlockedRecipient(recipientEmail)) {
+            EmailNotificationDiagnostics.logUnavailableRecipient();
             return;
         }
 
@@ -76,21 +77,12 @@ public class EmailSenderService {
             mimeMessageHelper.setText(plainText, htmlContent);
 
             javaMailSender.send(mimeMessage);
-        } catch (MessagingException ex) {
-            log.error("Failed to build HTML email for '{}'. Error: {}", recipientEmail, ex.getMessage());
-        } catch (Exception ex) {
-            log.error("Failed to send HTML email to '{}'. Error: {}", recipientEmail, ex.getMessage());
+        } catch (MessagingException | MailException failure) {
+            EmailNotificationDiagnostics.logHtmlFailure(failure);
+        } catch (RuntimeException failure) {
+            // Automatic delivery is best effort, including synchronous OTP requests.
+            EmailNotificationDiagnostics.logHtmlFailure(failure);
         }
-    }
-
-    private boolean shouldSkipEmail(String recipientEmail) {
-        boolean recipientBlocked = isBlockedRecipient(recipientEmail);
-
-        if (recipientBlocked) {
-            log.warn("Email sending to '{}' was cancelled. The recipient is blocked.", recipientEmail);
-        }
-
-        return recipientBlocked;
     }
 
     /** Match only the exact placeholder domain, even when a quoted local part contains @. */

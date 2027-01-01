@@ -1,6 +1,5 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
-import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -9,6 +8,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
+import pl.barbershopproject.barbershop.email.diagnostics.EmailNotificationDiagnostics;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.payment.Payment;
@@ -194,10 +195,7 @@ public class StripeRefundStatusSynchronizer {
             eventPublisher.publishEvent(event);
 
         } catch (RuntimeException exception) {
-            log.error("Failed to publish successful refund notification "
-                            + "for refund {}",
-                    paymentRefund.getIdPaymentRefund(),
-                    exception);
+            EmailNotificationDiagnostics.logRefundPublicationFailure(paymentRefund.getIdPaymentRefund(), exception);
         }
     }
 
