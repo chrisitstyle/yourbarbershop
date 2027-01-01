@@ -362,6 +362,20 @@ How it works:
 
 The OTP flow also includes request cooldowns and verification attempt limits to reduce abuse. The request endpoint returns a generic success message so it does not reveal whether an email address exists in the database.
 
+### Administrator email
+
+ADMIN users can submit one plain-text message synchronously through `POST /send-email`.
+All three fields are required. Limits count Unicode code points. `to` accepts a single email address
+(up to 254), `subject` a single line (up to 120), and `message` a multiline body (up to 1200).
+Recipient and subject cannot contain CR, LF or NUL.
+
+HTTP 200 confirms submission to the mail transport. It does not guarantee inbox delivery.
+HTTP 400 returns field errors for invalid input or an `ErrorDTO` for a blocked recipient.
+Missing authentication returns 401 and insufficient privileges return 403.
+HTTP 502 returns an `ErrorDTO` when the transport cannot confirm submission. The application
+does not automatically retry, since a failed confirmation can leave delivery uncertain.
+Automatic system notifications retain their existing best-effort behavior.
+
 ### Order list queries and regression tests
 
 The administrator endpoints `GET /orders` and `GET /guestorders` return unpaged arrays. Both the full lists and the optional `orderStatus` filters fetch their to-one associations in one query. A left fetch join includes orders without a payment and prevents Hibernate from looking up each inverse one-to-one association separately. The response still uses the name and price captured in `BookedOffer`. Open Session in View remains disabled.

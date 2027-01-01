@@ -14,6 +14,8 @@ import pl.barbershopproject.barbershop.auth.exception.InvalidCaptchaException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidEmailLoginCodeException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
+import pl.barbershopproject.barbershop.email.exception.EmailRecipientUnavailableException;
+import pl.barbershopproject.barbershop.email.exception.EmailSendingException;
 import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflictException;
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestNotFoundException;
@@ -103,7 +105,9 @@ public class GlobalExceptionHandler {
         return createErrorResponse(ex.getMessage(), HttpStatus.BAD_REQUEST);
     }
 
+    /** Maps rejected business inputs, including blocked recipients, to the standard error body. */
     @ExceptionHandler({
+            EmailRecipientUnavailableException.class,
             InvalidOrderStatusException.class,
             InvalidCaptchaException.class,
             InvalidPasswordTokenException.class,
@@ -169,6 +173,12 @@ public class GlobalExceptionHandler {
                     "APPOINTMENT_SLOT_TAKEN"));
         }
         return createErrorResponse(ex.getMessage(), HttpStatus.CONFLICT);
+    }
+
+    /** Reports administrative mail failures without exposing provider diagnostics. */
+    @ExceptionHandler(EmailSendingException.class)
+    public ResponseEntity<ErrorDTO> handleEmailSending(EmailSendingException exception) {
+        return createErrorResponse(exception.getMessage(), HttpStatus.BAD_GATEWAY);
     }
 
     @ExceptionHandler(RefundReconciliationRequiredException.class)
