@@ -388,6 +388,12 @@ Google and GitHub use GET redirects with session-bound `state`. Spring Security 
 
 Errors that no exception handler maps, such as malformed JSON, a missing parameter or a Stripe outage during checkout creation, keep their HTTP status. Their JSON body contains only `timestamp`, `status` and `error`. It never includes the request path, exception messages or stack traces. A rejected bearer token returns HTTP 401 with the same body, while a missing token returns an empty HTTP 401. Business errors (`ErrorDTO`) are always sent as `application/json`, regardless of the `Accept` header. Likewise, a wrong email or password at `/login` always returns HTTP 401 with the same message as `text/plain;charset=UTF-8`. Unmapped errors and validation messages keep their status, but need an `Accept` header that allows JSON: for `text/html` alone the body is an HTML page, for other formats it is empty. If creating a booking returns HTTP 500, the booking may already be saved. Retry it with the same `Idempotency-Key`. A direct request to `/error` requires authentication.
 
+A path or query parameter that cannot be read, such as text instead of a number or an unknown enum value, returns HTTP 400 and an `ErrorDTO` that names only the parameter. The rejected value and implementation details are never returned:
+
+```json
+{"message": "Nieprawidłowa wartość parametru: reservationId", "status": "BAD_REQUEST", "timestamp": "2027-08-10T12:00:00"}
+```
+
 The email OTP login flow uses two public endpoints:
 
 ```http
@@ -466,7 +472,7 @@ Keep SMTP protocol debugging and verbose request logging disabled when handling 
 
 The administrator endpoints `GET /orders` and `GET /guestorders` return unpaged arrays. Both the full lists and the optional `orderStatus` filters fetch their to-one associations in one query. A left fetch join includes orders without a payment and prevents Hibernate from looking up each inverse one-to-one association separately. The response still uses the name and price captured in `BookedOffer`. Open Session in View remains disabled.
 
-An omitted or empty `orderStatus` returns all orders. `GET /orders` ignores the letter case of the status, so `nowe` and `NOWE` are equivalent. `GET /guestorders` accepts only the exact value, such as `NOWE`. Both return HTTP 400 for an unknown status.
+An omitted or empty `orderStatus` returns all orders. `GET /orders` ignores the letter case of the status, so `nowe` and `NOWE` are equivalent. `GET /guestorders` accepts only the exact value, such as `NOWE`. Both return HTTP 400 for an unknown status, but only `GET /orders` lists the available statuses in the message.
 
 Run the regression tests from `backend` with JDK 25 and Docker available.
 

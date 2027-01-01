@@ -1,9 +1,11 @@
 package pl.barbershopproject.barbershop.exception;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
@@ -25,10 +27,27 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void unexpectedInternalErrorsAreNotMappedToBusinessResponses() {
-        var resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
 
         assertThat(resolver.resolveMethod(new IllegalStateException("Internal Stripe details"))).isNull();
         assertThat(resolver.resolveMethod(new RuntimeException("Database failure"))).isNull();
+    }
+
+    /** The cause has its own handler, which would disclose the technical message. */
+    @Test
+    void parameterTypeMismatchNamesTheParameterInsteadOfReportingItsCause() throws NoSuchMethodException {
+        MethodArgumentTypeMismatchException mismatch = new MethodArgumentTypeMismatchException("abc", Long.class,
+                "idOffer", new MethodParameter(Long.class.getMethod("parseLong", String.class), 0),
+                new NumberFormatException("For input string: \"abc\""));
+
+        ResponseEntity<ErrorDTO> response = handler.handleParameterTypeMismatch(mismatch);
+
+        assertThat(new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class).resolveMethod(mismatch))
+                .isEqualTo(GlobalExceptionHandler.class.getMethod("handleParameterTypeMismatch",
+                        MethodArgumentTypeMismatchException.class));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isEqualTo(new ErrorDTO(
+                "Nieprawidłowa wartość parametru: idOffer", "BAD_REQUEST", warsawTime));
     }
 
     @Test

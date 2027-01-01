@@ -29,7 +29,7 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_SERVER_ERROR;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_UNAUTHORIZED;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_EXPECTED_VERSION;
 
 /** Defines the error responses shared by several operations and the references used in annotations. */
 public final class OpenApiErrorResponses {
@@ -39,7 +39,6 @@ public final class OpenApiErrorResponses {
     public static final String AUTHENTICATION_REQUIRED = RESPONSES_PREFIX + "AuthenticationRequired";
     public static final String INVALID_BEARER_TOKEN = RESPONSES_PREFIX + "InvalidBearerToken";
     public static final String ADMINISTRATOR_REQUIRED = RESPONSES_PREFIX + "AdministratorRequired";
-    public static final String INVALID_PARAMETER = RESPONSES_PREFIX + "InvalidParameter";
     public static final String INVALID_OR_MISSING_PARAMETER = RESPONSES_PREFIX + "InvalidOrMissingParameter";
     public static final String INVALID_BODY = RESPONSES_PREFIX + "InvalidBody";
     public static final String INVALID_BODY_OR_CAPTCHA = RESPONSES_PREFIX + "InvalidBodyOrCaptcha";
@@ -78,13 +77,10 @@ public final class OpenApiErrorResponses {
                 jsonContent(rejectedToken()));
         addResponse(components, ADMINISTRATOR_REQUIRED, "The administrator role is required. The body is empty", null);
 
-        addResponse(components, INVALID_PARAMETER, "A path or query parameter has an invalid value",
-                jsonContent(mediaType(schemaReference(ERROR_DTO))
-                        .addExamples("Unreadable value", example(UNREADABLE_NUMBER))));
         addResponse(components, INVALID_OR_MISSING_PARAMETER,
                 "A parameter has an invalid value (ErrorDTO) or a required one is missing (StandardError)",
                 jsonContent(mediaType(anyOf(schemaReference(ERROR_DTO), schemaReference(STANDARD_ERROR)))
-                        .addExamples("Unreadable value", example(UNREADABLE_NUMBER))
+                        .addExamples("Unreadable value", example(UNREADABLE_EXPECTED_VERSION))
                         .addExamples("Missing parameter", example(STANDARD_BAD_REQUEST))));
         addResponse(components, INVALID_BODY,
                 "Invalid fields (map of messages), or a missing or malformed JSON body (StandardError)",

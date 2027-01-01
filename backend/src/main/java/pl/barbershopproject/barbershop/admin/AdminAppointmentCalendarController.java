@@ -43,8 +43,8 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CALENDAR_FILTERS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CALENDAR_SEARCH_PROBLEM;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.APPOINTMENT_NOT_FOUND;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
 
 @RestController
 @RequiredArgsConstructor
@@ -105,7 +105,10 @@ public class AdminAppointmentCalendarController {
             description = "Use both the order type and ID because registered and guest orders can share an ID.")
     @ApiResponse(responseCode = "200", description = "Appointment details",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The appointment ID is invalid",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_ID)))
     @ApiResponse(responseCode = "404", ref = APPOINTMENT_NOT_FOUND)
     @GetMapping("/admin/appointments/calendar/{type}/{id}")
     public ResponseEntity<AppointmentCalendarDetailsResponse> details(

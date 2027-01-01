@@ -38,8 +38,7 @@ import java.util.List;
 
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_OFFER_FIELDS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_OFFER_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.OFFER_NOT_FOUND;
 
 @RestController
@@ -88,7 +87,10 @@ class OfferController {
 
     @Operation(summary = "Get a single offer by ID", description = "Retrieves details of a specific service offer. Publicly accessible.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved offer details")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The offer ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_OFFER_ID)))
     @PublicAccessDocumentation
     @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
     @SecurityRequirements()
@@ -107,7 +109,7 @@ class OfferController {
                     schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
                     examples = {
                             @ExampleObject(name = "Invalid fields", value = INVALID_OFFER_FIELDS),
-                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER),
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_OFFER_ID),
                             @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
                     }))
     @AdministratorAccessDocumentation
@@ -122,7 +124,10 @@ class OfferController {
 
     @Operation(summary = "Delete an offer", description = "Deletes a service offer from the database. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "204", description = "Offer successfully deleted")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The offer ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_OFFER_ID)))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
     @DeleteMapping("/{idOffer}")

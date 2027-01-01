@@ -28,8 +28,8 @@ import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundEx
 
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_REFUND_PAGE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_REFUND_PROBLEM;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_REFUND_ID;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_RESERVATION_ID;
 
 /**
  * Exposes refund history and details to administrators.
@@ -103,7 +103,7 @@ public class AdminRefundController {
                     schema = @Schema(implementation = ErrorDTO.class),
                     examples = {
                             @ExampleObject(name = "Invalid page", value = INVALID_REFUND_PAGE),
-                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_RESERVATION_ID)
                     }))
     @GetMapping
     public ResponseEntity<AdminRefundHistoryResponseDTO> getRefundHistory(
@@ -167,7 +167,10 @@ public class AdminRefundController {
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = AdminRefundResponseDTO.class)))
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The refund ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_REFUND_ID)))
     @ApiResponse(responseCode = "404", description = "The requested resource does not exist",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class),

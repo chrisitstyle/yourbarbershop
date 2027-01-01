@@ -54,9 +54,9 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNAVAILABLE_START;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNKNOWN_ORDER_STATUS;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_ORDER_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.AUTHENTICATION_REQUIRED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.CHECKOUT_FAILURE;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.OFFER_NOT_FOUND;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.ORDER_NOT_FOUND;
 
@@ -172,7 +172,10 @@ class OrderController {
      */
     @Operation(summary = "Get details of a single order by ID")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved order details")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The order ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_ORDER_ID)))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "404", ref = ORDER_NOT_FOUND)
     @GetMapping("/{idOrder}")
@@ -214,7 +217,10 @@ class OrderController {
 
     @Operation(summary = "Delete an order")
     @ApiResponse(responseCode = "204", description = "Order successfully deleted")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The order ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_ORDER_ID)))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "404", ref = ORDER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "Only unpaid reservations with payment in the salon can be "

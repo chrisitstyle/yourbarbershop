@@ -59,9 +59,30 @@ public final class OpenApiErrorExamples {
     public static final String INVALID_INCIDENT_PAYMENT_ID = """
             [{"fieldName":"id","errorMessage":"must be greater than or equal to 1"}]""";
 
+    // Parameter values that cannot be converted. Each message names a parameter of the documented operation.
+    private static final String UNREADABLE_PARAMETER_START = "{\"message\":\"Nieprawidłowa wartość parametru: ";
+    private static final String UNREADABLE_PARAMETER_END = """
+            ","status":"BAD_REQUEST","timestamp":"2027-08-10T12:00:00"}""";
+    public static final String UNREADABLE_ID = UNREADABLE_PARAMETER_START + "id" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_ORDER_ID = UNREADABLE_PARAMETER_START + "idOrder" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_GUEST_ORDER_ID =
+            UNREADABLE_PARAMETER_START + "idGuestOrder" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_OFFER_ID = UNREADABLE_PARAMETER_START + "idOffer" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_USER_ID = UNREADABLE_PARAMETER_START + "idUser" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_REFUND_ID =
+            UNREADABLE_PARAMETER_START + "refundId" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_INCIDENT_ID =
+            UNREADABLE_PARAMETER_START + "incidentId" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_RESERVATION_ID =
+            UNREADABLE_PARAMETER_START + "reservationId" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_ORDER_STATUS =
+            UNREADABLE_PARAMETER_START + "orderStatus" + UNREADABLE_PARAMETER_END;
+    public static final String UNREADABLE_EXPECTED_VERSION =
+            UNREADABLE_PARAMETER_START + "expectedVersion" + UNREADABLE_PARAMETER_END;
+
     // Rejected values.
-    public static final String UNREADABLE_NUMBER = """
-            {"message":"For input string: \\"abc\\"","status":"BAD_REQUEST","timestamp":"2027-08-10T12:00:00"}""";
+    public static final String UNKNOWN_ROLE = """
+            {"message":"Dostępne role: [USER, ADMIN]","status":"BAD_REQUEST","timestamp":"2027-08-10T12:00:00"}""";
     public static final String UNKNOWN_ORDER_STATUS = """
             {"message":"Dostępne statusy zamówienia: [NOWE, ZREALIZOWANE, ANULOWANE]","status":"BAD_REQUEST",\
             "timestamp":"2027-08-10T12:00:00"}""";

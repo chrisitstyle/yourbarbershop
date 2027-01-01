@@ -41,11 +41,11 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_EMAIL;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.OWN_ACCOUNT_DELETION;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNKNOWN_ROLE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_USER_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.USER_WITH_ORDERS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.AUTHENTICATION_REQUIRED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.EMAIL_ALREADY_USED;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.UNEXPECTED_FAILURE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.USER_NOT_FOUND;
 
@@ -67,6 +67,7 @@ public class UserController {
                     schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
                     examples = {
                             @ExampleObject(name = "Invalid fields", value = MISSING_EMAIL),
+                            @ExampleObject(name = "Unknown role", value = UNKNOWN_ROLE),
                             @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
                     }))
     @AdministratorAccessDocumentation
@@ -102,7 +103,10 @@ public class UserController {
 
     @Operation(summary = "Get a user by ID")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved user data")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The user ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_USER_ID)))
     @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
     @ApiResponse(responseCode = "403", description = "Customers can read only their own account",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -123,7 +127,7 @@ public class UserController {
                     schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
                     examples = {
                             @ExampleObject(name = "Invalid fields", value = MISSING_EMAIL),
-                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER),
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_USER_ID),
                             @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
                     }))
     @AdministratorAccessDocumentation
@@ -140,7 +144,10 @@ public class UserController {
     /** Deletes an account without order history, subject to the existing account restrictions. */
     @Operation(summary = "Delete a user account without order history")
     @ApiResponse(responseCode = "204", description = "User account successfully deleted")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The user ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_USER_ID)))
     @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
     @ApiResponse(responseCode = "403", description = "Administrators cannot delete their own account (ErrorDTO). "
             + "The body is empty if the administrator role is missing",

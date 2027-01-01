@@ -57,7 +57,8 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_NOT_FOUND;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNEXPECTED_CHECKOUT_SESSION;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNKNOWN_CHECKOUT_SESSION_PROBLEM;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_ID;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_RESERVATION_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 
 /** Administrator HTTP endpoints for inspecting and resolving Checkout incidents. */
@@ -97,7 +98,7 @@ public class AdminCheckoutIncidentController {
                     schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class}),
                     examples = {
                             @ExampleObject(name = "Value out of range", value = INVALID_INCIDENT_PAGE),
-                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_RESERVATION_ID)
                     }))
     public List<AdminCheckoutIncidentResponseDTO> getIncidents(
             @Parameter(description = "Zero-based page index")
@@ -136,7 +137,7 @@ public class AdminCheckoutIncidentController {
                     schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class}),
                     examples = {
                             @ExampleObject(name = "ID out of range", value = INVALID_INCIDENT_PAYMENT_ID),
-                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_ID)
                     }))
     @ApiResponse(responseCode = "404", description = "The incident does not exist",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -233,7 +234,7 @@ public class AdminCheckoutIncidentController {
                     schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
                     examples = {
                             @ExampleObject(name = "Invalid fields", value = MISSING_SUPPORT_CASE),
-                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER),
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_ID),
                             @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
                     }))
     @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)

@@ -11,6 +11,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidCaptchaException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidEmailLoginCodeException;
@@ -39,6 +40,7 @@ import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotAllowed
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
+import pl.barbershopproject.barbershop.user.exception.InvalidRoleException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
 import pl.barbershopproject.barbershop.user.exception.UserDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
@@ -106,6 +108,15 @@ public class GlobalExceptionHandler {
         return createErrorResponse(exception.getMessage(), HttpStatus.BAD_REQUEST, "ONLINE_PAYMENT_UNAVAILABLE");
     }
 
+    /**
+     * Names only the public parameter. Without this handler, Spring would select the one for the
+     * {@link IllegalArgumentException} that caused the mismatch, and the client would see its technical message.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorDTO> handleParameterTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        return createErrorResponse("Nieprawidłowa wartość parametru: " + exception.getName(), HttpStatus.BAD_REQUEST);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorDTO> handleInvalidArgument(IllegalArgumentException ex) {
         return createErrorResponse(ex.getMessage(), HttpStatus.BAD_REQUEST);
@@ -117,7 +128,8 @@ public class GlobalExceptionHandler {
             InvalidOrderStatusException.class,
             InvalidCaptchaException.class,
             InvalidPasswordTokenException.class,
-            InvalidPaymentLinkTokenException.class
+            InvalidPaymentLinkTokenException.class,
+            InvalidRoleException.class
     })
     public ResponseEntity<ErrorDTO> handleBadRequest(BusinessException ex) {
         return createErrorResponse(ex.getMessage(), HttpStatus.BAD_REQUEST);

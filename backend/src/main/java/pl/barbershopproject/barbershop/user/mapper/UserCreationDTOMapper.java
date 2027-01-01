@@ -4,6 +4,7 @@ import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
 import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
+import pl.barbershopproject.barbershop.user.exception.InvalidRoleException;
 
 public class UserCreationDTOMapper {
 
@@ -27,8 +28,17 @@ public class UserCreationDTOMapper {
         user.setLastname(dto.lastname());
         user.setEmail(dto.email());
         user.setPassword(dto.password());
-        user.setRole(Role.valueOf(dto.role()));
+        user.setRole(parseRole(dto.role()));
 
         return user;
+    }
+
+    /** Role names are case-sensitive. */
+    private static Role parseRole(String roleName) {
+        try {
+            return Role.valueOf(roleName);
+        } catch (IllegalArgumentException _) {
+            throw new InvalidRoleException();
+        }
     }
 }

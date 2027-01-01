@@ -54,9 +54,10 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.REMOVED_GUEST_EMAIL;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNAVAILABLE_START;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_GUEST_ORDER_ID;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_ORDER_STATUS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.CHECKOUT_FAILURE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.GUEST_ORDER_NOT_FOUND;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.OFFER_NOT_FOUND;
 
 @RestController
@@ -139,7 +140,10 @@ public class GuestOrderController {
     @Operation(summary = "Get all guest orders",
             description = "Administrators can filter guest orders by status using the exact enum value.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of guest orders")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The status is unknown",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_ORDER_STATUS)))
     @AdministratorAccessDocumentation
     @GetMapping
     public List<GuestOrderDTO> getAllGuestOrders(
@@ -154,7 +158,10 @@ public class GuestOrderController {
     @Operation(summary = "Get guest order details by ID",
             description = "Retrieves details of a specific guest order. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved guest order details")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The guest order ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_GUEST_ORDER_ID)))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "404", ref = GUEST_ORDER_NOT_FOUND)
     @GetMapping("/{idGuestOrder}")
@@ -199,7 +206,10 @@ public class GuestOrderController {
     @Operation(summary = "Delete a guest order",
             description = "Deletes a guest order from the database and releases any reserved slot. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "204", description = "Guest order successfully deleted")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The guest order ID cannot be read",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_GUEST_ORDER_ID)))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "404", ref = GUEST_ORDER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "Only unpaid reservations with payment in the salon can be "

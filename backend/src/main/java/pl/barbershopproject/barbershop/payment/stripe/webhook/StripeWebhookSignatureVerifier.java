@@ -15,6 +15,8 @@ import java.util.Arrays;
 public class StripeWebhookSignatureVerifier {
 
     private static final long DEFAULT_TOLERANCE_SECONDS = 300;
+    private static final String INVALID_SIGNATURE_MESSAGE = "Niepoprawny podpis webhooka Stripe";
+
     private final String webhookSecret;
     private final Clock clock;
 
@@ -35,7 +37,7 @@ public class StripeWebhookSignatureVerifier {
         String timestamp = extractPart(stripeSignatureHeader, "t");
         String signature = extractPart(stripeSignatureHeader, "v1");
 
-        long eventTimestamp = Long.parseLong(timestamp);
+        long eventTimestamp = parseTimestamp(timestamp);
         long age = Math.abs(Instant.now(clock).getEpochSecond() - eventTimestamp);
 
         if (age > DEFAULT_TOLERANCE_SECONDS) {
@@ -49,7 +51,15 @@ public class StripeWebhookSignatureVerifier {
                 expectedSignature.getBytes(StandardCharsets.UTF_8),
                 signature.getBytes(StandardCharsets.UTF_8)
         )) {
-            throw new IllegalArgumentException("Niepoprawny podpis webhooka Stripe");
+            throw new IllegalArgumentException(INVALID_SIGNATURE_MESSAGE);
+        }
+    }
+
+    private static long parseTimestamp(String timestamp) {
+        try {
+            return Long.parseLong(timestamp);
+        } catch (NumberFormatException _) {
+            throw new IllegalArgumentException(INVALID_SIGNATURE_MESSAGE);
         }
     }
 

@@ -43,7 +43,8 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_LATE_PAYMENT_PROBLEM;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_REFUNDED_LATE_PAYMENT_PROBLEM;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNEXPECTED_REFUND_PARAMETERS_PROBLEM;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_INCIDENT_ID;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_RESERVATION_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNSUPPORTED_RESERVATION_TYPE_PROBLEM;
 
 @RestController
@@ -81,7 +82,7 @@ public class AdminLatePaymentController {
             content = {
                     @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                             schema = @Schema(implementation = ErrorDTO.class),
-                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)),
+                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_RESERVATION_ID)),
                     @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                             schema = @Schema(implementation = ProblemDetail.class),
                             examples = @ExampleObject(name = "Unsupported reservation type",
@@ -116,7 +117,7 @@ public class AdminLatePaymentController {
             content = {
                     @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                             schema = @Schema(implementation = ErrorDTO.class),
-                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)),
+                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_INCIDENT_ID)),
                     @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                             schema = @Schema(implementation = ProblemDetail.class),
                             examples = @ExampleObject(name = "ID out of range",
@@ -138,7 +139,7 @@ public class AdminLatePaymentController {
             content = {
                     @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                             schema = @Schema(implementation = ErrorDTO.class),
-                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)),
+                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_INCIDENT_ID)),
                     @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                             schema = @Schema(implementation = ProblemDetail.class),
                             examples = @ExampleObject(name = "Unexpected parameters",

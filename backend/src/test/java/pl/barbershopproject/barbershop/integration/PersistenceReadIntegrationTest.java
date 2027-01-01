@@ -11,19 +11,25 @@ import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderRepository;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderUpdateRequestDTO;
 import pl.barbershopproject.barbershop.guestorder.mapper.GuestOrderDTOMapper;
+import pl.barbershopproject.barbershop.integration.SqlStatementRecorder.Measurement;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferRepository;
+import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.order.OrderRepository;
 import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
@@ -54,7 +60,9 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 import static pl.barbershopproject.barbershop.utils.testentities.GuestOrderTestEntities.createGuestOrder;
 import static pl.barbershopproject.barbershop.utils.testentities.OrderTestEntities.createOrder;
@@ -90,7 +98,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
     void setUp(@Autowired WebApplicationContext context, @Autowired JwtService jwtService,
                @Autowired CacheManager cacheManager) {
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-        var admin = users.findByEmail("admin@test.com").orElseThrow();
+        User admin = users.findByEmail("admin@test.com").orElseThrow();
         String bearer = "Bearer " + jwtService.generateAccessToken(UserPrincipal.from(admin));
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .defaultRequest(get("/").header("Authorization", bearer))
@@ -128,7 +136,8 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
                         .value(containsInAnyOrder("NIE_WYMAGANA", "NIE_WYMAGANA")))
                 .andExpect(jsonPath("$.userOrders[*].user").doesNotExist());
 
-        var update = new UserProfileUpdateRequestDTO("Updated", customer.getLastname(), customer.getEmail());
+        UserProfileUpdateRequestDTO update = new UserProfileUpdateRequestDTO(
+                "Updated", customer.getLastname(), customer.getEmail());
         mvc.perform(put("/users/{id}", customer.getIdUser()).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(update)))
                 .andExpect(status().isOk())
@@ -172,7 +181,8 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$[0].idOrder").value(id))
                 .andExpect(jsonPath("$[0].offer.kind").value(bookedName));
 
-        var update = new OrderUpdatedRequestDTO(offer.getIdOffer(), now.plusDays(1), OrderStatus.ZREALIZOWANE, 0L);
+        OrderUpdatedRequestDTO update = new OrderUpdatedRequestDTO(
+                offer.getIdOffer(), now.plusDays(1), OrderStatus.ZREALIZOWANE, 0L);
         mvc.perform(put("/orders/{id}", id).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(update)))
                 .andExpect(status().isOk())
@@ -200,7 +210,8 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.offer.kind").value(offer.getKind()))
                 .andExpect(jsonPath("$.paymentStatus").value("NIE_WYMAGANA"));
 
-        var update = new GuestOrderUpdateRequestDTO("Updated", "Guest", "500600700", "guest@example.test",
+        GuestOrderUpdateRequestDTO update = new GuestOrderUpdateRequestDTO(
+                "Updated", "Guest", "500600700", "guest@example.test",
                 offer.getIdOffer(), now.plusDays(1), OrderStatus.ZREALIZOWANE, 0L);
         mvc.perform(put("/guestorders/{id}", id).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(update)))
@@ -216,8 +227,8 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
         offer.setBufferMinutes(10);
         offers.saveAndFlush(offer);
 
-        var order = createOrder(customer, offer, now, now.plusDays(1), OrderStatus.NOWE);
-        var guestOrder = createGuestOrder("Test", "Guest", "500600700", null,
+        Order order = createOrder(customer, offer, now, now.plusDays(1), OrderStatus.NOWE);
+        GuestOrder guestOrder = createGuestOrder("Test", "Guest", "500600700", null,
                 offer, now, now.plusDays(2), OrderStatus.NOWE);
         guestOrder.setBookedOffer(BookedOffer.from(offer));
 
@@ -274,7 +285,8 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
         saveOrder(2, other);
         saveGuestOrder(2, other);
 
-        var cold = SqlStatementRecorder.measure(() -> mvc.perform(get("/orders").param("orderStatus", lowerCase))
+        Measurement<String> cold = SqlStatementRecorder.measure(() -> mvc
+                .perform(get("/orders").param("orderStatus", lowerCase))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].idOrder").value(orderId))
@@ -284,7 +296,8 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
         assertThat(cold.statements()).hasSize(2);
         assertThat(orderCache.get("status_" + status.name())).isNotNull();
         for (String alias : List.of(status.name(), mixedCase)) {
-            var warm = SqlStatementRecorder.measure(() -> mvc.perform(get("/orders").param("orderStatus", alias))
+            Measurement<ResultActions> warm = SqlStatementRecorder.measure(() -> mvc
+                    .perform(get("/orders").param("orderStatus", alias))
                     .andExpect(status().isOk()).andExpect(content().string(cold.result())));
             assertThat(warm.statements()).containsExactly(cold.statements().getFirst());
         }
@@ -332,8 +345,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
         mvc.perform(get("/guestorders").param("orderStatus", statusText))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("BAD_REQUEST"))
-                .andExpect(jsonPath("$.message").value(
-                        "No enum constant pl.barbershopproject.barbershop.utils.OrderStatus." + statusText.trim()))
+                .andExpect(jsonPath("$.message").value("Nieprawidłowa wartość parametru: orderStatus"))
                 .andExpect(jsonPath("$.timestamp").isString())
                 .andExpect(jsonPath("$.code").doesNotHaveJsonPath());
     }
@@ -394,7 +406,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
     void cachedOrdersWithoutCustomersRemainAdminOnly(
             @Autowired WebApplicationContext context, @Autowired JwtService jwtService
     ) throws Exception {
-        var order = createOrder(null, offer, now, now.plusDays(1), OrderStatus.NOWE);
+        Order order = createOrder(null, offer, now, now.plusDays(1), OrderStatus.NOWE);
         Long orderId = orders.saveAndFlush(order).getIdOrder();
         String customerToken = jwtService.generateAccessToken(UserPrincipal.from(customer));
         MockMvc unauthenticatedMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
@@ -408,20 +420,21 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
     }
 
     private void assertCachedOrderDetails(Long orderId, JsonNode expected) throws Exception {
-        var read = SqlStatementRecorder.measure(() -> readDetails("/orders/{id}", orderId));
+        Measurement<JsonNode> read = SqlStatementRecorder.measure(() -> readDetails("/orders/{id}", orderId));
         assertThat(read.result()).isEqualTo(expected);
         assertThat(read.result().path("user").isNull()).isTrue();
         assertThat(read.statements()).hasSize(2);
         assertThat(read.statements().getFirst()).containsIgnoringCase("from `user`");
         assertThat(read.statements().getLast()).containsIgnoringCase("from user_order");
 
-        var cached = SqlStatementRecorder.measure(() -> readDetails("/orders/{id}", orderId));
+        Measurement<JsonNode> cached = SqlStatementRecorder.measure(() -> readDetails("/orders/{id}", orderId));
         assertThat(cached.result()).isEqualTo(expected);
         assertThat(cached.statements()).containsExactly(read.statements().getFirst());
     }
 
     private JsonNode readDetails(String path, Long id) throws Exception {
-        var response = mvc.perform(get(path, id)).andExpect(status().isOk()).andReturn().getResponse();
+        MockHttpServletResponse response = mvc.perform(get(path, id))
+                .andExpect(status().isOk()).andReturn().getResponse();
         return mapper.readTree(response.getContentAsByteArray());
     }
 
@@ -438,8 +451,8 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
             for (int index = 0; index < total; index++) {
                 OrderStatus status = index < matching ? OrderStatus.NOWE : OrderStatus.ANULOWANE;
                 LocalDateTime visit = now.plusDays(index + 1L);
-                var order = createOrder(customer, offer, now, visit, status);
-                var guest = createGuestOrder("Test", "Guest", "500600700", "guest@example.test",
+                Order order = createOrder(customer, offer, now, visit, status);
+                GuestOrder guest = createGuestOrder("Test", "Guest", "500600700", "guest@example.test",
                         offer, now, visit, status);
                 guest.setBookedOffer(BookedOffer.from(offer));
                 order.setPayment(paymentFor(index));
@@ -472,24 +485,24 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
         User otherCustomer = users.findByEmail("admin@test.com").orElseThrow();
         Offer otherOffer = offers.saveAndFlush(Offer.builder()
                 .kind("Beard trim").cost(new BigDecimal("45.00")).build());
-        var first = createOrder(customer, offer, now, now.plusDays(1), OrderStatus.NOWE);
-        var second = createOrder(otherCustomer, otherOffer, now, now.plusDays(2), OrderStatus.NOWE);
-        var expected = orders.saveAllAndFlush(List.of(first, second)).stream()
+        Order first = createOrder(customer, offer, now, now.plusDays(1), OrderStatus.NOWE);
+        Order second = createOrder(otherCustomer, otherOffer, now, now.plusDays(2), OrderStatus.NOWE);
+        List<OrderDTO> expected = orders.saveAllAndFlush(List.of(first, second)).stream()
                 .map(OrderDTOMapper::toDTO).toList();
 
         assertList("/orders", expected, "all");
     }
 
     private void assertList(String path, List<?> expected, String cacheKey) throws Exception {
-        var read = SqlStatementRecorder.measure(() -> mvc.perform(get(path))
+        Measurement<String> read = SqlStatementRecorder.measure(() -> mvc.perform(get(path))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        var actual = mapper.readTree(read.result());
+        JsonNode actual = mapper.readTree(read.result());
         assertThat(actual.isArray()).isTrue();
         assertThat(actual.values()).containsExactlyInAnyOrderElementsOf(
                 mapper.readTree(mapper.writeValueAsString(expected)).values());
         if (cacheKey != null) {
             await().untilAsserted(() -> assertThat(orderCache.get(cacheKey)).isNotNull());
-            var cached = SqlStatementRecorder.measure(() -> mvc.perform(get(path))
+            Measurement<MvcResult> cached = SqlStatementRecorder.measure(() -> mvc.perform(get(path))
                     .andExpect(status().isOk()).andExpect(content().string(read.result())).andReturn());
             assertThat(cached.statements()).containsExactly(read.statements().getFirst());
         }
@@ -515,7 +528,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
 
     /** Persists the owning payment side and the booking in a single repository transaction. */
     private Long saveOrder(int daysAhead, OrderStatus status) {
-        var order = createOrder(customer, offer, now, now.plusDays(daysAhead), status);
+        Order order = createOrder(customer, offer, now, now.plusDays(daysAhead), status);
         Payment payment = cashPayment();
         payment.setOrder(order);
         order.setPayment(payment);
@@ -524,7 +537,7 @@ class PersistenceReadIntegrationTest extends BaseIntegrationTest {
 
     /** Persists a guest booking with the offer snapshot required by the HTTP mapper. */
     private Long saveGuestOrder(int daysAhead, OrderStatus status) {
-        var order = createGuestOrder("Test", "Guest", "500600700", "guest@example.test",
+        GuestOrder order = createGuestOrder("Test", "Guest", "500600700", "guest@example.test",
                 offer, now, now.plusDays(daysAhead), status);
         order.setBookedOffer(BookedOffer.from(offer));
         Payment payment = cashPayment();
