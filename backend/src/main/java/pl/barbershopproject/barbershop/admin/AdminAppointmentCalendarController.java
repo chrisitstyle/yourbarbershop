@@ -39,6 +39,7 @@ import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import java.time.LocalDate;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+import static pl.barbershopproject.barbershop.config.TimeConfig.ISO_LOCAL_DATE_PATTERN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.CALENDAR_RANGE_TOO_LONG;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CALENDAR_FILTERS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CALENDAR_SEARCH_PROBLEM;
@@ -59,8 +60,8 @@ public class AdminAppointmentCalendarController {
             description = "The start date is inclusive and the end date is exclusive.")
     @ApiResponse(responseCode = "200", description = "Opening hours and appointments in the range",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
-    @ApiResponse(responseCode = "400", description = "The range is invalid (ErrorDTO) or a date is missing "
-            + "(StandardError)",
+    @ApiResponse(responseCode = "400", description = "A date cannot be read or the range is invalid (ErrorDTO), "
+            + "or a date is missing (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class}),
                     examples = {
@@ -70,10 +71,10 @@ public class AdminAppointmentCalendarController {
     @GetMapping("/admin/appointments/calendar")
     public ResponseEntity<AppointmentCalendarResponse> calendar(
             @Parameter(description = "First day of the range in Europe/Warsaw, inclusive", example = "2027-08-16")
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(pattern = ISO_LOCAL_DATE_PATTERN) LocalDate from,
             @Parameter(description = "Day after the range, exclusive, at most 42 days after from",
                     example = "2027-08-23")
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+            @RequestParam @DateTimeFormat(pattern = ISO_LOCAL_DATE_PATTERN) LocalDate to
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(calendarService.getCalendar(from, to));

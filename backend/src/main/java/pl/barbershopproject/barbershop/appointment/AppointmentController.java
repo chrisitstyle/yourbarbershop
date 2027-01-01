@@ -26,6 +26,7 @@ import pl.barbershopproject.barbershop.validation.Violation;
 import java.time.LocalDate;
 import java.time.YearMonth;
 
+import static pl.barbershopproject.barbershop.config.TimeConfig.ISO_LOCAL_DATE_PATTERN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_OFFER_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAST_AVAILABILITY_DATE;
@@ -75,7 +76,7 @@ public class AppointmentController {
             @Parameter(description = "ID of the service to book", example = "3")
             @RequestParam @Positive long offerId,
             @Parameter(description = "Salon month in yyyy-MM format, from the current month to December of next year",
-                    example = "2027-08")
+                    example = "2027-08", schema = @Schema(type = "string", pattern = "^[0-9]{4}-(0[1-9]|1[0-2])$"))
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
             @Parameter(description = "Also find the nearest available start within 90 days including today. "
                     + "Allowed only for the current month")
@@ -116,7 +117,7 @@ public class AppointmentController {
             @RequestParam @Positive long offerId,
             @Parameter(description = "Day in Europe/Warsaw, from today to December 31 of next year",
                     example = "2027-08-17")
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+            @RequestParam @DateTimeFormat(pattern = ISO_LOCAL_DATE_PATTERN) LocalDate date) {
         return availabilityService.availability(offerId, date);
     }
 }

@@ -46,6 +46,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+import static pl.barbershopproject.barbershop.config.TimeConfig.ISO_LOCAL_DATE_PATTERN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
@@ -173,7 +174,7 @@ public class AdminAppointmentCreationController {
     public ResponseEntity<AdminAppointmentAvailabilityResponse> availability(
             @Parameter(description = "Day in Europe/Warsaw, from today to December 31 of next year",
                     example = "2027-08-17")
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam @DateTimeFormat(pattern = ISO_LOCAL_DATE_PATTERN) LocalDate date,
             @Parameter(description = "ID of the service that must fit. Omit it to check single five-minute units. "
                     + "Required with includeNext")
             @RequestParam(required = false) Long offerId,

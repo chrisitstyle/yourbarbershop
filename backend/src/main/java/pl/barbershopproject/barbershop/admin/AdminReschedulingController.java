@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -37,6 +38,7 @@ import pl.barbershopproject.barbershop.validation.Violation;
 import java.time.LocalDate;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+import static pl.barbershopproject.barbershop.config.TimeConfig.ISO_LOCAL_DATE_PATTERN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_NOT_FUTURE_OR_PLANNED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
@@ -105,11 +107,11 @@ class AdminReschedulingController {
             @PathVariable String type,
             @Parameter(description = "Order ID within the given type", example = "42") @PathVariable @Positive long id,
             @Parameter(description = "Single day in Europe/Warsaw. Use either date or both from and to")
-            @RequestParam(required = false) LocalDate date,
+            @RequestParam(required = false) @DateTimeFormat(pattern = ISO_LOCAL_DATE_PATTERN) LocalDate date,
             @Parameter(description = "First day of the range in Europe/Warsaw, inclusive. Requires to")
-            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(pattern = ISO_LOCAL_DATE_PATTERN) LocalDate from,
             @Parameter(description = "Day after the range, exclusive, at most 42 days after from. Requires from")
-            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) @DateTimeFormat(pattern = ISO_LOCAL_DATE_PATTERN) LocalDate to,
             @Parameter(description = "Also find the nearest available start within 90 days of the first day")
             @RequestParam(defaultValue = "false") boolean includeNext
     ) {
