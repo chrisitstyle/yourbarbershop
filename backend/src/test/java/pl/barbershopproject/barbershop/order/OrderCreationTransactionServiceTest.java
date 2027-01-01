@@ -260,6 +260,23 @@ class OrderCreationTransactionServiceTest {
         verifyNoInteractions(idempotencyRequestManager);
     }
 
+    /** The clock shows 2026-01-16 13:00 in Warsaw. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-01-16T13:00", "2026-01-16T12:55", "2025-02-05T10:00", "0000-02-29T10:00",
+            "-2026-02-05T10:00"})
+    void bookForAdminRejectsAnElapsedStartBeforeSaving(LocalDateTime start) {
+        OrderCreationDTO request = new OrderCreationDTO(1L, start, PaymentMethod.GOTOWKA);
+        User customer = createUser();
+        when(offerQuery.getOfferForAdminBooking(1L)).thenReturn(createOffer());
+
+        assertThatThrownBy(() -> orderCreationTransactionService.bookForAdmin(
+                request, customer, "admin@example.com", true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
+
+        verifyNoInteractions(orderRepository, appointmentReservation, paymentCreator, orderEvents);
+    }
+
     @Test
     void create_ShouldReturnStoredResourceWithoutCreatingAnotherOrder() {
         OrderCreationDTO orderCreationDTO = createOrderCreationDTO();

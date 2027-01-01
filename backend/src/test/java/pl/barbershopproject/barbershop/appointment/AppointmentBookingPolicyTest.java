@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 
@@ -52,6 +53,21 @@ class AppointmentBookingPolicyTest {
     void rejectsDatesWithoutAddingADayToTheInput(String date) {
         assertThatIllegalArgumentException().isThrownBy(() ->
                 policy.currentWindow().validateBookingDate(LocalDate.parse(date))).withMessage(MESSAGE);
+    }
+
+    /** The clock shows 2026-12-28 13:00 in Warsaw. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-12-28T13:00:00.000000001", "2026-12-28T13:05", "2027-12-31T10:00", "2028-01-01T10:00"})
+    void acceptsEveryStartAfterTheReferenceTime(LocalDateTime start) {
+        assertThatCode(() -> policy.currentWindow().validateFutureStart(start)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-12-28T13:00", "2026-12-28T12:59:59.999999999", "2025-12-28T13:00", "0001-01-01T10:00",
+            "0000-02-29T10:00", "-0001-12-31T10:00", "-999999999-01-01T00:00"})
+    void rejectsAStartThatIsNotAfterTheReferenceTime(LocalDateTime start) {
+        assertThatIllegalArgumentException().isThrownBy(() -> policy.currentWindow().validateFutureStart(start))
+                .withMessage("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
     }
 
     @ParameterizedTest

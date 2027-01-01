@@ -47,7 +47,7 @@ public class AppointmentBookingPolicy {
      */
     public record BookingWindow(LocalDateTime now, LocalDate lastBookableDate) {
         /**
-         * Checks the inclusive upper bound only. Earlier dates are handled by the caller.
+         * Checks the inclusive upper bound only. {@link #validateFutureStart} checks the lower bound of a new booking.
          *
          * @param requestedDate proposed salon-local visit date
          * @throws IllegalArgumentException if the date exceeds the booking horizon
@@ -56,6 +56,19 @@ public class AppointmentBookingPolicy {
             if (requestedDate.isAfter(lastBookableDate)) {
                 throw new IllegalArgumentException("Rezerwacja jest możliwa maksymalnie do "
                         + DATE_FORMAT.format(lastBookableDate) + ".");
+            }
+        }
+
+        /**
+         * Rejects an elapsed start of a new booking before it is saved. The reservation later checks the complete
+         * interval against the same reference time, including the grid and opening hours.
+         *
+         * @param requestedStart proposed salon-local visit start
+         * @throws IllegalArgumentException if the start is not strictly after the reference time
+         */
+        public void validateFutureStart(LocalDateTime requestedStart) {
+            if (!AppointmentTimeRules.isFuture(requestedStart, now)) {
+                throw new IllegalArgumentException(AppointmentTimeRules.UNAVAILABLE_START_MESSAGE);
             }
         }
 

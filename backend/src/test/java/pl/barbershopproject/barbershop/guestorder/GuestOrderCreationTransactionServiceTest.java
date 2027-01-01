@@ -282,6 +282,23 @@ class GuestOrderCreationTransactionServiceTest {
         verifyNoInteractions(idempotencyRequestManager);
     }
 
+    /** The clock shows 2026-01-16 13:00 in Warsaw. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-01-16T13:00", "2026-01-16T12:55", "2025-02-05T10:00", "0000-02-29T10:00",
+            "-2026-02-05T10:00"})
+    void bookForAdminRejectsAnElapsedStartBeforeSaving(LocalDateTime start) {
+        GuestOrderCreationDTO request = new GuestOrderCreationDTO(
+                "Anna", "Nowak", "500600700", "anna@example.com", 1L, start, PaymentMethod.GOTOWKA);
+        when(offerQuery.getOfferForAdminBooking(1L)).thenReturn(createOffer());
+
+        assertThatThrownBy(() -> guestOrderCreationTransactionService.bookForAdmin(
+                request, "admin@example.com", true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
+
+        verifyNoInteractions(guestOrderRepository, appointmentReservation, paymentCreator, guestOrderEvents);
+    }
+
     @Test
     void create_ShouldReturnStoredResourceWithoutCreatingAnotherGuestOrder() {
         // given

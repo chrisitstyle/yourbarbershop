@@ -95,8 +95,9 @@ class GuestOrderCreationTransactionService
     }
 
     /**
-     * Checks the full checkout window before persistence. Replays bypass this path
-     * so a retry never resets the deadline or requires a second full payment window.
+     * Checks the full checkout window and the start before persistence. Replays bypass this path
+     * so a retry never resets the deadline, requires a second full payment window or fails
+     * because the visit has already started.
      */
     private BookingResult persist(GuestOrderCreationDTO request, BookingChannel channel) {
         BookingWindow bookingWindow = bookingPolicy.currentWindow();
@@ -110,6 +111,8 @@ class GuestOrderCreationTransactionService
             case ADMIN -> offerQuery.getOfferForAdminBooking(request.idOffer());
         };
 
+        // Checked after the offer lookup, so a missing offer is still reported first.
+        bookingWindow.validateFutureStart(request.visitDate());
         GuestOrder order = GuestOrderCreationDTOMapper.toEntity(request, offer, bookingWindow.now());
         GuestOrder savedOrder = guestOrderRepository.save(order);
 

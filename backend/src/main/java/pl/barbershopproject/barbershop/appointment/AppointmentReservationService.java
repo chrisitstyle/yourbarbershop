@@ -116,7 +116,7 @@ class AppointmentReservationService implements AppointmentReservation {
                 bookedOffer.getDurationMinutes(), bookedOffer.getBufferMinutes());
 
         if (!appointmentTimeRules.fitsSchedule(start, occupiedMinutes, now, startGrid)) {
-            throw new IllegalArgumentException("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
+            throw new IllegalArgumentException(AppointmentTimeRules.UNAVAILABLE_START_MESSAGE);
         }
 
         return AppointmentTimeRules.unitStarts(start, occupiedMinutes).toList();

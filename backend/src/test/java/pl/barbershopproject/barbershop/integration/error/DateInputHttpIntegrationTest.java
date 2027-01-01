@@ -219,8 +219,8 @@ class DateInputHttpIntegrationTest extends BaseIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(names = {"ORDER_UPDATE", "GUEST_ORDER_UPDATE", "APPOINTMENT_MOVE"})
-    void appointmentCannotMoveToAYearBeforeTheCommonEra(DateInputField field) throws Exception {
+    @EnumSource(names = {"ORDER_UPDATE", "GUEST_ORDER_UPDATE", "ADMIN_APPOINTMENT_CREATION", "APPOINTMENT_MOVE"})
+    void administratorCannotUseAYearBeforeTheCommonEra(DateInputField field) throws Exception {
         List<Map<String, Object>> initialState = bookingState();
 
         for (String start : List.of("0001-01-01T10:00", "0000-01-01T10:00", "0000-02-29T10:00", "-0001-12-31T10:00",

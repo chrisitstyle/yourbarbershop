@@ -18,6 +18,9 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 final class AppointmentTimeRules {
 
+    /** Error for a start that has elapsed or does not fit the grid and opening hours. */
+    static final String UNAVAILABLE_START_MESSAGE = "Wybierz przyszły termin zgodny z siatką godzin pracy salonu";
+
     /** Duration of one occupied unit and alignment of opening hours, independent of customer start spacing. */
     static final int SLOT_UNIT_MINUTES = 5;
 
@@ -90,12 +93,17 @@ final class AppointmentTimeRules {
         return capacity;
     }
 
+    /** @return whether the start is strictly after the reference time of the operation */
+    static boolean isFuture(LocalDateTime start, LocalDateTime now) {
+        return start.isAfter(now);
+    }
+
     /**
      * Requires a strictly future, minute-exact start on the requested grid.
      * The service and buffer must fit in one opening interval, possibly ending at closing.
      */
     boolean fitsSchedule(LocalDateTime start, int occupiedMinutes, LocalDateTime now, StartGrid startGrid) {
-        return start.isAfter(now) && startGrid.minutesToBoundary(start) == 0
+        return isFuture(start, now) && startGrid.minutesToBoundary(start) == 0
                 && start.getSecond() == 0 && start.getNano() == 0
                 && openingHoursService.isWithinOpeningHours(start, start.plusMinutes(occupiedMinutes));
     }
