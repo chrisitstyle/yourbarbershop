@@ -96,7 +96,7 @@ class OpenApiContractIntegrationTest extends BaseIntegrationTest {
             "AdminRefundResponse.requestedAt", "AdminRefundResponse.completedAt", "AuditLogDTO.timestamp",
             "CheckoutIncident.checkoutHoldUntil", "CheckoutIncident.checkoutReviewDueAt",
             "CheckoutIncident.detectedAt", "HoldDuration.serverTime", "LatePaymentIncident.detectedAt",
-            "PaymentLinkStatusDTO.holdUntil", "PaymentLinkStatusDTO.serverTime");
+            "PaymentLinkStatusDTO.holdUntil", "PaymentLinkStatusDTO.serverTime", "StandardError.timestamp");
 
     /** Response fields omitted instead of being returned as null. */
     private static final Map<String, Set<String>> OPTIONAL_RESPONSE_PROPERTIES = Map.of(
@@ -167,7 +167,7 @@ class OpenApiContractIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void separatesCalendarContactsFromTheBookingCustomer() {
-        assertThat(schemas().propertyNames()).hasSize(66);
+        assertThat(schemas().propertyNames()).hasSize(69);
         assertThat(property("AdminAppointmentCreationRequest", "customer").get("$ref").asString())
                 .isEqualTo("#/components/schemas/Customer");
         assertThat(property("AppointmentCalendarDetailsResponse", "customer").get("$ref").asString())

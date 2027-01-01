@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.integration;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -18,6 +19,7 @@ import pl.barbershopproject.barbershop.utils.TestClockConfig;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,6 +51,17 @@ public abstract class BaseIntegrationTest extends BaseTestEnvironment {
                     .withExposedPorts(6379);
 
     static {valkeyContainer.start();}
+
+    /**
+     * Removes request counters and login code limits left by earlier tests. All test classes in one JVM share
+     * the Valkey container, and local clients share the address used in the counter keys.
+     */
+    @BeforeEach
+    void resetRequestCounters(@Autowired StringRedisTemplate redis) {
+        for (String keyPattern : List.of("rate_limit:*", "auth:email-login-*")) {
+            redis.delete(redis.keys(keyPattern));
+        }
+    }
 
     /** Checks the TTL stored in Valkey, allowing for elapsed time since the write. */
     protected static void assertRemainingTtl(StringRedisTemplate redis, String key, Duration expected) {

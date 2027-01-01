@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /** Checks JSON values against the subset of OpenAPI 3.1 schema keywords used by this API. */
-final class OpenApiSchemaValidator {
+public final class OpenApiSchemaValidator {
 
     private final JsonNode document;
 
     /** @param document generated OpenAPI document used to resolve local references */
-    OpenApiSchemaValidator(JsonNode document) {
+    public OpenApiSchemaValidator(JsonNode document) {
         this.document = document;
     }
 
@@ -27,7 +27,7 @@ final class OpenApiSchemaValidator {
      * @param location label used to identify the value in reported violations
      * @return detected violations, or an empty list for a valid value
      */
-    List<String> validate(JsonNode value, JsonNode schema, String location) {
+    public List<String> validate(JsonNode value, JsonNode schema, String location) {
         List<String> violations = new ArrayList<>();
         collectViolations(value, schema, location, violations);
         return violations;
@@ -37,6 +37,10 @@ final class OpenApiSchemaValidator {
         if (schema.has("$ref")) {
             JsonNode target = document.at(schema.get("$ref").asString().substring(1));
             collectViolations(value, target, location, violations);
+        }
+        if (schema.has("anyOf") && schema.get("anyOf").valueStream()
+                .noneMatch(alternative -> validate(value, alternative, location).isEmpty())) {
+            violations.add("%s: %s does not match any alternative".formatted(location, value));
         }
         if (schema.has("type") && !matchesDeclaredType(value, schema.get("type"))) {
             violations.add("%s: %s does not match type %s".formatted(location, value, schema.get("type")));

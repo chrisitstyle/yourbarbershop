@@ -3,6 +3,8 @@ package pl.barbershopproject.barbershop.order;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -10,6 +12,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +26,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.config.openapi.FieldErrors;
+import pl.barbershopproject.barbershop.config.openapi.StandardError;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
@@ -30,10 +37,20 @@ import pl.barbershopproject.barbershop.order.dto.OrderDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderUpdatedRequestDTO;
 import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
+import pl.barbershopproject.barbershop.validation.Violation;
 
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.ONLINE_PAYMENT_UNAVAILABLE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.AUTHENTICATION_REQUIRED;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.CHECKOUT_FAILURE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 
 @RestController
 @RequiredArgsConstructor
@@ -61,12 +78,23 @@ class OrderController {
     @ApiResponse(responseCode = "201", description = "Order created or replayed",
             headers = @Header(name = HttpHeaders.LOCATION, required = true, description = "URL of the order",
                     schema = @Schema(type = "string", format = "uri")))
-    @ApiResponse(responseCode = "400", description = "Invalid payload, visit after December 31 of next year in Europe/Warsaw, "
-            + "or insufficient time for the configured online checkout hold (ONLINE_PAYMENT_UNAVAILABLE)")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - User is not authenticated")
-    @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
-    @ApiResponse(responseCode = "409", description = "Conflict - Selected appointment slot is already taken, "
-            + "the key conflicts with another request, or the replayed payment is unavailable")
+    @ApiResponse(responseCode = "400", description = "Invalid fields or key (list of violations), a start beyond "
+            + "December 31 of next year in Europe/Warsaw, outside opening hours or too soon for online payment "
+            + "(ErrorDTO), or a missing key or malformed JSON (StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
+                    examples = @ExampleObject(name = "ONLINE_PAYMENT_UNAVAILABLE", value = ONLINE_PAYMENT_UNAVAILABLE)))
+    @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the key belongs to another "
+            + "request, or the replayed payment is unavailable",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = {
+                            @ExampleObject(name = "APPOINTMENT_SLOT_TAKEN", value = APPOINTMENT_SLOT_TAKEN),
+                            @ExampleObject(name = "IDEMPOTENCY_KEY_CONFLICT", value = IDEMPOTENCY_KEY_CONFLICT)
+                    }))
+    @ApiResponse(responseCode = "500", ref = CHECKOUT_FAILURE)
     @PostMapping
     public ResponseEntity<OrderCreationResponseDTO> addOrder(
             @Parameter(description = "Nonblank key of up to 255 characters. Repeat it only to retry the same request. "
@@ -97,9 +125,8 @@ class OrderController {
     @Operation(summary = "Get all orders",
             description = "Filters orders by status, ignoring case. Omit the filter or leave it empty to list all orders.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of orders")
-    @ApiResponse(responseCode = "400", description = "Invalid order status filter")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to view orders")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @AdministratorAccessDocumentation
     @GetMapping
     public List<OrderDTO> getAllOrders(
             @Parameter(description = "Optional order status filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
@@ -127,9 +154,9 @@ class OrderController {
      */
     @Operation(summary = "Get details of a single order by ID")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved order details")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to view this order")
-    @ApiResponse(responseCode = "404", description = "Order not found with the specified ID")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @AdministratorAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @GetMapping("/{idOrder}")
     public OrderDTO getSingleOrder(@PathVariable Long idOrder) {
         return orderQueryService.getSingleOrder(idOrder);
@@ -138,11 +165,21 @@ class OrderController {
     /** Only a changed start must fall within the current horizon. Existing later starts may be retained. */
     @Operation(summary = "Update an order")
     @ApiResponse(responseCode = "200", description = "Order successfully updated")
-    @ApiResponse(responseCode = "400", description = "Invalid payload or changed start after December 31 of next year in Europe/Warsaw")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to update this order")
-    @ApiResponse(responseCode = "404", description = "Order or offer not found")
-    @ApiResponse(responseCode = "409", description = "Conflict - Appointment slot is taken or the modification is not allowed by the current order or payment state")
+    @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), a changed start beyond "
+            + "December 31 of next year in Europe/Warsaw or another rejected value (ErrorDTO), or malformed JSON "
+            + "(StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class})))
+    @AdministratorAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the version is outdated, or "
+            + "the current order or payment state does not allow the change",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = {
+                            @ExampleObject(name = "APPOINTMENT_SLOT_TAKEN", value = APPOINTMENT_SLOT_TAKEN),
+                            @ExampleObject(name = "APPOINTMENT_STALE", value = APPOINTMENT_STALE)
+                    }))
     @PutMapping("/{idOrder}")
     public OrderDTO updateOrder(
             @Valid @RequestBody OrderUpdatedRequestDTO updatedOrder,
@@ -153,9 +190,13 @@ class OrderController {
 
     @Operation(summary = "Delete an order")
     @ApiResponse(responseCode = "204", description = "Order successfully deleted")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid authentication token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to delete this order")
-    @ApiResponse(responseCode = "404", description = "Order not found with the specified ID")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @AdministratorAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "Only unpaid reservations with payment in the salon can be "
+            + "deleted",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
     @DeleteMapping("/{idOrder}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteOrderById(@PathVariable Long idOrder) {

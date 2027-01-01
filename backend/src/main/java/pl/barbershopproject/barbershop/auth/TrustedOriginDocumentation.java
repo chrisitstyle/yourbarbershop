@@ -26,7 +26,8 @@ import java.lang.annotation.Target;
                 + "May be omitted only when a trusted Referer is sent")
 @Parameter(name = HttpHeaders.REFERER, in = ParameterIn.HEADER, schema = @Schema(type = "string"),
         description = "URL within the trusted frontend origin. Checked only when Origin is absent")
-@ApiResponse(responseCode = "403", description = "Missing, repeated or untrusted Origin or Referer",
+@ApiResponse(responseCode = "403", description = "Missing, repeated or untrusted Origin or Referer. The body is empty, "
+        + "or the text `Invalid CORS request` without a Content-Type if the Origin is untrusted",
         content = @Content)
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

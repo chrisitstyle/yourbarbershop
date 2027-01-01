@@ -3,19 +3,31 @@ package pl.barbershopproject.barbershop.admin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.admin.dto.AdminCancellationResponseDTO;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.order.AdminCancellationResult;
 import pl.barbershopproject.barbershop.order.OrderCancellationService;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
+
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_OR_MISSING_PARAMETER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND_PROBLEM;
 
 /**
  * Exposes administrative reservation cancellation operations.
@@ -32,6 +44,7 @@ import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
         description = "Administrative cancellation of registered and guest "
                 + "reservations, including full Stripe refunds when required")
 @SecurityRequirement(name = "bearerAuth")
+@AdministratorAccessDocumentation
 public class AdminOrderCancellationController {
 
     private final OrderCancellationService orderCancellationService;
@@ -77,37 +90,21 @@ public class AdminOrderCancellationController {
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = AdminCancellationResponseDTO.class)))
-    @ApiResponse(
-            responseCode = "400",
-            description = "Invalid reservation identifier",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "401",
-            description = "Authentication is required",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "403",
-            description = "Access restricted to administrators",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "404",
-            description = "Reservation not found",
-            content = @Content(
-                    mediaType = "application/problem+json",
-                    schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(
-            responseCode = "409",
-            description = "Reservation cannot be cancelled "
-                    + "in its current state, or cancellation "
-                    + "has already been performed",
-            content = @Content(
-                    mediaType = "application/problem+json",
-                    schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(
-            responseCode = "502",
-            description = "Stripe refund submission could not "
-                    + "be completed or reconciled",
-            content = @Content)
+    @ApiResponse(responseCode = "400", ref = INVALID_OR_MISSING_PARAMETER)
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
+    @ApiResponse(responseCode = "409", description = "The version is outdated or the refund is not allowed "
+            + "(ErrorDTO), or the reservation or payment state does not allow cancellation (problem details)",
+            content = {
+                @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "APPOINTMENT_STALE", value = APPOINTMENT_STALE)),
+                @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class))
+            })
+    @ApiResponse(responseCode = "502", description = "The refund outcome could not be recorded after a concurrent "
+            + "change. A regular Stripe failure returns 202 instead",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
     @PostMapping("/orders/{orderId}/cancel")
     public ResponseEntity<AdminCancellationResponseDTO> cancelRegisteredOrder(
             @Parameter(description = "Registered reservation identifier", required = true, example = "18")
@@ -158,37 +155,21 @@ public class AdminOrderCancellationController {
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = AdminCancellationResponseDTO.class)))
-    @ApiResponse(
-            responseCode = "400",
-            description = "Invalid guest reservation identifier",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "401",
-            description = "Authentication is required",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "403",
-            description = "Access restricted to administrators",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "404",
-            description = "Guest reservation not found",
-            content = @Content(
-                    mediaType = "application/problem+json",
-                    schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(
-            responseCode = "409",
-            description = "Guest reservation cannot be cancelled "
-                    + "in its current state, or cancellation "
-                    + "has already been performed",
-            content = @Content(
-                    mediaType = "application/problem+json",
-                    schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(
-            responseCode = "502",
-            description = "Stripe refund submission could not "
-                    + "be completed or reconciled",
-            content = @Content)
+    @ApiResponse(responseCode = "400", ref = INVALID_OR_MISSING_PARAMETER)
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
+    @ApiResponse(responseCode = "409", description = "The version is outdated or the refund is not allowed "
+            + "(ErrorDTO), or the reservation or payment state does not allow cancellation (problem details)",
+            content = {
+                @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "APPOINTMENT_STALE", value = APPOINTMENT_STALE)),
+                @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class))
+            })
+    @ApiResponse(responseCode = "502", description = "The refund outcome could not be recorded after a concurrent "
+            + "change. A regular Stripe failure returns 202 instead",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
     @PostMapping("/guest-orders/{guestOrderId}/cancel")
     public ResponseEntity<AdminCancellationResponseDTO> cancelGuestOrder(
             @Parameter(description = "Guest reservation identifier", required = true, example = "42")

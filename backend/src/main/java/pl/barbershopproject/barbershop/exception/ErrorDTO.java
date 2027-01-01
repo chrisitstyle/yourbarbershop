@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.exception;
 
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
@@ -21,7 +22,8 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
  */
 @Schema(description = "Standardized API error response payload returned by GlobalExceptionHandler")
 public record ErrorDTO(
-        @Schema(description = "User-friendly error message describing what went wrong", example = "Selected appointment slot is already taken")
+        @Schema(description = "User-friendly error message describing what went wrong, or null if the cause has no message",
+                types = {"string", "null"}, example = "Selected appointment slot is already taken")
         String message,
 
         @Schema(description = "String representation of the HTTP status code", example = "BAD_REQUEST")
@@ -32,7 +34,15 @@ public record ErrorDTO(
                 description = "Time of the error in Europe/Warsaw, without an offset",
                 example = "2027-07-24T20:15:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime timestamp,
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @Schema(description = """
+                Machine-readable error code, omitted for errors without one. New codes can be added. Known codes:
+                - `APPOINTMENT_SLOT_TAKEN`: the appointment slot is taken
+                - `APPOINTMENT_STALE`: the appointment has changed since it was read
+                - `APPOINTMENT_NOT_FUTURE_OR_PLANNED`: only planned future appointments can be moved
+                - `PAYMENT_NOT_ELIGIBLE`: the payment state does not allow moving the appointment
+                - `ONLINE_PAYMENT_UNAVAILABLE`: the appointment starts too soon for online payment""",
+                example = "APPOINTMENT_SLOT_TAKEN")
+        @JsonInclude(JsonInclude.Include.NON_NULL)
         String code
 ) {
     public ErrorDTO(String message, String status, LocalDateTime timestamp) {

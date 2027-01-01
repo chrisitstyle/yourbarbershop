@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
@@ -12,6 +13,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -31,21 +33,27 @@ import pl.barbershopproject.barbershop.admin.dto.AdminCustomerMatchResponse;
 import pl.barbershopproject.barbershop.admin.dto.AdminCustomerSearchRequest;
 import pl.barbershopproject.barbershop.appointment.AppointmentAvailabilityService;
 import pl.barbershopproject.barbershop.appointment.dto.AdminAppointmentAvailabilityResponse;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.config.openapi.StandardError;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
+import pl.barbershopproject.barbershop.validation.Violation;
 
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 
 /** HTTP endpoints for administrator bookings and their availability and customer previews. */
 @RestController
 @RequestMapping("/admin/appointments")
-@ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
-@ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
 @RequiredArgsConstructor
+@AdministratorAccessDocumentation
 public class AdminAppointmentCreationController {
 
     private final AdminAppointmentCommandService commandService;
@@ -76,12 +84,24 @@ public class AdminAppointmentCreationController {
                     description = "Path of the appointment in the calendar",
                     schema = @Schema(type = "string", format = "uri-reference"))
     })
-    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
-    @ApiResponse(responseCode = "404", description = "Offer, customer or replayed booking not found",
-            content = @Content)
-    @ApiResponse(responseCode = "409",
-            description = "Appointment slot is taken or the key conflicts with another request",
-            content = @Content)
+    @ApiResponse(responseCode = "400", description = "Invalid key or customer data (list of violations), a start "
+            + "in the past, outside opening hours or beyond December 31 of next year in Europe/Warsaw (ErrorDTO), "
+            + "a missing key (StandardError), or invalid fields or malformed JSON (problem details)",
+            content = {
+                @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class})),
+                @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class))
+            })
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The appointment slot is taken or the key belongs to another "
+            + "request",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = {
+                            @ExampleObject(name = "APPOINTMENT_SLOT_TAKEN", value = APPOINTMENT_SLOT_TAKEN),
+                            @ExampleObject(name = "IDEMPOTENCY_KEY_CONFLICT", value = IDEMPOTENCY_KEY_CONFLICT)
+                    }))
     @PostMapping
     public ResponseEntity<AdminAppointmentCreationResponse> create(
             @Valid @RequestBody AdminAppointmentCreationRequestDTO request,
@@ -109,7 +129,12 @@ public class AdminAppointmentCreationController {
             description = "Nearest-start searches stop after 90 days or on the last bookable day, whichever comes first.")
     @ApiResponse(responseCode = "200", description = "Administrator availability",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
-    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
+    @ApiResponse(responseCode = "400", description = "A parameter cannot be read or the date is in the past or "
+            + "beyond December 31 of next year in Europe/Warsaw (ErrorDTO), or the date is missing "
+            + "(StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class})))
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @GetMapping("/availability")
     public ResponseEntity<AdminAppointmentAvailabilityResponse> availability(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
@@ -130,6 +155,9 @@ public class AdminAppointmentCreationController {
             description = "Returns up to ten customers whose name or email address matches the search text.")
     @ApiResponse(responseCode = "200", description = "Matching customers",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
+    @ApiResponse(responseCode = "400", description = "Invalid, missing or malformed JSON body",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class)))
     @PostMapping("/customers/search")
     public ResponseEntity<List<AdminCustomerMatchResponse>> search(
             @Valid @RequestBody AdminCustomerSearchRequest request

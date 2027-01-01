@@ -12,6 +12,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
 
 import java.util.List;
 
@@ -20,6 +21,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @PreAuthorize("hasRole('ADMIN')")
 @Tag(name = "Audit Logs", description = "endpoints for system activity audit logs")
+@AdministratorAccessDocumentation
 public class AuditLogController {
 
     private final AuditLogService auditLogService;
@@ -36,16 +38,6 @@ public class AuditLogController {
                     mediaType = "application/json",
                     array = @ArraySchema(schema = @Schema(implementation = AuditLogDTO.class))
             )
-    )
-    @ApiResponse(
-            responseCode = "401",
-            description = "Unauthorized - Missing or invalid JWT access token",
-            content = @Content
-    )
-    @ApiResponse(
-            responseCode = "403",
-            description = "Forbidden - Access restricted to users with ADMIN role",
-            content = @Content
     )
     public ResponseEntity<List<AuditLogDTO>> getAuditLogs() {
         return ResponseEntity.ok(auditLogService.getAllLogs());

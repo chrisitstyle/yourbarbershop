@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.integration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,6 +50,9 @@ class OpenApiResponseContractIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private CacheManager cacheManager;
+
     private MockMvc mockMvc;
     private JsonNode document;
     private long adminId;
@@ -58,6 +62,8 @@ class OpenApiResponseContractIntegrationTest extends BaseIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        // Orders inserted with SQL do not invalidate a list cached by an earlier test class.
+        Objects.requireNonNull(cacheManager.getCache("orders")).clear();
         adminId = queryForId("SELECT id_user FROM user WHERE email = 'admin@test.com'");
         customerId = queryForId("SELECT id_user FROM user WHERE email = 'johndoe@example.com'");
         offerId = queryForId("SELECT MAX(id_offer) FROM offer");

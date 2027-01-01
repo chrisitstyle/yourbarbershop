@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.user.dto.CurrentUserResponseDTO;
 import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
 import pl.barbershopproject.barbershop.user.dto.UserDTO;
@@ -29,6 +32,13 @@ import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
 
 import java.net.URI;
 import java.util.List;
+
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.AUTHENTICATION_REQUIRED;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.EMAIL_ALREADY_USED;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY_OR_VALUE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.UNEXPECTED_FAILURE;
 
 @RestController
 @RequiredArgsConstructor
@@ -42,10 +52,10 @@ public class UserController {
     @ApiResponse(responseCode = "201", description = "User created",
             headers = @Header(name = HttpHeaders.LOCATION, required = true, description = "URL of the created user",
                     schema = @Schema(type = "string", format = "uri")))
-    @ApiResponse(responseCode = "400", description = "Invalid input data")
-    @ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
-    @ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
-    @ApiResponse(responseCode = "422", description = "Email already exists in the system")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @AdministratorAccessDocumentation
+    @ApiResponse(responseCode = "422", ref = EMAIL_ALREADY_USED)
+    @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @PostMapping
     public ResponseEntity<UserResponseDTO> addUser(@Valid @RequestBody UserCreationDTO userCreationDTO) {
         UserResponseDTO savedUser = userService.addUser(userCreationDTO);
@@ -60,8 +70,7 @@ public class UserController {
 
     @Operation(summary = "Get information about the currently logged-in user")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved current user details")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - User is not authenticated")
-    @ApiResponse(responseCode = "404", description = "User not found")
+    @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
     @GetMapping("/me")
     public ResponseEntity<CurrentUserResponseDTO> getCurrentUser() {
         return ResponseEntity.ok(userService.getCurrentUser());
@@ -69,8 +78,7 @@ public class UserController {
 
     @Operation(summary = "Get a list of all users")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of users")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
+    @AdministratorAccessDocumentation
     @GetMapping
     public List<UserDTO> getAllUsers() {
         return userService.getAllUsers();
@@ -78,9 +86,12 @@ public class UserController {
 
     @Operation(summary = "Get a user by ID")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved user data")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to view this user")
-    @ApiResponse(responseCode = "404", description = "User not found with the provided ID")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
+    @ApiResponse(responseCode = "403", description = "Customers can read only their own account",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @GetMapping("/{idUser}")
     public UserDTO getSingleUser(@PathVariable Long idUser) {
         return userService.getUserById(idUser);
@@ -88,11 +99,11 @@ public class UserController {
 
     @Operation(summary = "Update user profile data")
     @ApiResponse(responseCode = "200", description = "User profile successfully updated")
-    @ApiResponse(responseCode = "400", description = "Invalid input data provided")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions to update this user profile")
-    @ApiResponse(responseCode = "404", description = "User not found with the provided ID")
-    @ApiResponse(responseCode = "422", description = "Email already exists in the system")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @AdministratorAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "422", ref = EMAIL_ALREADY_USED)
+    @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @PutMapping("/{idUser}")
     public UserDTO updateUser(@Valid @RequestBody UserProfileUpdateRequestDTO updatedUser, @PathVariable Long idUser) {
         return userService.updateUser(updatedUser, idUser);
@@ -101,10 +112,16 @@ public class UserController {
     /** Deletes an account without order history, subject to the existing account restrictions. */
     @Operation(summary = "Delete a user account without order history")
     @ApiResponse(responseCode = "204", description = "User account successfully deleted")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Attempted self-deletion or missing admin permissions")
-    @ApiResponse(responseCode = "404", description = "User not found with the provided ID")
-    @ApiResponse(responseCode = "409", description = "The account has orders or a password reset token")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
+    @ApiResponse(responseCode = "403", description = "Administrators cannot delete their own account (ErrorDTO). "
+            + "The body is empty if the administrator role is missing",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The account has orders or a password reset token",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
     @DeleteMapping("/{idUser}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteUserById(@PathVariable Long idUser) {

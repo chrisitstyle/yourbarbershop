@@ -11,8 +11,9 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshCookieService;
+import pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses;
 
-/** Defines API metadata, security schemes and the response headers shared by several operations. */
+/** Defines API metadata, security schemes and the headers and error responses shared by several operations. */
 @Configuration
 public class OpenApiConfig {
 
@@ -25,13 +26,16 @@ public class OpenApiConfig {
     /** @return API description that requires a bearer token unless an operation declares otherwise */
     @Bean
     public OpenAPI customOpenAPI() {
+        Components components = new Components()
+                .addSecuritySchemes(BEARER_SECURITY, bearerScheme())
+                .addSecuritySchemes(REFRESH_COOKIE_SECURITY, refreshCookieScheme())
+                .addHeaders("NoStore", noStoreHeader())
+                .addHeaders("RefreshCookie", refreshCookieHeader());
+        OpenApiErrorResponses.registerErrorResponses(components);
+
         return new OpenAPI()
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_SECURITY))
-                .components(new Components()
-                        .addSecuritySchemes(BEARER_SECURITY, bearerScheme())
-                        .addSecuritySchemes(REFRESH_COOKIE_SECURITY, refreshCookieScheme())
-                        .addHeaders("NoStore", noStoreHeader())
-                        .addHeaders("RefreshCookie", refreshCookieHeader()))
+                .components(components)
                 .info(new Info()
                         .title("YourBarbershop API")
                         .version("1.0")
@@ -40,7 +44,19 @@ public class OpenApiConfig {
 
                                 Public operations need no credentials. However, a bearer token sent to any operation \
                                 is always checked: an invalid or expired token returns 401 even when the operation \
-                                is public. Omit the Authorization header to call a public operation anonymously.""")
+                                is public. Omit the Authorization header to call a public operation anonymously.
+
+                                Error responses have several formats, described for each operation. In addition, any \
+                                operation can return:
+                                - 405, 415 or 500 with a `StandardError` body.
+                                - 406 if the Accept header allows no supported format of a successful response.
+                                - 403 with the text `Invalid CORS request` and no Content-Type if a browser request \
+                                comes from an untrusted origin.
+
+                                `ErrorDTO` is always returned as `application/json`, even if the Accept header does not \
+                                allow it. `StandardError` and validation messages need an Accept header that allows \
+                                JSON. Otherwise they keep their status, but the body is an HTML page for `text/html` \
+                                or empty for other formats.""")
                         .contact(new Contact()
                                 .name("Chris (@chrisitstyle)")
                                 .url("https://github.com/chrisitstyle")));

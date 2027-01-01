@@ -4,12 +4,15 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,19 +26,26 @@ import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.config.openapi.StandardError;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
+import pl.barbershopproject.barbershop.validation.Violation;
 
 import java.time.LocalDate;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 
 /** HTTP endpoints for previewing and applying administrator appointment moves. */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/admin/appointments/{type:order|guest-order}/{id}/reschedule")
-@ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
-@ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
+@AdministratorAccessDocumentation
 class AdminReschedulingController {
 
     private final AdminAppointmentCommandService commandService;
@@ -57,7 +67,14 @@ class AdminReschedulingController {
             description = "Every requested day must be within the booking horizon. The range end is exclusive.")
     @ApiResponse(responseCode = "200", description = "Available appointment times for rescheduling",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
-    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
+    @ApiResponse(responseCode = "400", description = "An ID is out of range (list of violations), or a parameter "
+            + "cannot be read or a day is beyond December 31 of next year in Europe/Warsaw (ErrorDTO)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class})))
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The appointment cannot be moved",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
     @GetMapping("/availability")
     public ResponseEntity<AppointmentMoveAvailabilityResponse> availability(
             @PathVariable String type,
@@ -100,11 +117,21 @@ class AdminReschedulingController {
                     with the same key, or use a new key for changed data.""")
     @ApiResponse(responseCode = "200", description = "Rescheduled appointment or the original result on replay",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
-    @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
-    @ApiResponse(responseCode = "404", description = "Appointment not found", content = @Content)
-    @ApiResponse(responseCode = "409",
-            description = "Appointment slot is taken, the version is outdated, the appointment "
-            + "cannot be moved, or the key conflicts with another request", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Invalid fields or key (list of violations), an unchanged "
+            + "start or one in the past, outside opening hours or beyond December 31 of next year in "
+            + "Europe/Warsaw (ErrorDTO), or a missing key or malformed JSON (StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class})))
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the version is outdated, the "
+            + "appointment cannot be moved, or the key belongs to another request",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = {
+                            @ExampleObject(name = "APPOINTMENT_SLOT_TAKEN", value = APPOINTMENT_SLOT_TAKEN),
+                            @ExampleObject(name = "APPOINTMENT_STALE", value = APPOINTMENT_STALE),
+                            @ExampleObject(name = "IDEMPOTENCY_KEY_CONFLICT", value = IDEMPOTENCY_KEY_CONFLICT)
+                    }))
     @PostMapping
     public ResponseEntity<AdminReschedulingResponse> move(
             @PathVariable String type,

@@ -3,18 +3,23 @@ package pl.barbershopproject.barbershop.payment.link;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import pl.barbershopproject.barbershop.config.openapi.PublicAccessDocumentation;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.payment.PaymentDeadlinePolicy;
 import pl.barbershopproject.barbershop.payment.dto.PaymentHoldResponseDTO;
 import pl.barbershopproject.barbershop.payment.dto.PaymentLinkCheckoutResponseDTO;
@@ -23,6 +28,8 @@ import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
 import java.time.Clock;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.UNEXPECTED_FAILURE;
 
 @RestController
 @RequiredArgsConstructor
@@ -43,6 +50,7 @@ public class PaymentLinkController {
     @Operation(summary = "Get the online booking lead time and server clock")
     @ApiResponse(responseCode = "200", description = "Current lead time and server time",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
+    @PublicAccessDocumentation
     @SecurityRequirements()
     @GetMapping("/hold")
     public ResponseEntity<PaymentHoldResponseDTO> getHoldDuration() {
@@ -55,6 +63,11 @@ public class PaymentLinkController {
             description = "Returns order and payment statuses, the payment deadline and server time without starting checkout.")
     @ApiResponse(responseCode = "200", description = "Current payment link status",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
+    @ApiResponse(responseCode = "400", description = "The payment link is invalid or expired",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
+    @PublicAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @SecurityRequirements()
     @GetMapping("/{token}/status")
     public ResponseEntity<PaymentLinkStatusDTO> getStatus(@PathVariable String token) {
@@ -67,15 +80,15 @@ public class PaymentLinkController {
     @ApiResponse(
             responseCode = "200",
             description = "Payment link resolved successfully")
-    @ApiResponse(
-            responseCode = "400",
-            description = "Invalid or expired payment link")
-    @ApiResponse(
-            responseCode = "404",
-            description = "Payment no longer exists")
-    @ApiResponse(
-            responseCode = "409",
-            description = "Payment can no longer be completed")
+    @ApiResponse(responseCode = "400", description = "The payment link is invalid or expired",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
+    @PublicAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The payment can no longer be completed",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class)))
+    @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @SecurityRequirements()
     @PostMapping("/{token}/checkout")
     public ResponseEntity<PaymentLinkCheckoutResponseDTO> resolveCheckout(

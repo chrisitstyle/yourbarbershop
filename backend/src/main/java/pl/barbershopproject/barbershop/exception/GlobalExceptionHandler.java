@@ -2,7 +2,9 @@ package pl.barbershopproject.barbershop.exception;
 
 import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -42,6 +44,7 @@ import pl.barbershopproject.barbershop.user.exception.UserDeletionNotAllowedExce
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 
 import java.time.Clock;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
@@ -50,7 +53,8 @@ import java.util.NoSuchElementException;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 /**
- * Maps business errors to {@link ErrorDTO}. Controller-specific handlers take precedence.
+ * Maps business errors to {@link ErrorDTO}, which is sent as JSON regardless of the Accept header.
+ * Controller-specific handlers take precedence.
  * Authentication failures and request body validation keep their original response formats.
  */
 @RestControllerAdvice
@@ -59,9 +63,14 @@ public class GlobalExceptionHandler {
 
     private final Clock clock;
 
+    /**
+     * Returns the same plain text for a wrong password and an unknown account. The explicit content type keeps
+     * the text from being labelled as JSON, HTML or XML to match the Accept header.
+     */
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<String> handleBadCredentials() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8))
                 .body("Nieprawidłowy email lub hasło");
     }
 
@@ -85,8 +94,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ReschedulingPolicy.Conflict.class)
     public ResponseEntity<ErrorDTO> reschedulingConflict(ReschedulingPolicy.Conflict ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorDTO(ex.getMessage(),
-                HttpStatus.CONFLICT.name(), LocalDateTime.now(clock.withZone(BUSINESS_ZONE)), ex.getMessage()));
+        return createErrorResponse(ex.getMessage(), HttpStatus.CONFLICT, ex.getMessage());
     }
 
     /**
@@ -95,9 +103,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(OnlinePaymentUnavailableException.class)
     public ResponseEntity<ErrorDTO> handleOnlinePaymentUnavailable(OnlinePaymentUnavailableException exception) {
-        ErrorDTO error = new ErrorDTO(exception.getMessage(), HttpStatus.BAD_REQUEST.name(),
-                LocalDateTime.now(clock.withZone(BUSINESS_ZONE)), "ONLINE_PAYMENT_UNAVAILABLE");
-        return ResponseEntity.badRequest().body(error);
+        return createErrorResponse(exception.getMessage(), HttpStatus.BAD_REQUEST, "ONLINE_PAYMENT_UNAVAILABLE");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -168,9 +174,7 @@ public class GlobalExceptionHandler {
     })
     public ResponseEntity<ErrorDTO> handleConflict(BusinessException ex) {
         if (ex instanceof AppointmentSlotTakenException) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorDTO(
-                    ex.getMessage(), HttpStatus.CONFLICT.name(), LocalDateTime.now(clock.withZone(BUSINESS_ZONE)),
-                    "APPOINTMENT_SLOT_TAKEN"));
+            return createErrorResponse(ex.getMessage(), HttpStatus.CONFLICT, "APPOINTMENT_SLOT_TAKEN");
         }
         return createErrorResponse(ex.getMessage(), HttpStatus.CONFLICT);
     }
@@ -186,19 +190,23 @@ public class GlobalExceptionHandler {
         return createErrorResponse(exception.getMessage(), HttpStatus.BAD_GATEWAY);
     }
 
+    /** Creates an error without a machine-readable code. */
+    private ResponseEntity<ErrorDTO> createErrorResponse(@Nullable String message, HttpStatus status) {
+        return createErrorResponse(message, status, null);
+    }
+
     /**
-     * Helper method to construct a standard {@link ResponseEntity} containing an {@link ErrorDTO}.
+     * Creates an error that is always sent as JSON. Without an explicit content type, an Accept header that allows
+     * no JSON would make Spring discard the response and report HTTP 500.
      *
-     * @param message the error message to display to the client
-     * @param status  the HTTP status to return (determines both the code and the message in the DTO)
-     * @return the complete response entity ready to be returned by the handler
+     * @param message error message for the client, or null if the cause has none
+     * @param status HTTP status, also named in the body
+     * @param code machine-readable code, or null to omit it
+     * @return response with the salon-local time of the error
      */
-    private ResponseEntity<ErrorDTO> createErrorResponse(String message, HttpStatus status) {
-        ErrorDTO errorDTO = new ErrorDTO(
-                message,
-                status.name(),
-                LocalDateTime.now(clock.withZone(BUSINESS_ZONE))
-        );
-        return new ResponseEntity<>(errorDTO, status);
+    private ResponseEntity<ErrorDTO> createErrorResponse(@Nullable String message, HttpStatus status,
+                                                         @Nullable String code) {
+        ErrorDTO error = new ErrorDTO(message, status.name(), LocalDateTime.now(clock.withZone(BUSINESS_ZONE)), code);
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(error);
     }
 }

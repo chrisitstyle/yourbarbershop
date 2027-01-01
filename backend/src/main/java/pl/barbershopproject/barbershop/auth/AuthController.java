@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,10 +29,17 @@ import pl.barbershopproject.barbershop.auth.refresh.RefreshCookieService;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenRotation;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenService;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.config.openapi.PublicAccessDocumentation;
+import pl.barbershopproject.barbershop.config.openapi.StandardError;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.REFRESH_COOKIE_HEADER;
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.REFRESH_COOKIE_SECURITY;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.EMAIL_ALREADY_USED;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY_OR_VALUE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.UNEXPECTED_FAILURE;
 
 @RestController
 @RequiredArgsConstructor
@@ -47,8 +55,10 @@ public class AuthController {
     @Operation(summary = "Register a new user")
     @ApiResponse(responseCode = "200", description = "Successfully registered",
             headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
-    @ApiResponse(responseCode = "400", description = "Invalid registration data")
-    @ApiResponse(responseCode = "422", description = "Email already exists in the system")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @PublicAccessDocumentation
+    @ApiResponse(responseCode = "422", ref = EMAIL_ALREADY_USED)
+    @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @SecurityRequirements()
     @TrustedOriginDocumentation
     @RateLimited(limit = 3, timeWindowSeconds = 3600)
@@ -65,7 +75,15 @@ public class AuthController {
     @Operation(summary = "Log in with an email address and password")
     @ApiResponse(responseCode = "200", description = "Successfully logged in",
             headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
-    @ApiResponse(responseCode = "401", description = "Invalid email or password")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY)
+    @ApiResponse(responseCode = "401", description = "Invalid email or password (text in Polish), or a rejected "
+            + "optional bearer token (StandardError)",
+            content = {
+                @Content(mediaType = MediaType.TEXT_PLAIN_VALUE,
+                    schema = @Schema(implementation = String.class)),
+                @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = StandardError.class))
+            })
     @SecurityRequirements()
     @TrustedOriginDocumentation
     @RateLimited(timeWindowSeconds = 300)
@@ -81,6 +99,8 @@ public class AuthController {
 
     @Operation(summary = "Request a one-time login code via email")
     @ApiResponse(responseCode = "200", description = "Request accepted, whether or not the account exists")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY)
+    @PublicAccessDocumentation
     @SecurityRequirements()
     @RateLimited(limit = 3, timeWindowSeconds = 900)
     @PostMapping("/login/email-code/request")
@@ -96,6 +116,11 @@ public class AuthController {
     @Operation(summary = "Verify a one-time code and log in")
     @ApiResponse(responseCode = "200", description = "Successfully logged in",
             headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY)
+    @ApiResponse(responseCode = "401", description = "Invalid or expired code (ErrorDTO), or a rejected optional "
+            + "bearer token (StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class})))
     @SecurityRequirements()
     @TrustedOriginDocumentation
     @RateLimited(timeWindowSeconds = 900)
@@ -114,7 +139,10 @@ public class AuthController {
                     + "only when the cookie is sent. Without the cookie the response is 401, not 403.")
     @ApiResponse(responseCode = "200", description = "New access token issued and refresh token rotated",
             headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
-    @ApiResponse(responseCode = "401", description = "Missing, invalid or expired refresh token", content = @Content)
+    @ApiResponse(responseCode = "401", description = "Missing, invalid or expired refresh token (ErrorDTO), or a "
+            + "rejected optional bearer token (StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class})))
     @SecurityRequirement(name = REFRESH_COOKIE_SECURITY)
     @TrustedOriginDocumentation
     @PostMapping("/auth/refresh")
@@ -151,7 +179,7 @@ public class AuthController {
     @ApiResponse(responseCode = "204", description = "Logged out",
             headers = @Header(name = HttpHeaders.SET_COOKIE, required = true, schema = @Schema(type = "string"),
                     description = "Expired refresh_token cookie with Max-Age=0"))
-    @ApiResponse(responseCode = "401", description = "Invalid or expired JWT was sent", content = @Content)
+    @PublicAccessDocumentation
     @SecurityRequirements()
     @TrustedOriginDocumentation
     @PostMapping("/auth/logout")
@@ -172,6 +200,9 @@ public class AuthController {
 
     @Operation(summary = "Request a password reset")
     @ApiResponse(responseCode = "200", description = "Password reset request accepted")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @PublicAccessDocumentation
+    @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @SecurityRequirements()
     @RateLimited(limit = 3, timeWindowSeconds = 900)
     @PostMapping("/forgot-password")
@@ -182,6 +213,8 @@ public class AuthController {
 
     @Operation(summary = "Set a new password after verifying the reset token")
     @ApiResponse(responseCode = "200", description = "Password changed")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @PublicAccessDocumentation
     @SecurityRequirements()
     @RateLimited(timeWindowSeconds = 900)
     @PostMapping("/reset-password")

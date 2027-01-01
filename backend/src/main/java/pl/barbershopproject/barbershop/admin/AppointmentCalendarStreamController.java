@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarStreamService;
 import pl.barbershopproject.barbershop.config.JwtService;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 
 import java.util.Date;
@@ -32,6 +33,7 @@ import java.util.Date;
 @RestController
 @RequiredArgsConstructor
 @SecurityRequirement(name = "bearerAuth")
+@AdministratorAccessDocumentation
 public class AppointmentCalendarStreamController {
 
     private static final String APPOINTMENT_CHANGED_EXAMPLE = """
@@ -79,8 +81,6 @@ public class AppointmentCalendarStreamController {
                             @ExampleObject(name = "resync", value = "event:resync\ndata:\n\n")
                     }))
     @ApiResponse(responseCode = "204", description = "Live updates are disabled on this server", content = @Content)
-    @ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
-    @ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
     @ApiResponse(responseCode = "429", description = "Limit of 5 streams per administrator or 256 per server instance "
             + "reached. The response is empty and has no Retry-After header", content = @Content)
     @GetMapping(value = "/admin/appointments/calendar/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

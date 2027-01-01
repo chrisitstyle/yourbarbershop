@@ -21,11 +21,18 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.config.openapi.PublicAccessDocumentation;
 import pl.barbershopproject.barbershop.offer.dto.OfferCreationRequestDTO;
 import pl.barbershopproject.barbershop.offer.dto.OfferUpdateRequestDTO;
 
 import java.net.URI;
 import java.util.List;
+
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY_OR_VALUE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 
 @RestController
 @RequiredArgsConstructor
@@ -40,9 +47,8 @@ class OfferController {
     @ApiResponse(responseCode = "201", description = "Offer successfully created",
             headers = @Header(name = HttpHeaders.LOCATION, required = true, description = "URL of the created offer",
                     schema = @Schema(type = "string", format = "uri")))
-    @ApiResponse(responseCode = "400", description = "Invalid input data provided")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY)
+    @AdministratorAccessDocumentation
     @PostMapping
     public ResponseEntity<Offer> addOffer(@Valid @RequestBody OfferCreationRequestDTO creationRequest) {
         Offer savedOffer = offerService.addOffer(creationRequest);
@@ -57,6 +63,7 @@ class OfferController {
 
     @Operation(summary = "Get all offers", description = "Lists the offers in the service catalog. No sign-in is required.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of offers")
+    @PublicAccessDocumentation
     @SecurityRequirements()
     @GetMapping
     public List<Offer> getAllOffers() {
@@ -65,7 +72,9 @@ class OfferController {
 
     @Operation(summary = "Get a single offer by ID", description = "Retrieves details of a specific service offer. Publicly accessible.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved offer details")
-    @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @PublicAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @SecurityRequirements()
     @GetMapping("/{idOffer}")
     public Offer getSingleOffer(@PathVariable Long idOffer) {
@@ -75,10 +84,9 @@ class OfferController {
     /** Returns the updated catalogue entry after request validation. */
     @Operation(summary = "Update an offer", description = "Updates an existing service offer. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "200", description = "Offer successfully updated")
-    @ApiResponse(responseCode = "400", description = "Invalid input data provided")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
-    @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @AdministratorAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @PutMapping("/{idOffer}")
     public Offer updateOffer(
             @Valid @RequestBody OfferUpdateRequestDTO updateRequest,
@@ -89,9 +97,9 @@ class OfferController {
 
     @Operation(summary = "Delete an offer", description = "Deletes a service offer from the database. Restricted to ADMIN users.")
     @ApiResponse(responseCode = "204", description = "Offer successfully deleted")
-    @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
-    @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")
-    @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @AdministratorAccessDocumentation
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @DeleteMapping("/{idOffer}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteOfferById(@PathVariable Long idOffer) {

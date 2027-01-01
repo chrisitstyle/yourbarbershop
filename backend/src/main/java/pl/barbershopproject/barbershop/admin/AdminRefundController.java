@@ -19,8 +19,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundHistoryResponseDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundResponseDTO;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
+
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND_PROBLEM;
 
 /**
  * Exposes refund history and details to administrators.
@@ -36,6 +40,7 @@ import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundEx
         description = "Administrative access to refund history, "
                 + "processing statistics, and persisted Stripe refund details")
 @SecurityRequirement(name = "bearerAuth")
+@AdministratorAccessDocumentation
 public class AdminRefundController {
 
     private final AdminRefundQueryService adminRefundQueryService;
@@ -88,19 +93,7 @@ public class AdminRefundController {
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = AdminRefundHistoryResponseDTO.class)))
-    @ApiResponse(
-            responseCode = "400",
-            description = "Invalid pagination parameters, "
-                    + "reservation ID, or refund status",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "401",
-            description = "Authentication is required",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "403",
-            description = "Access restricted to administrators",
-            content = @Content)
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
     @GetMapping
     public ResponseEntity<AdminRefundHistoryResponseDTO> getRefundHistory(
             @Parameter(
@@ -163,24 +156,8 @@ public class AdminRefundController {
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = AdminRefundResponseDTO.class)))
-    @ApiResponse(
-            responseCode = "400",
-            description = "Invalid refund identifier",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "401",
-            description = "Authentication is required",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "403",
-            description = "Access restricted to administrators",
-            content = @Content)
-    @ApiResponse(
-            responseCode = "404",
-            description = "Refund not found",
-            content = @Content(
-                    mediaType = "application/problem+json",
-                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
     @GetMapping("/{refundId}")
     public ResponseEntity<AdminRefundResponseDTO> getRefundDetails(
             @Parameter(description = "Local refund identifier", required = true, example = "9")

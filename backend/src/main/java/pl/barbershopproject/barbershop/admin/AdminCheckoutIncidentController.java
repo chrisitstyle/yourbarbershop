@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.admin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletResponse;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +30,10 @@ import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.admin.dto.AdminCheckoutAbsenceConfirmationRequestDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminCheckoutIncidentResponseDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminCheckoutSessionVerificationRequestDTO;
+import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.config.openapi.FieldErrors;
+import pl.barbershopproject.barbershop.config.openapi.StandardError;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationService;
@@ -37,13 +43,16 @@ import pl.barbershopproject.barbershop.payment.stripe.webhook.StripeWebhookServi
 import java.security.Principal;
 import java.util.List;
 
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY_OR_VALUE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER_OR_VIOLATION;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+
 /** Administrator HTTP endpoints for inspecting and resolving Checkout incidents. */
 @RestController
 @RequestMapping("/admin/checkout-incidents")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "bearerAuth")
-@ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
-@ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
+@AdministratorAccessDocumentation
 public class AdminCheckoutIncidentController {
 
     private static final String TOTAL_COUNT_HEADER = "X-Total-Count";
@@ -66,6 +75,7 @@ public class AdminCheckoutIncidentController {
     @Operation(operationId = "incidents", summary = "List unresolved Checkout incidents by intervention deadline")
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true, description = "Open incidents matching the filters",
             headers = @Header(name = TOTAL_COUNT_HEADER, description = "Total number of matching open incidents"))
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER_OR_VIOLATION)
     public List<AdminCheckoutIncidentResponseDTO> getIncidents(
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size,
@@ -93,6 +103,10 @@ public class AdminCheckoutIncidentController {
     @Operation(operationId = "detail",
             summary = "Read the current payment and reservation states for an open or previously escalated Checkout incident")
     @ApiResponse(responseCode = "200", description = "Current payment and reservation states")
+    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER_OR_VIOLATION)
+    @ApiResponse(responseCode = "404", description = "The incident does not exist",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = StandardError.class)))
     public AdminCheckoutIncidentResponseDTO getIncidentDetails(
             @PathVariable("id") @Min(1) long paymentId
     ) {
@@ -125,9 +139,22 @@ public class AdminCheckoutIncidentController {
     @PostMapping("/{id}/verify-session")
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true,
             description = "UNKNOWN needs further investigation. For TERMINAL read GET /{id} for capture and reservation states.")
-    @ApiResponse(responseCode = "400", description = "Invalid, missing or mismatched Stripe session")
-    @ApiResponse(responseCode = "409", description = "Payment is not an eligible open incident")
-    @ApiResponse(responseCode = "502", description = "Could not verify session with Stripe")
+    @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), a session of another "
+            + "payment (ErrorDTO), malformed JSON (StandardError), or a session unknown to Stripe (problem "
+            + "details)",
+            content = {
+                @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class})),
+                @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class))
+            })
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The payment has no open incident",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = StandardError.class)))
+    @ApiResponse(responseCode = "502", description = "Stripe could not verify the session",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class)))
     @Operation(operationId = "verify",
             summary = "Verify session ownership and payment in Stripe, expiring an open session after the deadline")
     public CheckoutOutcome verifySession(
@@ -154,6 +181,11 @@ public class AdminCheckoutIncidentController {
             summary = "Confirm the absence of a payable Stripe session or charge",
             description = "Requires confirmation from Stripe Support and a minimum wait of 48 hours.")
     @ApiResponse(responseCode = "200", description = "Absence confirmed and incident closed")
+    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "409", description = "The payment does not qualify for manual closure",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = StandardError.class)))
     public void confirmAbsence(
             @PathVariable("id") long paymentId,
             @Valid @RequestBody AdminCheckoutAbsenceConfirmationRequestDTO request,

@@ -14,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -39,6 +40,7 @@ final class HttpApiClient implements AutoCloseable {
         this.userDetailsService = userDetailsService;
     }
 
+    /** An empty header value omits the header, including the default trusted Origin. */
     HttpResponse<String> send(String method, String path, ClientCredential credential, String body,
                               Map<String, String> headers) throws IOException, InterruptedException {
         return client.send(request(method, path, credential, body, headers), HttpResponse.BodyHandlers.ofString());
@@ -67,12 +69,17 @@ final class HttpApiClient implements AutoCloseable {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(20))
                 .method(method, publisher)
-                .header(HttpHeaders.ORIGIN, TRUSTED_ORIGIN)
                 .header("X-Forwarded-For", "error-test-client-" + CLIENT_NUMBER.incrementAndGet());
         if (body != null) {
             request.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
         }
-        headers.forEach(request::setHeader);
+        Map<String, String> requestHeaders = new HashMap<>(Map.of(HttpHeaders.ORIGIN, TRUSTED_ORIGIN));
+        requestHeaders.putAll(headers);
+        requestHeaders.forEach((name, value) -> {
+            if (!value.isEmpty()) {
+                request.setHeader(name, value);
+            }
+        });
         switch (credential) {
             case ANONYMOUS -> {
                 // No Authorization header.
