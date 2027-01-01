@@ -345,6 +345,8 @@ Missing source information, an untrusted source or a literal `null` origin retur
 
 Google and GitHub use GET redirects with session-bound `state`. Spring Security also requires a CSRF token for unsafe methods such as POST on `/oauth2/**` and `/login/oauth2/**` to protect pending authorization requests. Protected API calls require bearer tokens. Neither an OAuth2 session nor a refresh cookie grants API access. A missing bearer token returns HTTP 401. An authenticated user without the required role receives HTTP 403, so the client can avoid an unnecessary token refresh. Spring MVC and Spring Security use the default `PathPatternParser` settings in all profiles. Stripe webhook requests require a valid timestamped signature and do not require browser headers.
 
+Errors that no exception handler maps, such as malformed JSON, a missing parameter or a Stripe outage during checkout creation, keep their HTTP status. Their JSON body contains only `timestamp`, `status` and `error`. It never includes the request path, exception messages or stack traces. A rejected bearer token returns HTTP 401 with the same body, while a missing token returns an empty HTTP 401. If creating a booking returns HTTP 500, the booking may already be saved. Retry it with the same `Idempotency-Key`. A direct request to `/error` requires authentication.
+
 The email OTP login flow uses two public endpoints:
 
 ```http

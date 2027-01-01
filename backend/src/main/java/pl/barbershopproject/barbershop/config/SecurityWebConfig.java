@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.config;
 
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -54,6 +55,9 @@ public class SecurityWebConfig {
                 .addFilterAfter(new TrustedOriginFilter(frontend), CorsFilter.class)
                 .authorizeHttpRequests(authorizeRequests ->
                         authorizeRequests
+                                // Access is decided on the original request. The container's error dispatch has no
+                                // identity, so without this rule every error becomes an empty 401.
+                                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                                 .requestMatchers(
@@ -112,7 +116,7 @@ public class SecurityWebConfig {
                         .successHandler(oAuth2LoginSuccessHandler))
 
                 .exceptionHandling(exception -> exception
-                        // sendError dispatches to /error without the bearer context and changes 403 to 401.
+                        // Setting the status directly keeps the 403 body empty, without an error dispatch.
                         .accessDeniedHandler((_, response, _) -> response.setStatus(HttpStatus.FORBIDDEN.value()))
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
 
