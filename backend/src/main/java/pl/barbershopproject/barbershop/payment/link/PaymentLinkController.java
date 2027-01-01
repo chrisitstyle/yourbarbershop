@@ -2,11 +2,13 @@ package pl.barbershopproject.barbershop.payment.link;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,6 +21,8 @@ import pl.barbershopproject.barbershop.payment.dto.PaymentLinkCheckoutResponseDT
 import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
 
 import java.time.Clock;
+
+import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
 
 @RestController
 @RequiredArgsConstructor
@@ -37,6 +41,8 @@ public class PaymentLinkController {
      * @return a non-cacheable snapshot of the online lead time and current server instant
      */
     @Operation(summary = "Get the online booking lead time and server clock")
+    @ApiResponse(responseCode = "200", description = "Current lead time and server time",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
     @SecurityRequirements()
     @GetMapping("/hold")
     public ResponseEntity<PaymentHoldResponseDTO> getHoldDuration() {
@@ -47,6 +53,9 @@ public class PaymentLinkController {
 
     @Operation(summary = "Get the status of a payment link",
             description = "Returns order and payment statuses, the payment deadline and server time without starting checkout.")
+    @ApiResponse(responseCode = "200", description = "Current payment link status",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
+    @SecurityRequirements()
     @GetMapping("/{token}/status")
     public ResponseEntity<PaymentLinkStatusDTO> getStatus(@PathVariable String token) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(paymentLinkService.getStatus(token));

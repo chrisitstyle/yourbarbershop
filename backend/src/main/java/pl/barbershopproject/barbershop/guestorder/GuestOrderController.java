@@ -2,14 +2,27 @@ package pl.barbershopproject.barbershop.guestorder;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationDTO;
 import pl.barbershopproject.barbershop.guestorder.dto.GuestOrderCreationResponseDTO;
@@ -34,16 +47,29 @@ public class GuestOrderController {
      * Only new online bookings require at least the configured checkout hold before the visit starts.
      */
     @Operation(summary = "Book an appointment as a guest",
-            description = "Creates a guest order without requiring a user account.")
-    @ApiResponse(responseCode = "201", description = "Guest order successfully created")
+            description = """
+                    Creates a guest order without requiring a user account.
+
+                    The Idempotency-Key does not expire and applies to this operation across all guests.
+                    - Same key and data: returns 201 with the original order ID and checkout URL. Later changes to \
+                    the order are not reflected. An unfinished online checkout is resumed. If the online payment \
+                    can no longer be completed, the response is 409.
+                    - Same key with different data: 409.
+                    - A booking rejected before the order is saved does not use up the key.""")
+    @ApiResponse(responseCode = "201", description = "Guest order created or replayed",
+            headers = @Header(name = HttpHeaders.LOCATION, required = true,
+                    description = "URL of the guest order, readable only by administrators",
+                    schema = @Schema(type = "string", format = "uri")))
     @ApiResponse(responseCode = "400", description = "Invalid payload, visit after December 31 of next year in Europe/Warsaw, "
             + "or insufficient time for the configured online checkout hold (ONLINE_PAYMENT_UNAVAILABLE)")
     @ApiResponse(responseCode = "404", description = "Offer not found with the specified ID")
-    @ApiResponse(responseCode = "409", description = "Conflict - Selected appointment slot is already taken")
+    @ApiResponse(responseCode = "409", description = "Conflict - Selected appointment slot is already taken, "
+            + "the key conflicts with another request, or the replayed payment is unavailable")
     @SecurityRequirements()
     @PostMapping
     public ResponseEntity<GuestOrderCreationResponseDTO> addGuestOrder(
-            @Parameter(description = "Unique key used to safely retry guest-order creation",
+            @Parameter(description = "Nonblank key of up to 255 characters. Repeat it only to retry the same request. "
+                    + "Keys are case-insensitive. Prefer a new UUID for each booking",
                     required = true,
                     example = "88fa85f2-0569-4da0-9152-68ef69478036")
 

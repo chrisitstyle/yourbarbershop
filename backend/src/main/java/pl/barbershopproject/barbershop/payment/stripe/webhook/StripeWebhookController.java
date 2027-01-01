@@ -34,7 +34,9 @@ public class StripeWebhookController {
     @PostMapping("/webhook")
     public ResponseEntity<String> handleStripeWebhook(
             @RequestBody String payload,
-            @Parameter(description = "Stripe cryptographic signature header for payload verification")
+            @Parameter(required = true,
+                    description = "Signature of the raw payload with its timestamp (t) and digest (v1). "
+                    + "A missing, invalid or expired signature returns 400")
             @RequestHeader(name = "Stripe-Signature", required = false)
             String stripeSignature
     ) {

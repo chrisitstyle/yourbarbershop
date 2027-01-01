@@ -1,14 +1,25 @@
 package pl.barbershopproject.barbershop.offer;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import pl.barbershopproject.barbershop.offer.dto.OfferCreationRequestDTO;
 import pl.barbershopproject.barbershop.offer.dto.OfferUpdateRequestDTO;
@@ -26,7 +37,9 @@ class OfferController {
 
     /** Returns the created offer and its location after request validation. */
     @Operation(summary = "Add a new offer", description = "Creates a new service offer. Restricted to ADMIN users.")
-    @ApiResponse(responseCode = "201", description = "Offer successfully created")
+    @ApiResponse(responseCode = "201", description = "Offer successfully created",
+            headers = @Header(name = HttpHeaders.LOCATION, required = true, description = "URL of the created offer",
+                    schema = @Schema(type = "string", format = "uri")))
     @ApiResponse(responseCode = "400", description = "Invalid input data provided")
     @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token")
     @ApiResponse(responseCode = "403", description = "Forbidden - Access restricted to administrators")

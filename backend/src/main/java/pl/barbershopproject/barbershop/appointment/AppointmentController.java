@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.appointment;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -37,6 +38,7 @@ public class AppointmentController {
                     + "The optional nearest-start search covers up to 90 days including today.")
     @ApiResponse(responseCode = "200", description = "Daily availability counts and statuses")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
+    @SecurityRequirements()
     @GetMapping("/appointments/availability/monthly")
     public MonthlyAppointmentAvailabilityResponse monthlyAvailability(
             @RequestParam @Positive long offerId,
@@ -59,6 +61,7 @@ public class AppointmentController {
                     + "Availability is checked again at booking.")
     @ApiResponse(responseCode = "200", description = "Available appointment times at 15-minute intervals")
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
+    @SecurityRequirements()
     @GetMapping("/appointments/availability")
     public AppointmentAvailabilityResponse availability(
             @RequestParam @Positive long offerId,

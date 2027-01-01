@@ -14,11 +14,19 @@ import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
-import pl.barbershopproject.barbershop.payment.refund.*;
+import pl.barbershopproject.barbershop.payment.refund.LatePaymentIncident;
+import pl.barbershopproject.barbershop.payment.refund.LatePaymentIncidentQuery;
+import pl.barbershopproject.barbershop.payment.refund.LatePaymentRefundService;
 import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentRefundConflictException;
 import pl.barbershopproject.barbershop.payment.refund.exception.LatePaymentVerificationUnavailableException;
 
@@ -53,6 +61,9 @@ public class AdminLatePaymentController {
 
     @GetMapping
     @Operation(summary = "List immutable late capture incidents, newest first")
+    @ApiResponse(responseCode = "200", description = "Incidents matching the filters")
+    @ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
+    @ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
     public LatePaymentIncidentQuery.IncidentPage list(@RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size,
             @Parameter(schema = @Schema(allowableValues = {"ORDER", "GUEST_ORDER"}))
@@ -68,6 +79,9 @@ public class AdminLatePaymentController {
 
     @GetMapping("/{incidentId}")
     @Operation(summary = "Read the current reservation, payment and refund outcome for one capture")
+    @ApiResponse(responseCode = "200", description = "Current incident outcome")
+    @ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
+    @ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
     public LatePaymentIncident get(@PathVariable @Min(1) long incidentId) {
         return incidents.get(incidentId);
     }

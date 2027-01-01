@@ -1,11 +1,15 @@
 package pl.barbershopproject.barbershop.admin;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,10 +28,14 @@ import pl.barbershopproject.barbershop.security.UserPrincipal;
 
 import java.time.LocalDate;
 
+import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+
 /** HTTP endpoints for previewing and applying administrator appointment moves. */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/admin/appointments/{type:order|guest-order}/{id}/reschedule")
+@ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
+@ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
 class AdminReschedulingController {
 
     private final AdminAppointmentCommandService commandService;
@@ -47,7 +55,8 @@ class AdminReschedulingController {
      */
     @Operation(summary = "Preview available times for rescheduling an appointment",
             description = "Every requested day must be within the booking horizon. The range end is exclusive.")
-    @ApiResponse(responseCode = "200", description = "Available appointment times for rescheduling")
+    @ApiResponse(responseCode = "200", description = "Available appointment times for rescheduling",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
     @GetMapping("/availability")
     public ResponseEntity<AppointmentMoveAvailabilityResponse> availability(
@@ -80,14 +89,31 @@ class AdminReschedulingController {
      * @param adminPrincipal authenticated administrator
      * @return the original result of the move, including on replay
      */
-    @Operation(summary = "Reschedule an appointment without changing the service or payment")
-    @ApiResponse(responseCode = "200", description = "Rescheduled appointment or the original result on replay")
+    @Operation(summary = "Reschedule an appointment without changing the service or payment",
+            description = """
+                    The Idempotency-Key does not expire and applies to rescheduling across all administrators.
+                    - Same key, appointment, data and administrator: returns 200 with the original response, even if \
+                    the appointment has changed since. This differs from administrator booking, which returns the \
+                    current state.
+                    - Same key with a different appointment or data, or from another administrator: 409.
+                    - The key stays bound to the submitted data even if the move is rejected. Retry the same data \
+                    with the same key, or use a new key for changed data.""")
+    @ApiResponse(responseCode = "200", description = "Rescheduled appointment or the original result on replay",
+            headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
     @ApiResponse(responseCode = "400", description = "Invalid request or date beyond December 31 of next year in Europe/Warsaw")
+    @ApiResponse(responseCode = "404", description = "Appointment not found", content = @Content)
+    @ApiResponse(responseCode = "409",
+            description = "Appointment slot is taken, the version is outdated, the appointment "
+            + "cannot be moved, or the key conflicts with another request", content = @Content)
     @PostMapping
     public ResponseEntity<AdminReschedulingResponse> move(
             @PathVariable String type,
             @PathVariable @Positive long id,
             @Valid @RequestBody AdminReschedulingRequest request,
+            @Parameter(description = "Nonblank key of up to 255 characters. Repeat it only to retry the same request. "
+                    + "Keys are case-insensitive. Prefer a new UUID for each move",
+                    required = true,
+                    example = "88fa85f2-0569-4da0-9152-68ef69478036")
             @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String idempotencyKey,
             @AuthenticationPrincipal UserPrincipal adminPrincipal
     ) {

@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.admin;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletResponse;
@@ -41,6 +42,8 @@ import java.util.List;
 @RequestMapping("/admin/checkout-incidents")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "bearerAuth")
+@ApiResponse(responseCode = "401", description = "Missing, invalid or expired JWT", content = @Content)
+@ApiResponse(responseCode = "403", description = "Administrator role required", content = @Content)
 public class AdminCheckoutIncidentController {
 
     private static final String TOTAL_COUNT_HEADER = "X-Total-Count";
@@ -89,6 +92,7 @@ public class AdminCheckoutIncidentController {
     @GetMapping("/{id}")
     @Operation(operationId = "detail",
             summary = "Read the current payment and reservation states for an open or previously escalated Checkout incident")
+    @ApiResponse(responseCode = "200", description = "Current payment and reservation states")
     public AdminCheckoutIncidentResponseDTO getIncidentDetails(
             @PathVariable("id") @Min(1) long paymentId
     ) {
@@ -149,6 +153,7 @@ public class AdminCheckoutIncidentController {
     @Operation(operationId = "confirmAbsence",
             summary = "Confirm the absence of a payable Stripe session or charge",
             description = "Requires confirmation from Stripe Support and a minimum wait of 48 hours.")
+    @ApiResponse(responseCode = "200", description = "Absence confirmed and incident closed")
     public void confirmAbsence(
             @PathVariable("id") long paymentId,
             @Valid @RequestBody AdminCheckoutAbsenceConfirmationRequestDTO request,

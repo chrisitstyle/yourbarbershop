@@ -1,5 +1,12 @@
 package pl.barbershopproject.barbershop.annotation;
 
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -9,7 +16,15 @@ import java.lang.annotation.Target;
  * Custom annotation used to apply rate limiting to specific controller methods.
  * It defines the maximum number of requests a single IP address can make
  * within a specified time window.
+ *
+ * <p>Also documents the HTTP 429 response written by the interceptor for the annotated operation.</p>
  */
+@ApiResponse(responseCode = "429", description = "Request limit for this client address and path exceeded",
+        headers = @Header(name = HttpHeaders.RETRY_AFTER, required = true,
+                description = "Seconds until the current limit window ends",
+                schema = @Schema(type = "integer", format = "int64", minimum = "0")),
+        content = @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string",
+                description = "Message in Polish with the waiting time rounded up to minutes")))
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface RateLimited {

@@ -167,7 +167,7 @@ class OpenApiContractIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void separatesCalendarContactsFromTheBookingCustomer() {
-        assertThat(schemas().propertyNames()).hasSize(67);
+        assertThat(schemas().propertyNames()).hasSize(66);
         assertThat(property("AdminAppointmentCreationRequest", "customer").get("$ref").asString())
                 .isEqualTo("#/components/schemas/Customer");
         assertThat(property("AppointmentCalendarDetailsResponse", "customer").get("$ref").asString())
@@ -320,10 +320,9 @@ class OpenApiContractIntegrationTest extends BaseIntegrationTest {
                 }
             }
         }
-        // The stream uses a framework type. Its contract belongs to the SSE documentation.
-        responseSchemas.remove("SseEmitter");
 
-        assertThat(responseSchemas).contains("OrderDTO", "AdminCancellationRefundDetails", "Visit");
+        assertThat(responseSchemas).contains("OrderDTO", "AdminCancellationRefundDetails", "Visit")
+                .doesNotContain("SseEmitter");
         for (String schema : responseSchemas) {
             Set<String> alwaysReturned = new HashSet<>(schemas().get(schema).get("properties").propertyNames());
             alwaysReturned.removeAll(OPTIONAL_RESPONSE_PROPERTIES.getOrDefault(schema, Set.of()));
@@ -334,6 +333,10 @@ class OpenApiContractIntegrationTest extends BaseIntegrationTest {
 
     private void collectReferencedSchemas(JsonNode node, Set<String> names) {
         for (JsonNode reference : node.findValues("$ref")) {
+            // Shared response headers are also referenced, but are not schemas.
+            if (!reference.asString().startsWith("#/components/schemas/")) {
+                continue;
+            }
             String name = reference.asString().substring("#/components/schemas/".length());
             if (names.add(name)) {
                 collectReferencedSchemas(schemas().get(name), names);

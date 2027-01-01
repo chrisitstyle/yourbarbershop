@@ -1,13 +1,19 @@
 package pl.barbershopproject.barbershop.auth;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,6 +30,9 @@ import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenService;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 
+import static pl.barbershopproject.barbershop.config.OpenApiConfig.REFRESH_COOKIE_HEADER;
+import static pl.barbershopproject.barbershop.config.OpenApiConfig.REFRESH_COOKIE_SECURITY;
+
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "Authentication", description = "Endpoints related to login, registration, and session management")
@@ -36,11 +45,12 @@ public class AuthController {
     private final JwtService jwtService;
 
     @Operation(summary = "Register a new user")
-    @ApiResponse(responseCode = "200", description = "Successfully registered")
+    @ApiResponse(responseCode = "200", description = "Successfully registered",
+            headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
     @ApiResponse(responseCode = "400", description = "Invalid registration data")
     @ApiResponse(responseCode = "422", description = "Email already exists in the system")
-    @ApiResponse(responseCode = "429", description = "Too many requests")
     @SecurityRequirements()
+    @TrustedOriginDocumentation
     @RateLimited(limit = 3, timeWindowSeconds = 3600)
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(
@@ -53,9 +63,11 @@ public class AuthController {
     }
 
     @Operation(summary = "Log in with an email address and password")
-    @ApiResponse(responseCode = "200", description = "Successfully logged in")
+    @ApiResponse(responseCode = "200", description = "Successfully logged in",
+            headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
     @ApiResponse(responseCode = "401", description = "Invalid email or password")
     @SecurityRequirements()
+    @TrustedOriginDocumentation
     @RateLimited(timeWindowSeconds = 300)
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(
@@ -68,6 +80,7 @@ public class AuthController {
     }
 
     @Operation(summary = "Request a one-time login code via email")
+    @ApiResponse(responseCode = "200", description = "Request accepted, whether or not the account exists")
     @SecurityRequirements()
     @RateLimited(limit = 3, timeWindowSeconds = 900)
     @PostMapping("/login/email-code/request")
@@ -81,7 +94,10 @@ public class AuthController {
     }
 
     @Operation(summary = "Verify a one-time code and log in")
+    @ApiResponse(responseCode = "200", description = "Successfully logged in",
+            headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
     @SecurityRequirements()
+    @TrustedOriginDocumentation
     @RateLimited(timeWindowSeconds = 900)
     @PostMapping("/login/email-code/verify")
     public ResponseEntity<AuthResponse> verifyEmailLoginCode(
@@ -93,12 +109,19 @@ public class AuthController {
         return issueLoginResponse(result, servletRequest, servletResponse);
     }
 
-    @Operation(summary = "Refresh the access token", description = "Requires a valid refresh token cookie.")
-    @SecurityRequirements()
+    @Operation(summary = "Refresh the access token",
+            description = "Requires a valid refresh token cookie and replaces it. The request source is checked "
+                    + "only when the cookie is sent. Without the cookie the response is 401, not 403.")
+    @ApiResponse(responseCode = "200", description = "New access token issued and refresh token rotated",
+            headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
+    @ApiResponse(responseCode = "401", description = "Missing, invalid or expired refresh token", content = @Content)
+    @SecurityRequirement(name = REFRESH_COOKIE_SECURITY)
+    @TrustedOriginDocumentation
     @PostMapping("/auth/refresh")
     public ResponseEntity<AuthResponse> refresh(
             HttpServletRequest request,
             HttpServletResponse response,
+            @Parameter(hidden = true)
             @CookieValue(name = RefreshCookieService.REFRESH_COOKIE_NAME, required = false)
             String refreshToken
     ) {
@@ -121,10 +144,20 @@ public class AuthController {
         );
     }
 
-    @Operation(summary = "Log out", description = "Revokes the refresh token and clears its cookie.")
+    @Operation(summary = "Log out",
+            description = "Revokes the refresh token, if sent, and clears its cookie. Does not require a JWT, "
+                    + "but an invalid or expired JWT in the Authorization header is rejected. "
+                    + "The request source is always checked, even without the cookie.")
+    @ApiResponse(responseCode = "204", description = "Logged out",
+            headers = @Header(name = HttpHeaders.SET_COOKIE, required = true, schema = @Schema(type = "string"),
+                    description = "Expired refresh_token cookie with Max-Age=0"))
+    @ApiResponse(responseCode = "401", description = "Invalid or expired JWT was sent", content = @Content)
+    @SecurityRequirements()
+    @TrustedOriginDocumentation
     @PostMapping("/auth/logout")
     public ResponseEntity<Void> logout(
             HttpServletResponse response,
+            @Parameter(description = "Refresh token to revoke. Logout also succeeds without it")
             @CookieValue(name = RefreshCookieService.REFRESH_COOKIE_NAME, required = false)
             String refreshToken
     ) {
@@ -138,6 +171,7 @@ public class AuthController {
     }
 
     @Operation(summary = "Request a password reset")
+    @ApiResponse(responseCode = "200", description = "Password reset request accepted")
     @SecurityRequirements()
     @RateLimited(limit = 3, timeWindowSeconds = 900)
     @PostMapping("/forgot-password")
@@ -147,6 +181,7 @@ public class AuthController {
     }
 
     @Operation(summary = "Set a new password after verifying the reset token")
+    @ApiResponse(responseCode = "200", description = "Password changed")
     @SecurityRequirements()
     @RateLimited(timeWindowSeconds = 900)
     @PostMapping("/reset-password")

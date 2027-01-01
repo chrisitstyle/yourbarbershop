@@ -246,6 +246,15 @@ class OpenApiResponseContractIntegrationTest extends BaseIntegrationTest {
         assertThat(content.size()).as("%s %d content", label, response.getStatus()).isPositive();
         JsonNode schema = content.values().iterator().next().get("schema");
 
+        JsonNode documentedHeaders = document.path("paths").path(documentedPath).path(method)
+                .path("responses").path(Integer.toString(response.getStatus())).path("headers");
+        assertThat(documentedHeaders.has("Location")).as(label).isEqualTo(response.containsHeader("Location"));
+        assertThat(documentedHeaders.has("X-Total-Count")).as(label)
+                .isEqualTo(response.containsHeader("X-Total-Count"));
+        // Spring Security adds its own Cache-Control value unless the controller sets one.
+        assertThat(documentedHeaders.has("Cache-Control")).as(label)
+                .isEqualTo("no-store".equals(response.getHeader("Cache-Control")));
+
         JsonNode body = objectMapper.readTree(response.getContentAsByteArray());
         assertThat(new OpenApiSchemaValidator(document).validate(body, schema, label)).isEmpty();
         return body;
