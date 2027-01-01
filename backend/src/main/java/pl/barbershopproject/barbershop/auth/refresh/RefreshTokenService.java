@@ -80,8 +80,9 @@ public class RefreshTokenService {
                 .user(user)
                 .createdAt(now)
                 .expiresAt(now.plus(refreshTokenProperties.tokenLifetime()))
-                .userAgent(truncateUserAgent(request.getHeader("User-Agent")))
-                .ipAddress(resolveClientIp(request))
+                .userAgent(truncateToCodePointLimit(request.getHeader("User-Agent"),
+                        RefreshToken.USER_AGENT_MAX_LENGTH))
+                .ipAddress(resolveStorableClientAddress(request))
                 .build();
 
         refreshTokenRepository.save(refreshToken);
@@ -108,23 +109,26 @@ public class RefreshTokenService {
         }
     }
 
-    /** Shortens the header to the column length without splitting a supplementary character. */
-    private static @Nullable String truncateUserAgent(@Nullable String userAgent) {
-        if (userAgent == null
-                || userAgent.codePointCount(0, userAgent.length()) <= RefreshToken.USER_AGENT_MAX_LENGTH) {
-            return userAgent;
+    /** Shortens a value to a number of Unicode code points without splitting a supplementary character. */
+    private static @Nullable String truncateToCodePointLimit(@Nullable String value, int codePointLimit) {
+        if (value == null || value.codePointCount(0, value.length()) <= codePointLimit) {
+            return value;
         }
 
-        return userAgent.substring(0, userAgent.offsetByCodePoints(0, RefreshToken.USER_AGENT_MAX_LENGTH));
+        return value.substring(0, value.offsetByCodePoints(0, codePointLimit));
     }
 
-    private String resolveClientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
+    /**
+     * Returns the client address reported by the servlet container, or null if it exceeds the column length.
+     * Only a trusted proxy that forwards malformed values can cause this. A shortened value would look like a
+     * different address, so the optional metadata is omitted instead.
+     */
+    private static @Nullable String resolveStorableClientAddress(HttpServletRequest request) {
+        String clientAddress = request.getRemoteAddr();
+        if (clientAddress == null || clientAddress.length() > RefreshToken.IP_ADDRESS_MAX_LENGTH) {
+            return null;
         }
 
-        return request.getRemoteAddr();
+        return clientAddress;
     }
 }

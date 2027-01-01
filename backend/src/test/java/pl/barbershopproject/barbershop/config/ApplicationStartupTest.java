@@ -16,6 +16,7 @@ import org.springframework.boot.context.event.ApplicationPreparedEvent;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.scheduling.TaskScheduler;
@@ -54,7 +55,7 @@ class ApplicationStartupTest {
     @ParameterizedTest
     @MethodSource("pl.barbershopproject.barbershop.config.StartupConfigurationInitializerTest#invalidLifetimes")
     void rejectsInvalidCommandLineLifetimeBeforeInfrastructure(String variable, String property, String value) {
-        var variables = StartupConfigurationInitializerTest.runtimeVariables();
+        Map<String, Object> variables = StartupConfigurationInitializerTest.runtimeVariables();
         variables.put(variable, "5");
         assertRejected(variables, property, "--spring.profiles.active=dev", "--" + property + "=" + value);
     }
@@ -70,7 +71,7 @@ class ApplicationStartupTest {
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void rejectedDurationAndCredentialsStayOutOfStartupLogs(CapturedOutput output) {
-        var variables = StartupConfigurationInitializerTest.runtimeVariables();
+        Map<String, Object> variables = StartupConfigurationInitializerTest.runtimeVariables();
         String marker = UUID.randomUUID().toString();
         variables.put("PAYMENT_LINK_VALIDITY_HOURS", marker);
         assertRejected(variables, "payment.link-validity-hours", "--spring.profiles.active=dev");
@@ -83,20 +84,22 @@ class ApplicationStartupTest {
     @CsvSource({"spring.flyway.locations=classpath:db/dev-migration, spring.flyway.locations",
             "application.security.refresh-cookie-secure=false, refresh-cookie-secure",
             "spring.jpa.show-sql=true, spring.jpa.show-sql",
-            "springdoc.api-docs.enabled=true, springdoc.api-docs.enabled"})
+            "springdoc.api-docs.enabled=true, springdoc.api-docs.enabled",
+            "server.forward-headers-strategy=framework, server.forward-headers-strategy",
+            "server.forward-headers-strategy=native, server.tomcat.remoteip.internal-proxies"})
     void rejectsUnsafeCommandLineOverridesEvenWhenTheEnvironmentIsSafe(String setting, String expected) {
         assertRejected(Map.of("SPRING_PROFILES_ACTIVE", "prod", "STRIPE_ALLOW_TEST_KEYS", "true",
                 "STRIPE_SECRET_KEY", "sk_test_" + UUID.randomUUID()), expected, "--" + setting);
     }
 
     private static void assertRejected(Map<String, Object> variables, String expected, String... args) {
-        var environment = new StandardEnvironment();
-        var sources = environment.getPropertySources();
+        StandardEnvironment environment = new StandardEnvironment();
+        MutablePropertySources sources = environment.getPropertySources();
         sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
         String name = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
         sources.replace(name, new SystemEnvironmentPropertySource(name, variables));
 
-        var app = new SpringApplication(InfrastructureProbe.class);
+        SpringApplication app = new SpringApplication(InfrastructureProbe.class);
         app.setEnvironment(environment);
         app.setBannerMode(Banner.Mode.OFF);
         app.setWebApplicationType(WebApplicationType.NONE);

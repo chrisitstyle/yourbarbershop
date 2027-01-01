@@ -30,6 +30,9 @@ public class RefreshToken {
     /** Length of the {@code user_agent} column in Unicode code points, the unit MySQL uses for {@code VARCHAR}. */
     static final int USER_AGENT_MAX_LENGTH = 512;
 
+    /** Length of the {@code ip_address} column in Unicode code points. Every textual IPv4 and IPv6 address fits. */
+    static final int IP_ADDRESS_MAX_LENGTH = 64;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id_refresh_token")
@@ -57,7 +60,7 @@ public class RefreshToken {
     @Column(name = "user_agent", length = USER_AGENT_MAX_LENGTH)
     private String userAgent;
 
-    @Column(name = "ip_address", length = 64)
+    @Column(name = "ip_address", length = IP_ADDRESS_MAX_LENGTH)
     private String ipAddress;
 
     public boolean isRevoked() {

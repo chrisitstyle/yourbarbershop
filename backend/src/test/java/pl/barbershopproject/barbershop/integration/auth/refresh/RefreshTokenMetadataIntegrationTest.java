@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.integration.auth.refresh;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -74,6 +75,29 @@ class RefreshTokenMetadataIntegrationTest extends BaseIntegrationTest {
         refreshTokenService.rotateRefreshToken(refreshToken, request);
 
         assertThat(storedUserAgents()).containsExactly(storedUserAgent, storedUserAgent);
+    }
+
+    /** The longest textual address and an address with a scope fit the column. Longer values are not stored. */
+    @ParameterizedTest
+    @CsvSource({
+            "203.0.113.7, 203.0.113.7",
+            "2001:0db8:0000:0000:0000:0000:203.100.113.107, 2001:0db8:0000:0000:0000:0000:203.100.113.107",
+            "fe80:0:0:0:0:0:0:1%eth0, fe80:0:0:0:0:0:0:1%eth0",
+            "1234567890123456789012345678901234567890123456789012345678901234,"
+                    + "1234567890123456789012345678901234567890123456789012345678901234",
+            "1234567890123456789012345678901234567890123456789012345678901234x,"
+    })
+    void createdAndRotatedTokensStoreTheRemoteAddress(String remoteAddress, String storedAddress) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr(remoteAddress);
+        request.addHeader("X-Forwarded-For", "198.51.100.1");
+        User user = userRepository.findByEmail("johndoe@example.com").orElseThrow();
+
+        String refreshToken = refreshTokenService.createRefreshToken(user, request);
+        refreshTokenService.rotateRefreshToken(refreshToken, request);
+
+        assertThat(jdbcTemplate.queryForList("SELECT ip_address FROM refresh_token", String.class))
+                .containsExactly(storedAddress, storedAddress);
     }
 
     @Test

@@ -286,7 +286,7 @@ class OpenApiBusinessErrorContractHttpIntegrationTest extends BaseIntegrationTes
     @CsvSource({"/login, 5", "/register, 3", "/login/email-code/request, 3", "/login/email-code/verify, 5",
             "/forgot-password, 3", "/reset-password, 5"})
     void requestsAboveTheLimitAreRejected(String path, int limit) throws Exception {
-        Map<String, String> sameAddress = Map.of("X-Forwarded-For", "rate-limited-client");
+        Map<String, String> sameAddress = Map.of("X-Forwarded-For", "203.0.113.21");
         for (int attempt = 0; attempt < limit; attempt++) {
             contract.assertError(400, "POST " + path, path, ANONYMOUS, "{}", sameAddress);
         }

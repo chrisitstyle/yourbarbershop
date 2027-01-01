@@ -249,6 +249,46 @@ Production uses `https://api.stripe.com`. Startup checks the key format locally 
 | `STRIPE_CANCEL_URL` | `/payment/cancel` |
 | `PAYMENT_LINK_URL` | `/payment` (the backend appends the signed token) |
 
+**Client address and reverse proxy**
+
+Request limits and stored refresh tokens use the client address reported by Tomcat. By default (`FORWARD_HEADERS_STRATEGY=none`) this is the address of the TCP connection, and `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host` and similar headers are ignored in every profile, including on cloud platforms that Spring Boot detects.
+
+| Deployment | Settings |
+| --- | --- |
+| Clients connect directly to the backend | None. Keep the defaults. |
+| Behind a trusted reverse proxy or load balancer | `FORWARD_HEADERS_STRATEGY=native` and `TRUSTED_PROXY_CIDRS` with the addresses from which the proxies connect to the backend |
+
+```properties
+FORWARD_HEADERS_STRATEGY=native
+TRUSTED_PROXY_CIDRS=192.0.2.10/32,2001:db8::10/128
+```
+
+The addresses above are examples. The variables set `server.forward-headers-strategy` and `server.tomcat.remoteip.internal-proxies`. Separate entries with commas and write a single address as `/32` (IPv4) or `/128` (IPv6). No network is trusted by default, not even a private one. In every profile, startup rejects `native` without a valid list: empty lists or entries, host names, regular expressions, addresses without a prefix length and `/0` ranges. List only the proxies: every host in a wider range can choose its own client address. With several proxies in a row, list all of them.
+
+Requirements for the proxy:
+
+- Append the address of the connecting client to `X-Forwarded-For`, or replace the header with it. Never pass on the client's value unchanged.
+- Set `X-Forwarded-Proto` and `X-Forwarded-Host` itself, and `X-Forwarded-Port` if the public port is not 80 or 443. Remove these headers from client requests if the proxy does not set them.
+- Allow access to the backend port only from the proxy.
+
+For Nginx:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-Host $host;
+proxy_set_header X-Forwarded-Port $server_port;
+```
+
+**If the backend is behind a proxy and these settings are missing or list the wrong address, all clients share the proxy's address and therefore one request limit**, for example five logins per five minutes for everybody. After a deployment, log in from two networks and check that `refresh_token.ip_address` contains the two public addresses. Docker can have the same effect without a proxy: depending on the host's networking, a published port can report the Docker gateway as the client.
+
+With `native`, `X-Forwarded-Proto: https` also marks requests as secure: `Location` headers contain the public HTTPS address, the OAuth2 session cookie is `Secure`, and responses include `Strict-Transport-Security`. With `none` behind an HTTPS proxy, `Location` contains the address used by the proxy. Refresh cookies, production OAuth2 callbacks, CORS and CSRF checks depend only on their own settings.
+
+In `prod`, startup also rejects:
+
+- a strategy other than `none` or `native`, including `framework`, which trusts every sender, and an empty value;
+- `server.tomcat.remoteip` proxy or header settings without `native`.
+
 **JWT, refresh tokens and payment links**
 
 In `dev` and `prod`, omit a lifetime setting to use its default. Each configured lifetime must be a positive Spring Boot duration. Bare numbers use the units below. Explicit units such as `30m` and ISO-8601 durations such as `PT1H` are also supported.
@@ -274,6 +314,7 @@ In `dev` and `prod`, omit a lifetime setting to use its default. Each configured
 - For profile errors, check `SPRING_PROFILES_ACTIVE`, IntelliJ active profiles, `spring.profiles.include` and command-line arguments. Remove conflicting settings.
 - For a missing credential, set the named property through the corresponding deployment variable. Use a valid Base64 JWT key and keep webhook and API credentials separate.
 - For a lifetime error, check the effective Spring property and the corresponding environment variable. Remove an empty override to restore the default. Blank, malformed, zero and negative durations stop startup.
+- For a forwarded header or proxy error, check `FORWARD_HEADERS_STRATEGY` and `TRUSTED_PROXY_CIDRS`. Remove both if clients connect directly.
 - For an invalid redirect, check the payment base and individual URL overrides. Restore the Google and GitHub callback properties to the paths derived from `PUBLIC_BACKEND_URL`.
 - Spring Boot does not load `.env` automatically. Check the active profile and working directory if variables are missing. OS environment variables override Config Data, including imported files. Java system properties and command-line overrides can take precedence over OS variables. Check the effective overrides if cookies, redirects or scheduler settings differ from the table. Never print the environment to diagnose configuration.
 
@@ -370,7 +411,7 @@ These limits apply to an email address:
 - After a request, further requests for the same address within 60 seconds send no code. The response is the same generic message.
 - A code allows five verification attempts. The sixth removes the code. Every failed verification returns the same HTTP 401.
 
-Separately, the backend limits HTTP requests per client address and endpoint, whatever email address they contain:
+Separately, the backend limits HTTP requests per client address and endpoint, whatever email address they contain. Behind a reverse proxy this requires the [trusted proxy settings](#spring-boot-configuration):
 
 | Endpoint | Limit |
 | --- | --- |
@@ -1091,7 +1132,7 @@ The application uses MySQL with the following main tables:
 - **password_reset_token** - Password recovery tokens
 - **refresh_token** - Hashed refresh tokens used for session renewal, rotation, revocation, and logout
 
-Email login OTP codes are stored in Valkey/Redis with TTL and are not persisted in MySQL. Refresh tokens are stored in MySQL only as hashes; the raw refresh token is sent to the browser in an HttpOnly cookie. Each row also stores the client address and the `User-Agent` header, shortened to 512 characters.
+Email login OTP codes are stored in Valkey/Redis with TTL and are not persisted in MySQL. Refresh tokens are stored in MySQL only as hashes; the raw refresh token is sent to the browser in an HttpOnly cookie. Each row also stores the client address and the `User-Agent` header, shortened to 512 characters. A value longer than 64 characters cannot be an IP address and is not stored.
 
 Portfolio images are stored in Supabase cloud storage.
 

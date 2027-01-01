@@ -9,6 +9,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenConfiguration;
@@ -35,11 +37,11 @@ class StartupConfigurationInitializerTest {
     }
 
     private static ApplicationContextRunner runtime(String profile, Map<String, Object> overrides) {
-        var variables = runtimeVariables();
+        Map<String, Object> variables = runtimeVariables();
         variables.putAll(overrides);
         return new ApplicationContextRunner()
                 .withInitializer(context -> {
-                    var sources = context.getEnvironment().getPropertySources();
+                    MutablePropertySources sources = context.getEnvironment().getPropertySources();
                     sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
                     String name = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
                     sources.replace(name, new SystemEnvironmentPropertySource(name, variables));
@@ -105,8 +107,8 @@ class StartupConfigurationInitializerTest {
     @ParameterizedTest
     @ValueSource(strings = {"dev", "prod"})
     void acceptsDefaultAndExplicitLifetimesWithTheirUnits(String profile) {
-        var runner = config(profile, Map.of()).withUserConfiguration(RefreshTokenConfiguration.class,
-                JwtConfiguration.class, PaymentLinkConfiguration.class);
+        ApplicationContextRunner runner = config(profile, Map.of()).withUserConfiguration(
+                RefreshTokenConfiguration.class, JwtConfiguration.class, PaymentLinkConfiguration.class);
         runner.run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(RefreshTokenProperties.class).tokenLifetime()).isEqualTo(Duration.ofDays(14));
@@ -131,6 +133,80 @@ class StartupConfigurationInitializerTest {
     void acceptsRuntimeProfilesWithLocalInfrastructure(String profile) {
         config(profile, Map.of("SPRING_DATASOURCE_URL", "jdbc:mysql://localhost:3306/test", "VALKEY_HOST", "127.0.0.1"))
                 .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dev", "prod"})
+    void ignoresForwardedHeadersByDefaultEvenOnCloudPlatforms(String profile) {
+        config(profile, Map.of()).withPropertyValues("spring.main.cloud-platform=kubernetes").run(context -> {
+            assertThat(context).hasNotFailed();
+            Environment environment = context.getEnvironment();
+            assertThat(environment.getProperty("server.forward-headers-strategy")).isEqualTo("none");
+            assertThat(environment.getProperty("server.tomcat.remoteip.internal-proxies")).isEmpty();
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dev", "prod"})
+    void acceptsNativeStrategyWithExplicitProxies(String profile) {
+        config(profile, Map.of("FORWARD_HEADERS_STRATEGY", "native",
+                "TRUSTED_PROXY_CIDRS", "192.0.2.10/32, 192.0.2.11/32,2001:db8::/64"))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"dev, ''", "dev, '  '", "dev, 192.0.2.10", "prod, ''", "prod, '  '", "prod, 192.0.2.10"})
+    void rejectsNativeStrategyWithoutValidProxies(String profile, String proxyCidrs) {
+        config(profile, Map.of("FORWARD_HEADERS_STRATEGY", "native", "TRUSTED_PROXY_CIDRS", proxyCidrs))
+                .run(context -> assertThat(context.getStartupFailure()).isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("server.tomcat.remoteip.internal-proxies").hasNoCause());
+    }
+
+    @Test
+    void productionRulesForOtherStrategiesDoNotApplyToDevelopment() {
+        config("dev", Map.of("FORWARD_HEADERS_STRATEGY", "framework"))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"framework", "", "  ", "invalid", "${UNRESOLVED}"})
+    void rejectsOtherProductionStrategies(String strategy) {
+        config("prod", Map.of("FORWARD_HEADERS_STRATEGY", strategy, "TRUSTED_PROXY_CIDRS", "192.0.2.10/32"))
+                .run(context -> assertThat(context.getStartupFailure()).isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("server.forward-headers-strategy").hasNoCause());
+    }
+
+    @Test
+    void validatesAdditionalTrustedProxiesInProduction() {
+        ApplicationContextRunner runner = config("prod",
+                Map.of("FORWARD_HEADERS_STRATEGY", "native", "TRUSTED_PROXY_CIDRS", "192.0.2.10/32"));
+        runner.withPropertyValues("server.tomcat.remoteip.trusted-proxies=192.0.2.20/32")
+                .run(context -> assertThat(context).hasNotFailed());
+        runner.withPropertyValues("server.tomcat.remoteip.trusted-proxies=.*")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasMessageContaining("server.tomcat.remoteip.trusted-proxies").hasNoCause());
+    }
+
+    /** Two of these settings make Tomcat read forwarded headers even if the strategy is none. */
+    @ParameterizedTest
+    @CsvSource({"remote-ip-header, X-Forwarded-For", "protocol-header, X-Forwarded-Proto",
+            "internal-proxies, 192.0.2.10/32", "trusted-proxies, 192.0.2.10/32"})
+    void rejectsProxySettingsInProductionWithoutNativeStrategy(String setting, String value) {
+        String property = "server.tomcat.remoteip." + setting;
+        config("prod", Map.of()).withPropertyValues(property + "=" + value)
+                .run(context -> assertThat(context.getStartupFailure()).isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining(property).hasNoCause());
+    }
+
+    @Test
+    void proxyErrorsDoNotDiscloseTheConfiguredValue() {
+        String marker = UUID.randomUUID().toString();
+        for (String variable : new String[]{"FORWARD_HEADERS_STRATEGY", "TRUSTED_PROXY_CIDRS"}) {
+            Map<String, Object> variables = new HashMap<>(Map.of("FORWARD_HEADERS_STRATEGY", "native"));
+            variables.put(variable, marker);
+            config("prod", variables).run(context ->
+                    assertThat(Throwables.getStackTrace(context.getStartupFailure())).doesNotContain(marker));
+        }
     }
 
     @Test

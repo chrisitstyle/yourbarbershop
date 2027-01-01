@@ -179,16 +179,19 @@ class RateLimitInterceptorTest {
         verify(fixedWindowCounter).getRemainingTtlSeconds(rateLimitKey);
     }
 
-    @Test
-    void preHandle_UsesFirstIpFromXForwardedForHeader_WhenHeaderExists() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"198.51.100.7", "2001:db8:0:0:0:0:0:7"})
+    void preHandle_UsesRemoteAddress_WhenForwardedHeadersExist(String remoteAddress) throws Exception {
         // given
         MockHttpServletRequest request = createRequest("/login");
+        request.setRemoteAddr(remoteAddress);
         request.addHeader("X-Forwarded-For", "203.0.113.10, 10.0.0.1");
+        request.addHeader("Forwarded", "for=203.0.113.10");
 
         MockHttpServletResponse response = new MockHttpServletResponse();
         HandlerMethod handlerMethod = createHandlerMethod("limitedEndpoint");
 
-        String rateLimitKey = "rate_limit:203.0.113.10:/login";
+        String rateLimitKey = "rate_limit:" + remoteAddress + ":/login";
 
         when(fixedWindowCounter.increment(rateLimitKey, Duration.ofSeconds(60))).thenReturn(1L);
 

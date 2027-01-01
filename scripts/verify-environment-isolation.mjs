@@ -59,12 +59,12 @@ const optional = {
   PAYMENT_LINK_VALIDITY_HOURS: "18", CHECKOUT_RECONCILIATION_ENABLED: "false",
   CHECKOUT_RECONCILIATION_INTERVAL: "3m", CHECKOUT_HOLD: "19m", CHECKOUT_BATCH_SIZE: "23",
   CHECKOUT_MAX_ATTEMPTS: "4", CHECKOUT_RETRY_DELAY: "3m", CHECKOUT_INTERVENTION_TIME: "2h",
-  REFUND_RECONCILIATION_ENABLED: "false",
+  REFUND_RECONCILIATION_ENABLED: "false", CALENDAR_SSE_ENABLED: "false",
 };
 const backend = {
   ...required, SPRING_DATASOURCE_URL: "jdbc:mysql://database:3306/yb_test",
   SPRING_PROFILES_ACTIVE: "dev", SPRING_JPA_HIBERNATE_DDL_AUTO: "none",
-  VALKEY_HOST: "valkey", VALKEY_PORT: "6379",
+  VALKEY_HOST: "valkey", VALKEY_PORT: "6379", CALENDAR_SSE_ENABLED: "true",
 };
 const forbidden = {
   NEW_PRIVATE_SETTING: marker + "unknown", VITE_NOT_ALLOWED: marker + "extra",
@@ -73,6 +73,7 @@ const forbidden = {
   SPRING_PROFILES_ACTIVE: "prod", SPRING_JPA_HIBERNATE_DDL_AUTO: "validate",
   STRIPE_FORWARD_URL: "http://localhost:8080/stripe/webhook",
   PUBLIC_BACKEND_URL: "https://prod.invalid", STRIPE_ALLOW_TEST_KEYS: "true",
+  FORWARD_HEADERS_STRATEGY: "native", TRUSTED_PROXY_CIDRS: "192.0.2.10/32",
 };
 const fixture = { ...frontend, ...database, ...required, ...forbidden };
 const expected = { frontend, backend, database, valkey: {} };

@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Calls the running server over HTTP. Unlike MockMvc, this includes the servlet container's error dispatch.
  *
- * <p>Every request comes from a new client address, so request limits do not affect the result.</p>
+ * <p>Acts as the trusted reverse proxy of the integration-test profile. By default every request reports a new client
+ * address, so request limits do not affect the result.</p>
  */
 final class HttpApiClient implements AutoCloseable {
 
@@ -30,12 +31,16 @@ final class HttpApiClient implements AutoCloseable {
     private static final AtomicInteger CLIENT_NUMBER = new AtomicInteger();
 
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
-    private final int port;
+    private final String baseUrl;
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
 
     HttpApiClient(int port, JwtService jwtService, UserDetailsService userDetailsService) {
-        this.port = port;
+        this("localhost", port, jwtService, userDetailsService);
+    }
+
+    HttpApiClient(String host, int port, JwtService jwtService, UserDetailsService userDetailsService) {
+        this.baseUrl = "http://" + host + ":" + port;
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
     }
@@ -61,15 +66,21 @@ final class HttpApiClient implements AutoCloseable {
         client.shutdownNow();
     }
 
+    /** Uses the address range 198.18.0.0/16, which is reserved for tests. */
+    private static String nextClientAddress() {
+        int clientNumber = CLIENT_NUMBER.incrementAndGet();
+        return "198.18.%d.%d".formatted(clientNumber / 256, clientNumber % 256);
+    }
+
     private HttpRequest request(String method, String path, ClientCredential credential, String body,
                                 Map<String, String> headers) {
         HttpRequest.BodyPublisher publisher = body == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(body);
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(Duration.ofSeconds(20))
                 .method(method, publisher)
-                .header("X-Forwarded-For", "error-test-client-" + CLIENT_NUMBER.incrementAndGet());
+                .header("X-Forwarded-For", nextClientAddress());
         if (body != null) {
             request.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
         }

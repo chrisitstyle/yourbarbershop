@@ -27,7 +27,8 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     /**
      * Counts annotated requests per client IP and endpoint. A missing count allows
-     * the request, while Valkey failures propagate to the caller.
+     * the request, while Valkey failures propagate to the caller. The servlet container determines the
+     * client IP, including forwarded headers from trusted proxies.
      *
      * @return false when the request exceeds the limit and a 429 response was written
      */
@@ -43,7 +44,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        String rateLimitKey = "rate_limit:" + getClientIp(request) + ":"
+        String rateLimitKey = "rate_limit:" + request.getRemoteAddr() + ":"
                 + resolveRateLimitEndpoint(request, handlerMethod);
         Duration windowDuration = Duration.ofSeconds(rateLimited.timeWindowSeconds());
         Long requestCount = fixedWindowCounter.increment(rateLimitKey, windowDuration);
@@ -108,15 +109,5 @@ public class RateLimitInterceptor implements HandlerInterceptor {
                 .collect(Collectors.joining(","));
         return "%s#%s(%s)".formatted(handlerMethod.getBeanType().getName(), handlerMethod.getMethod().getName(),
                 parameterTypes);
-    }
-
-    /** Uses the first forwarded address when present, otherwise the direct peer address. */
-    private String getClientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor == null) {
-            return request.getRemoteAddr();
-        }
-
-        return forwardedFor.split(",")[0];
     }
 }

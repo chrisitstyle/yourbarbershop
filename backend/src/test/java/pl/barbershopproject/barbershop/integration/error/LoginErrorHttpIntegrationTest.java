@@ -94,7 +94,7 @@ class LoginErrorHttpIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void rejectedCredentialsCountTowardsTheRequestLimit() throws Exception {
-        Map<String, String> sameAddress = Map.of("X-Forwarded-For", "rejected-login-client");
+        Map<String, String> sameAddress = Map.of("X-Forwarded-For", "203.0.113.20");
         for (int attempt = 0; attempt < 5; attempt++) {
             contract.assertError(401, LOGIN_OPERATION, "/login", ANONYMOUS, WRONG_PASSWORD, sameAddress);
         }

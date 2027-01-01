@@ -1,10 +1,13 @@
 package pl.barbershopproject.barbershop.config;
 
 import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.ConfigurableEnvironment;
 import pl.barbershopproject.barbershop.auth.refresh.RefreshTokenProperties;
 import pl.barbershopproject.barbershop.payment.link.PaymentLinkProperties;
 
@@ -26,7 +29,7 @@ public final class StartupConfigurationInitializer implements ApplicationContext
             "google.recaptcha.secret", "stripe.webhook-secret", "payment.link-secret");
 
     /**
-     * Checks the active profile, credentials, token and payment settings and production
+     * Checks the active profile, credentials, trusted proxies, token and payment settings and production
      * safeguards before any infrastructure beans can be created.
      *
      * @param context unrefreshed context with Config Data and launch overrides applied
@@ -35,14 +38,15 @@ public final class StartupConfigurationInitializer implements ApplicationContext
      */
     @Override
     public void initialize(ConfigurableApplicationContext context) {
-        var environment = context.getEnvironment();
+        ConfigurableEnvironment environment = context.getEnvironment();
         EnvironmentProfile profile = EnvironmentProfile.require(environment);
         if (profile.isTest()) {
             throw new IllegalStateException("Test profiles are not allowed in the application. Activate dev or prod.");
         }
-        var binder = Binder.get(environment);
+        Binder binder = Binder.get(environment);
         try {
             StripeConfigurationValidator.validate(binder, profile);
+            ForwardedHeadersConfigurationValidator.validateForwardedHeadersConfiguration(binder, profile);
             if (profile == EnvironmentProfile.PROD) {
                 ProductionConfigurationValidator.validate(environment, binder);
             }
@@ -68,19 +72,19 @@ public final class StartupConfigurationInitializer implements ApplicationContext
                 throw new IllegalStateException("Set " + name + " to a positive duration or omit it for the default.");
             }
         }
-        try (var factory = Validation.buildDefaultValidatorFactory()) {
-            var validator = factory.getValidator();
-            var refresh = binder.bindOrCreate("application.security", RefreshTokenProperties.class);
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            Validator validator = factory.getValidator();
+            RefreshTokenProperties refresh = binder.bindOrCreate("application.security", RefreshTokenProperties.class);
             if (!validator.validate(refresh).isEmpty()) {
                 throw new IllegalStateException("Set application.security.refresh-token-days to a positive duration "
                         + "and application.security.refresh-cookie-same-site to Strict, Lax or None.");
             }
-            var jwt = binder.bindOrCreate("application.security.jwt", JwtProperties.class);
+            JwtProperties jwt = binder.bindOrCreate("application.security.jwt", JwtProperties.class);
             if (!validator.validate(jwt).isEmpty()) {
                 throw new IllegalStateException("Set application.security.jwt.token-lifetime and "
                         + "application.security.jwt.access-token-lifetime to positive durations.");
             }
-            var payment = binder.bindOrCreate("payment", PaymentLinkProperties.class);
+            PaymentLinkProperties payment = binder.bindOrCreate("payment", PaymentLinkProperties.class);
             if (!validator.validate(payment).isEmpty()) {
                 throw new IllegalStateException("Set payment.link-validity-hours to a positive duration "
                         + "and payment.link-url to a non-blank URL.");
