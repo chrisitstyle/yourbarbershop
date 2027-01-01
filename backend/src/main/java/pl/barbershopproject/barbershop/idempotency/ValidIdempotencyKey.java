@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.idempotency;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
 import jakarta.validation.constraints.NotBlank;
@@ -21,6 +22,7 @@ import java.lang.annotation.Target;
         max = 255,
         message = "Idempotency-Key nie może przekraczać 255 znaków"
 )
+@Schema(pattern = ".*\\S.*")
 @Constraint(validatedBy = {})
 @Target({
         ElementType.PARAMETER,

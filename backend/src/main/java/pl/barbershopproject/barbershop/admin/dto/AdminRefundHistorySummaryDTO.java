@@ -15,7 +15,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 @Schema(name = "AdminRefundHistorySummary",
         description = "Global refund processing statistics "
-                + "for the administrator dashboard")
+                + "for the administrator dashboard",
+        requiredProperties = {"completed", "inProgress", "requiresAttention"})
 public record AdminRefundHistorySummaryDTO(
 
         @Schema(description = "Number of refunds with SUCCEEDED status", example = "24")

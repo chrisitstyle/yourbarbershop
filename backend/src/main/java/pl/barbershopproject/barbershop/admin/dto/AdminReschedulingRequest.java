@@ -6,6 +6,9 @@ import jakarta.validation.constraints.PositiveOrZero;
 
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_EXAMPLE;
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
+
 /**
  * Administrator's request to move an existing appointment.
  *
@@ -15,7 +18,15 @@ import java.time.LocalDateTime;
  */
 @Schema(name = "Request")
 public record AdminReschedulingRequest(
-        @NotNull LocalDateTime newStart,
-        @NotNull @PositiveOrZero Long expectedVersion,
+        @Schema(implementation = String.class,
+                description = "Proposed start in Europe/Warsaw, without an offset",
+                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+        @NotNull
+        LocalDateTime newStart,
+        @Schema(minimum = "0")
+        @NotNull
+        @PositiveOrZero
+        Long expectedVersion,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         boolean sendNotification
 ) {}

@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.payment.refund;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -84,6 +85,7 @@ public class LatePaymentIncidentQuery {
                 .optional().orElseThrow(LatePaymentIncidentNotFoundException::new);
     }
 
+    @Schema(requiredProperties = {"items", "page", "size", "totalElements"})
     public record IncidentPage(List<LatePaymentIncident> items, int page, int size, long totalElements) {}
 
     public IncidentPage list(EntityType type, Long reservationId, PaymentMethod method,

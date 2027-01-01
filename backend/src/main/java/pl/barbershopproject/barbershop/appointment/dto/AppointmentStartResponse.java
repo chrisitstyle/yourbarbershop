@@ -10,5 +10,7 @@ import java.time.LocalDate;
  * @param date salon-local day
  * @param time salon-local start time in HH:mm format
  */
-@Schema(name = "Start")
+@Schema(name = "Start", description = "Nearest available start, or null if none was found or requested",
+        types = {"object", "null"},
+        requiredProperties = {"date", "time"})
 public record AppointmentStartResponse(LocalDate date, String time) {}

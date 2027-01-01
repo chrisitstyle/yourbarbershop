@@ -9,6 +9,9 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_EXAMPLE;
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
+
 /**
  * Current state of a visit returned on creation and on replay of the creation request.
  * All times are local to the salon.
@@ -24,12 +27,28 @@ import java.time.LocalDateTime;
  * @param paymentMethod method selected for the payment
  * @param paymentStatus current payment status
  */
-@Schema(name = "CreatedAppointment")
+@Schema(name = "CreatedAppointment",
+        requiredProperties = {
+                "id", "start", "end", "blockedUntil", "serviceName", "bookedPrice", "currency", "appointmentStatus",
+                "paymentMethod", "paymentStatus"
+        })
 public record AdminAppointmentCreationResponse(
         String id,
-        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime start,
-        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime end,
-        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime blockedUntil,
+        @Schema(implementation = String.class,
+                description = "Visit start in Europe/Warsaw, without an offset",
+                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
+        LocalDateTime start,
+        @Schema(implementation = String.class,
+                description = "End of service in Europe/Warsaw, without an offset",
+                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
+        LocalDateTime end,
+        @Schema(implementation = String.class,
+                description = "End of the reserved time in Europe/Warsaw, without an offset",
+                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
+        LocalDateTime blockedUntil,
         String serviceName,
         BigDecimal bookedPrice,
         String currency,

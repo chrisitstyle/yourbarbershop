@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.offer;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -17,6 +18,7 @@ import static pl.barbershopproject.barbershop.offer.validation.OfferConstraints.
 @AllArgsConstructor
 @Table(name = "offer")
 @Entity
+@Schema(requiredProperties = {"idOffer", "kind", "cost", "durationMinutes", "bufferMinutes"})
 public class Offer implements Serializable {
 
     @Serial

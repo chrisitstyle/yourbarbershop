@@ -71,6 +71,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 @RecordApplicationEvents
@@ -345,8 +346,8 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         assertThat(request.path("properties").propertyNames())
                 .containsExactlyInAnyOrder("newStart", "expectedVersion", "sendNotification");
         assertThat(request.path("required").values()).extracting(JsonNode::asString)
-                .containsExactlyInAnyOrder("newStart", "expectedVersion");
-        assertThat(request.at("/properties/newStart/format").asString()).isEqualTo("date-time");
+                .containsExactlyInAnyOrder("newStart", "expectedVersion", "sendNotification");
+        assertSalonLocalDateTime(request.at("/properties/newStart"));
         assertThat(request.at("/properties/expectedVersion/format").asString()).isEqualTo("int64");
         assertThat(request.at("/properties/sendNotification/type").asString()).isEqualTo("boolean");
     }
@@ -781,9 +782,14 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         JsonNode moveFields = schemas.path("MoveAvailability").path("properties");
         assertThat(moveFields.propertyNames()).containsExactlyInAnyOrder(
                 "timeZone", "intervalMinutes", "durationMinutes", "bufferMinutes", "version", "starts", "nearest");
-        assertThat(moveFields.at("/starts/items/format").asString()).isEqualTo("date-time");
-        assertThat(moveFields.at("/nearest/format").asString()).isEqualTo("date-time");
+        assertSalonLocalDateTime(moveFields.at("/starts/items"));
+        assertSalonLocalDateTime(moveFields.at("/nearest"));
         assertThat(moveFields.at("/version/format").asString()).isEqualTo("int64");
+    }
+
+    private static void assertSalonLocalDateTime(JsonNode schema) {
+        assertThat(schema.has("format")).isFalse();
+        assertThat(schema.path("pattern").asString()).isEqualTo(SALON_LOCAL_DATE_TIME_PATTERN);
     }
 
     private static String responseReference(JsonNode paths, String endpoint) {

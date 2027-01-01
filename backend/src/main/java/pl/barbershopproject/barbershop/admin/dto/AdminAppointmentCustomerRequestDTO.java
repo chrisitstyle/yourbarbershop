@@ -24,24 +24,31 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
  * @param phone guest's phone number
  * @param email optional guest email address
  */
-@Schema(name = "Customer")
+@Schema(name = "Customer", description = "REGISTERED requires userId and no contact fields. "
+        + "GUEST requires nonblank firstName, lastName and phone, accepts an optional email and no userId")
 public record AdminAppointmentCustomerRequestDTO(
         @NotNull AdminAppointmentCustomerType type,
+        @Schema(description = "Account ID. Required for REGISTERED, omitted or null for GUEST",
+                minimum = "1", nullable = true)
         @Positive Long userId,
 
-        @Schema(maxLength = MAX_FIRST_NAME_LENGTH)
+        @Schema(description = "Required for GUEST, omitted or null for REGISTERED",
+                maxLength = MAX_FIRST_NAME_LENGTH, nullable = true)
         @CodePointLength(max = MAX_FIRST_NAME_LENGTH, message = "{jakarta.validation.constraints.Size.message}")
         String firstName,
 
-        @Schema(maxLength = MAX_LAST_NAME_LENGTH)
+        @Schema(description = "Required for GUEST, omitted or null for REGISTERED",
+                maxLength = MAX_LAST_NAME_LENGTH, nullable = true)
         @CodePointLength(max = MAX_LAST_NAME_LENGTH, message = "{jakarta.validation.constraints.Size.message}")
         String lastName,
 
-        @Schema(maxLength = MAX_PHONE_NUMBER_LENGTH)
+        @Schema(description = "Required for GUEST, omitted or null for REGISTERED",
+                maxLength = MAX_PHONE_NUMBER_LENGTH, nullable = true)
         @CodePointLength(max = MAX_PHONE_NUMBER_LENGTH, message = "{jakarta.validation.constraints.Size.message}")
         String phone,
 
-        @Schema(maxLength = MAX_EMAIL_LENGTH, types = {"string", "null"})
+        @Schema(description = "Optional for GUEST, omitted or null for REGISTERED",
+                maxLength = MAX_EMAIL_LENGTH, types = {"string", "null"})
         @Email
         @CodePointLength(max = MAX_EMAIL_LENGTH, message = "{jakarta.validation.constraints.Size.message}")
         String email
@@ -51,6 +58,7 @@ public record AdminAppointmentCustomerRequestDTO(
      * @return whether the request supplies only an account ID or the required guest
      *         details without an account ID, according to the selected mode
      */
+    @Schema(hidden = true)
     @AssertTrue(message = "Invalid customer data")
     public boolean isValidCustomer() {
         return switch (type) {

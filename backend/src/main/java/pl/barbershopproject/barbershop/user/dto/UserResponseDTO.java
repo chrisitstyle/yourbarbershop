@@ -5,7 +5,8 @@ import pl.barbershopproject.barbershop.user.Role;
 
 import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
 
-@Schema(description = "Response payload after creating or updating a user")
+@Schema(description = "Response payload after creating or updating a user",
+        requiredProperties = {"idUser", "firstname", "lastname", "email", "role"})
 public record UserResponseDTO(
         @Schema(description = "Unique identifier of the newly created user", example = "2")
         Long idUser,

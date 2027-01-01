@@ -7,7 +7,8 @@ import java.util.List;
 
 import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
 
-@Schema(description = "Detailed user profile including historical reservations")
+@Schema(description = "Detailed user profile including historical reservations",
+        requiredProperties = {"idUser", "firstname", "lastname", "email", "role", "userOrders"})
 public record UserDTO(
         @Schema(description = "Unique user ID", example = "1")
         Long idUser,

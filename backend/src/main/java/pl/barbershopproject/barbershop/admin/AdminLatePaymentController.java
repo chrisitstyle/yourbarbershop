@@ -1,6 +1,7 @@
 package pl.barbershopproject.barbershop.admin;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -54,6 +55,7 @@ public class AdminLatePaymentController {
     @Operation(summary = "List immutable late capture incidents, newest first")
     public LatePaymentIncidentQuery.IncidentPage list(@RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size,
+            @Parameter(schema = @Schema(allowableValues = {"ORDER", "GUEST_ORDER"}))
             @RequestParam(required = false) EntityType reservationType,
             @RequestParam(required = false) LatePaymentIncident.HandlingStatus handlingStatus,
             @RequestParam(required = false) PaymentMethod paymentMethod,

@@ -7,6 +7,9 @@ import jakarta.validation.constraints.Positive;
 
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_EXAMPLE;
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
+
 /**
  * Administrator booking for a registered customer or a guest.
  *
@@ -17,8 +20,16 @@ import java.time.LocalDateTime;
  */
 @Schema(name = "AdminAppointmentCreationRequest")
 public record AdminAppointmentCreationRequestDTO(
-        @NotNull @Positive Long offerId,
-        @NotNull LocalDateTime start,
+        @Schema(minimum = "1")
+        @NotNull
+        @Positive
+        Long offerId,
+        @Schema(implementation = String.class,
+                description = "Requested start in Europe/Warsaw, without an offset",
+                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+        @NotNull
+        LocalDateTime start,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         boolean sendConfirmation,
         @NotNull @Valid AdminAppointmentCustomerRequestDTO customer
 ) {

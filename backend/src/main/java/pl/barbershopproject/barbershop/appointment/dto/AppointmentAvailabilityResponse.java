@@ -15,7 +15,8 @@ import java.util.List;
  * @param closed whether the salon is closed on that day
  * @param slots chronological candidates, including unavailable starts
  */
-@Schema(name = "AppointmentAvailability")
+@Schema(name = "AppointmentAvailability",
+        requiredProperties = {"offerId", "date", "timeZone", "intervalMinutes", "closed", "slots"})
 public record AppointmentAvailabilityResponse(
         long offerId, LocalDate date, String timeZone, int intervalMinutes,
         boolean closed, List<AppointmentSlotResponse> slots

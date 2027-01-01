@@ -20,10 +20,11 @@ import java.math.BigDecimal;
  * @param durationMinutes historical customer service time
  * @param bufferMinutes historical technical buffer
  */
-@Schema(description = "Historical details of the offer booked for an order")
+@Schema(description = "Historical details of the offer booked for an order",
+        requiredProperties = {"idOffer", "kind", "cost", "durationMinutes", "bufferMinutes", "totalMinutes"})
 public record BookedOfferDTO(
 
-        @Schema(description = "Offer identifier", example = "1")
+        @Schema(description = "Offer identifier, or null if the offer was deleted", example = "1", nullable = true)
         Long idOffer,
 
         @Schema(description = "Booked offer name", example = "Strzyżenie")

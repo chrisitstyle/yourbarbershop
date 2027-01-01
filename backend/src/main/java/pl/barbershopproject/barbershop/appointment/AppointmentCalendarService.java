@@ -5,8 +5,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentCalendarReadRepository.DetailsRow;
 import pl.barbershopproject.barbershop.appointment.AppointmentCalendarReadRepository.VisitRow;
+import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarCustomerResponseDTO;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse;
-import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse.Customer;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse.CustomerType;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarOpeningHoursResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarResponse;
@@ -150,7 +150,8 @@ public class AppointmentCalendarService {
         VisitRow visit = details.visit();
         String restriction = reschedulingRestriction(visit, referenceTime);
         CustomerType customerType = details.owner().orderId() != null ? CustomerType.REGISTERED : CustomerType.GUEST;
-        var customer = new Customer(visit.firstName(), visit.lastName(), details.phone(), details.email());
+        AppointmentCalendarCustomerResponseDTO customer = new AppointmentCalendarCustomerResponseDTO(
+                visit.firstName(), visit.lastName(), details.phone(), details.email());
         return new AppointmentCalendarDetailsResponse(visit.calendarId(), customerType, customer, BUSINESS_ZONE.getId(),
                 visit.start(), calculateServiceEnd(visit), visit.durationMinutes(), visit.bufferMinutes(),
                 visit.serviceName(), details.bookedPrice(), BOOKED_PRICE_CURRENCY, visit.status(),

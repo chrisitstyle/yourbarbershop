@@ -6,7 +6,8 @@ import pl.barbershopproject.barbershop.user.User;
 
 import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
 
-@Schema(description = "Details of the currently authenticated user session")
+@Schema(description = "Details of the currently authenticated user session",
+        requiredProperties = {"id", "firstname", "lastname", "email", "role"})
 public record CurrentUserResponseDTO(
         @Schema(description = "Unique user ID", example = "1")
         Long id,

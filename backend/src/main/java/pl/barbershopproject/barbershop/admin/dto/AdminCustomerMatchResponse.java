@@ -10,10 +10,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param maskedEmail partially hidden email address, or null if unavailable
  * @param canNotify whether the search found an email address with a nonempty local part
  */
-@Schema(name = "CustomerMatch")
+@Schema(name = "CustomerMatch",
+        requiredProperties = {"id", "displayName", "maskedEmail", "canNotify"})
 public record AdminCustomerMatchResponse(
         long id,
         String displayName,
-        String maskedEmail,
+        @Schema(nullable = true) String maskedEmail,
         boolean canNotify
 ) {}

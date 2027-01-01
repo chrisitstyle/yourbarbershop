@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.appointment.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.DayOfWeek;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +13,7 @@ import java.util.Map;
  * @param openingHours recurring salon hours by weekday
  * @param appointments visits overlapping the range, ordered by start and calendar ID
  */
+@Schema(requiredProperties = {"timeZone", "openingHours", "appointments"})
 public record AppointmentCalendarResponse(
         String timeZone,
         Map<DayOfWeek, AppointmentCalendarOpeningHoursResponse> openingHours,

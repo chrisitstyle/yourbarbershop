@@ -15,7 +15,8 @@ import java.util.List;
  * @param days all calendar days in chronological order
  * @param nextAvailability nearest-start search result, omitted when no search was requested
  */
-@Schema(name = "MonthlyAppointmentAvailability")
+@Schema(name = "MonthlyAppointmentAvailability",
+        requiredProperties = {"offerId", "month", "timeZone", "days"})
 public record MonthlyAppointmentAvailabilityResponse(
         long offerId, String month, String timeZone, List<Day> days,
         @JsonInclude(JsonInclude.Include.NON_NULL) NextAvailability nextAvailability
@@ -27,6 +28,7 @@ public record MonthlyAppointmentAvailabilityResponse(
      * @param status classification based on the number of non-overlapping visits that fit
      * @param availableStartCount number of available starts, including overlapping alternatives
      */
+    @Schema(requiredProperties = {"date", "status", "availableStartCount"})
     public record Day(LocalDate date, Status status, int availableStartCount) {}
 
     /**
@@ -36,6 +38,7 @@ public record MonthlyAppointmentAvailabilityResponse(
      * @param searchedThrough last day of the search window, inclusive
      * @param slot earliest available start, explicitly null if the window contains none
      */
+    @Schema(requiredProperties = {"searchedFrom", "searchedThrough", "slot"})
     public record NextAvailability(
             LocalDate searchedFrom, LocalDate searchedThrough,
             @JsonInclude(JsonInclude.Include.ALWAYS) AppointmentStartResponse slot

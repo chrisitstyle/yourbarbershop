@@ -9,7 +9,8 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_EXAMPLE;
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
 
 /**
  * Administrator view of one appointment, including the original service and current eligibility.
@@ -32,13 +33,40 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
  * @param canReschedule whether this visit is eligible for a move
  * @param restriction reason code preventing a move, or null if eligible
  */
+@Schema(requiredProperties = {
+        "id", "customerType", "customer", "timeZone", "start", "end", "durationMinutes", "bufferMinutes",
+        "serviceName", "bookedPrice", "currency", "appointmentStatus", "paymentMethod", "paymentStatus",
+        "version", "canReschedule", "restriction"
+})
 public record AppointmentCalendarDetailsResponse(
-        String id, CustomerType customerType, Customer customer, String timeZone,
-        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime start,
-        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss") LocalDateTime end,
-        int durationMinutes, int bufferMinutes, String serviceName, BigDecimal bookedPrice,
-        String currency, OrderStatus appointmentStatus, PaymentMethod paymentMethod, PaymentStatus paymentStatus,
-        long version, boolean canReschedule, String restriction
+        String id,
+        CustomerType customerType,
+        AppointmentCalendarCustomerResponseDTO customer,
+        String timeZone,
+        @Schema(implementation = String.class,
+                description = "Visit start in Europe/Warsaw, without an offset",
+                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
+        LocalDateTime start,
+        @Schema(implementation = String.class,
+                description = "End of service in Europe/Warsaw, without an offset",
+                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+        @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
+        LocalDateTime end,
+        int durationMinutes,
+        int bufferMinutes,
+        String serviceName,
+        BigDecimal bookedPrice,
+        String currency,
+        OrderStatus appointmentStatus,
+        @Schema(description = "Payment method, or null when no payment exists", nullable = true)
+        PaymentMethod paymentMethod,
+        @Schema(description = "Payment status, or null when no payment exists", nullable = true)
+        PaymentStatus paymentStatus,
+        long version,
+        boolean canReschedule,
+        @Schema(description = "Reason code preventing a move, or null if eligible", nullable = true)
+        String restriction
 ) {
     /** Distinguishes orders whose numeric IDs may coincide. */
     public enum CustomerType {
@@ -46,21 +74,5 @@ public record AppointmentCalendarDetailsResponse(
         REGISTERED,
         /** Order placed for a guest. */
         GUEST
-    }
-
-    /**
-     * Contact data for the details view only. Missing values are returned as null.
-     *
-     * @param firstName customer's given name
-     * @param lastName customer's surname
-     * @param phone guest phone number
-     * @param email contact email address
-     */
-    public record Customer(
-            String firstName,
-            String lastName,
-            String phone,
-            @Schema(maxLength = MAX_EMAIL_LENGTH) String email
-    ) {
     }
 }

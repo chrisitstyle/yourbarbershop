@@ -39,15 +39,17 @@ public record OfferUpdateRequestDTO(
         @ValidMonetaryScale(scale = COST_SCALE, message = "Cena musi być wyrażona w pełnych groszach")
         BigDecimal cost,
 
-        @Schema(description = "Service duration in minutes, excluding the buffer", type = "integer", example = "35",
-                multipleOf = TIME_STEP_MINUTES)
+        @Schema(description = "Service duration in minutes, excluding the buffer. "
+                        + "Null or omitted keeps the current value",
+                types = {"integer", "null"}, format = "int32", example = "35", multipleOf = TIME_STEP_MINUTES)
         @Min(MIN_DURATION_MINUTES)
         @Max(MAX_DURATION_MINUTES)
         @FiveMinuteStep
         BigDecimal durationMinutes,
 
-        @Schema(description = "Time reserved after the service, in minutes", type = "integer", example = "10",
-                multipleOf = TIME_STEP_MINUTES)
+        @Schema(description = "Time reserved after the service, in minutes. "
+                        + "Null or omitted keeps the current value",
+                types = {"integer", "null"}, format = "int32", example = "10", multipleOf = TIME_STEP_MINUTES)
         @Min(MIN_BUFFER_MINUTES)
         @Max(MAX_BUFFER_MINUTES)
         @FiveMinuteStep

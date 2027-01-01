@@ -9,6 +9,8 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
+
 /**
  * Administrative view of a registered order, including orders without a linked account.
  *
@@ -22,7 +24,11 @@ import java.time.LocalDateTime;
  * @param paymentStatus payment status, or {@code null} if there is no payment
  * @param version current order version
  */
-@Schema(description = "Order details for a registered customer")
+@Schema(description = "Order details for a registered customer",
+        requiredProperties = {
+                "idOrder", "user", "offer", "orderDate", "visitDate", "orderStatus", "paymentMethod", "paymentStatus",
+                "version"
+        })
 public record OrderDTO(
         @Schema(description = "Unique order ID", example = "10")
         Long idOrder,
@@ -33,19 +39,25 @@ public record OrderDTO(
         @Schema(description = "Service details recorded at booking")
         BookedOfferDTO offer,
 
-        @Schema(description = "Timestamp when the order was placed", example = "2027-07-20T12:00:00")
+        @Schema(implementation = String.class,
+                description = "Timestamp when the order was placed in Europe/Warsaw, without an offset",
+                example = "2027-07-20T12:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime orderDate,
 
-        @Schema(description = "Scheduled appointment time in Europe/Warsaw", example = "2027-08-17T10:00:00")
+        @Schema(implementation = String.class,
+                description = "Scheduled appointment time in Europe/Warsaw, without an offset",
+                example = "2027-08-17T10:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime visitDate,
 
         @Schema(description = "Order status", example = "NOWE")
         OrderStatus orderStatus,
 
-        @Schema(description = "Selected payment method", example = "GOTOWKA")
+        @Schema(description = "Selected payment method, or null when no payment exists",
+                example = "GOTOWKA", nullable = true)
         PaymentMethod paymentMethod,
 
-        @Schema(description = "Payment status", example = "NIE_WYMAGANA")
+        @Schema(description = "Payment status, or null when no payment exists",
+                example = "NIE_WYMAGANA", nullable = true)
         PaymentStatus paymentStatus,
         long version
 ) implements Serializable {

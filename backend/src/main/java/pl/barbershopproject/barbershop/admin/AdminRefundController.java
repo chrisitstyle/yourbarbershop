@@ -112,16 +112,22 @@ public class AdminRefundController {
             @Parameter(
                     description = "Optional reservation ID. "
                             + "Matches registered and guest reservations.",
-                    example = "18")
+                    example = "18",
+                    schema = @Schema(type = "integer", format = "int64", minimum = "1"))
             @RequestParam(required = false) Long reservationId,
 
-            @Parameter(description = "Zero-based page index", example = "0")
+            @Parameter(
+                    description = "Zero-based page index",
+                    example = "0",
+                    schema = @Schema(type = "integer", format = "int32", minimum = "0", defaultValue = "0"))
             @RequestParam(defaultValue = "0") int page,
 
             @Parameter(
                     description = "Number of refunds per page, "
                             + "between 1 and 100",
-                    example = "20")
+                    example = "20",
+                    schema = @Schema(type = "integer", format = "int32",
+                            minimum = "1", maximum = "100", defaultValue = "20"))
             @RequestParam(defaultValue = "20") int size) {
         AdminRefundHistoryResponseDTO refundHistory =
                 adminRefundQueryService.getRefundHistory(refundStatus, reservationId, page, size);

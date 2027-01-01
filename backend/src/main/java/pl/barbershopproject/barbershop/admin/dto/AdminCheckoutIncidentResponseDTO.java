@@ -30,7 +30,12 @@ import java.time.Instant;
  * @param checkoutReviewDueAt deadline for administrator intervention
  * @param checkoutReviewReason recorded reason for escalation, if known
  */
-@Schema(name = "CheckoutIncident")
+@Schema(name = "CheckoutIncident",
+        requiredProperties = {
+                "absenceAvailable", "amount", "attemptCount", "captured", "checkoutHoldUntil", "checkoutReviewDueAt",
+                "checkoutReviewReason", "currency", "detectedAt", "idPayment", "paymentIntentId", "paymentMethod",
+                "paymentStatus", "reservationId", "reservationStatus", "reservationType", "stripeCheckoutSessionId"
+        })
 // Preserve the property order previously emitted by the Spring Data projection.
 @JsonPropertyOrder({
         "absenceAvailable", "amount", "attemptCount", "captured", "checkoutHoldUntil",
@@ -40,20 +45,20 @@ import java.time.Instant;
 })
 public record AdminCheckoutIncidentResponseDTO(
         Long idPayment,
-        Long reservationId,
+        @Schema(nullable = true) Long reservationId,
         String reservationType,
-        OrderStatus reservationStatus,
+        @Schema(nullable = true) OrderStatus reservationStatus,
         PaymentMethod paymentMethod,
         PaymentStatus paymentStatus,
         BigDecimal amount,
         String currency,
-        Instant detectedAt,
+        @Schema(nullable = true) Instant detectedAt,
         int attemptCount,
-        String paymentIntentId,
+        @Schema(nullable = true) String paymentIntentId,
         boolean absenceAvailable,
         boolean captured,
-        String stripeCheckoutSessionId,
-        Instant checkoutHoldUntil,
+        @Schema(nullable = true) String stripeCheckoutSessionId,
+        @Schema(nullable = true) Instant checkoutHoldUntil,
         Instant checkoutReviewDueAt,
-        String checkoutReviewReason
+        @Schema(nullable = true) String checkoutReviewReason
 ) {}

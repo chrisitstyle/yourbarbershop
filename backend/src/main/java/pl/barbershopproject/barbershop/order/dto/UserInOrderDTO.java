@@ -14,7 +14,9 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
  * @param lastname customer's last name
  * @param email customer's email address
  */
-@Schema(description = "Linked customer information, or null for an unlinked order", types = {"object", "null"})
+@Schema(description = "Linked customer information, or null for an unlinked order",
+        types = {"object", "null"},
+        requiredProperties = {"idUser", "firstname", "lastname", "email"})
 public record UserInOrderDTO(
         @Schema(description = "User ID", example = "1")
         Long idUser,

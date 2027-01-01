@@ -9,6 +9,7 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
 import static pl.barbershopproject.barbershop.guestorder.validation.GuestContactConstraints.MAX_FIRST_NAME_LENGTH;
 import static pl.barbershopproject.barbershop.guestorder.validation.GuestContactConstraints.MAX_LAST_NAME_LENGTH;
 import static pl.barbershopproject.barbershop.guestorder.validation.GuestContactConstraints.MAX_PHONE_NUMBER_LENGTH;
@@ -53,14 +54,19 @@ public record GuestOrderUpdateRequestDTO(
         @CodePointLength(max = MAX_EMAIL_LENGTH, message = EMAIL_TOO_LONG_MESSAGE)
         String email,
 
-        @Schema(description = "ID of the selected offer", example = "1")
+        @Schema(description = "ID of the selected offer. Required while the order has a catalogue offer. "
+                + "Null or omitted only if that offer was deleted",
+                example = "1", nullable = true)
         Long idOffer,
 
-        @Schema(description = "New appointment time in Europe/Warsaw", example = "2027-08-17T15:00:00")
+        @Schema(implementation = String.class,
+                description = "New appointment time in Europe/Warsaw, without an offset",
+                example = "2027-08-17T15:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         @NotNull(message = "Data wizyty jest wymagana")
         LocalDateTime visitDate,
 
-        @Schema(description = "Updated order status", example = "ZREALIZOWANE")
+        @Schema(description = "Updated order status. Null or omitted keeps the current value",
+                example = "ZREALIZOWANE", nullable = true)
         OrderStatus orderStatus,
 
         @NotNull Long expectedVersion

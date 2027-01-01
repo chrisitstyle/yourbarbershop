@@ -14,7 +14,8 @@ import java.util.Map;
  * @param appointments matching visits ordered by start and calendar ID
  * @param serviceNames distinct booked names for the range and cancellation setting, before other filters
  */
-@Schema(name = "SearchResponse")
+@Schema(name = "SearchResponse",
+        requiredProperties = {"timeZone", "openingHours", "appointments", "serviceNames"})
 public record AppointmentCalendarSearchResponse(
         String timeZone,
         Map<DayOfWeek, AppointmentCalendarOpeningHoursResponse> openingHours,

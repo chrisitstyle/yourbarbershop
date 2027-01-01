@@ -27,7 +27,7 @@ public record UserCreationDTO(
         @Schema(description = "Account password", example = "test1234")
         @NotBlank String password,
 
-        @Schema(description = "Assigned user role", example = "USER")
+        @Schema(description = "Assigned user role", example = "USER", allowableValues = {"USER", "ADMIN"})
         @NotBlank String role
 ) {
 }

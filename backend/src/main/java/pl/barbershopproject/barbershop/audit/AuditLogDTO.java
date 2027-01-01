@@ -6,7 +6,8 @@ import pl.barbershopproject.barbershop.audit.enums.EntityType;
 
 import java.time.OffsetDateTime;
 
-@Schema(description = "Audit log entry")
+@Schema(description = "Audit log entry",
+        requiredProperties = {"id", "timestamp", "actorEmail", "action", "entityType", "entityId", "details"})
 public record AuditLogDTO(
 
         @Schema(description = "Unique audit log identifier", example = "1")
@@ -25,9 +26,11 @@ public record AuditLogDTO(
         @Schema(description = "Domain entity type affected by the action", example = "ORDER")
         EntityType entityType,
 
-        @Schema(description = "Identifier of the target entity", example = "42")
+        @Schema(description = "Identifier of the target entity, or null when unavailable",
+                example = "42", nullable = true)
         String entityId,
 
-        @Schema(description = "Additional JSON details about the performed change", example = "{\"oldStatus\":\"NOWE\", \"newStatus\":\"ZREALIZOWANE\"}")
+        @Schema(description = "Change details as JSON encoded in a string, or null when unavailable. "
+                + "For example: {\"oldStatus\":\"NOWE\", \"newStatus\":\"ZREALIZOWANE\"}", nullable = true)
         String details
 ) {}

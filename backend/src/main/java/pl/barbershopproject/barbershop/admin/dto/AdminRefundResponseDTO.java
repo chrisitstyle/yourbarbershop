@@ -12,7 +12,11 @@ import java.time.Instant;
  * Exposes persisted Stripe refund details to administrators.
  */
 @Schema(name = "AdminRefundResponse",
-        description = "Detailed information about a persisted Stripe refund")
+        description = "Detailed information about a persisted Stripe refund",
+        requiredProperties = {
+                "refundId", "paymentId", "stripeRefundId", "status", "amount", "currency", "requestedAt",
+                "completedAt", "failureReason", "lateCaptureIncidentId"
+        })
 public record AdminRefundResponseDTO(
 
         @Schema(description = "Local refund identifier", example = "9")

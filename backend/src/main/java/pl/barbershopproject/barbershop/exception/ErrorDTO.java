@@ -6,6 +6,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
 
+import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SALON_LOCAL_DATE_TIME_PATTERN;
+
 /**
  * DTO representing a standardized error response.
  * <p>
@@ -26,7 +28,9 @@ public record ErrorDTO(
         @JsonFormat(shape = JsonFormat.Shape.STRING)
         String status,
 
-        @Schema(description = "Exact timestamp when the error occurred", example = "2027-07-24T20:15:00")
+        @Schema(implementation = String.class,
+                description = "Time of the error in Europe/Warsaw, without an offset",
+                example = "2027-07-24T20:15:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime timestamp,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         String code

@@ -14,7 +14,8 @@ import pl.barbershopproject.barbershop.utils.OrderStatus;
  */
 @Schema(name = "AdminCancellationResponse",
         description = "Result of an administrative reservation "
-                + "cancellation, including optional Stripe refund details")
+                + "cancellation, including optional Stripe refund details",
+        requiredProperties = {"reservationId", "reservationType", "orderStatus", "refund"})
 public record AdminCancellationResponseDTO(
 
         @Schema(description = "Identifier of the cancelled reservation", example = "18")
@@ -27,8 +28,7 @@ public record AdminCancellationResponseDTO(
         OrderStatus orderStatus,
 
         @Schema(description = "Stripe refund details. Null when the "
-                        + "reservation did not require an online refund",
-                nullable = true)
+                        + "reservation did not require an online refund")
         RefundDetails refund
 ) {
 
@@ -64,7 +64,9 @@ public record AdminCancellationResponseDTO(
      */
     @Schema(name = "AdminCancellationRefundDetails",
             description = "Refund information returned after "
-                    + "an administrative cancellation")
+                    + "an administrative cancellation",
+            types = {"object", "null"},
+            requiredProperties = {"refundId", "stripeRefundId", "status"})
     public record RefundDetails(
 
     @Schema(description = "Local refund identifier", example = "9")

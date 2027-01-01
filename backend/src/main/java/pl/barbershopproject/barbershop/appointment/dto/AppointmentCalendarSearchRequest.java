@@ -1,5 +1,6 @@
 package pl.barbershopproject.barbershop.appointment.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -19,10 +20,14 @@ import java.time.LocalDate;
  * @param serviceName optional exact service name recorded at booking
  */
 public record AppointmentCalendarSearchRequest(
-        @NotNull LocalDate from, @NotNull LocalDate to,
-        @Size(max = 128) String query, Boolean includeCancelled, OrderStatus appointmentStatus,
-        @Size(max = 32) String paymentStatus, @Size(max = 32) String paymentMethod,
-        @Size(max = 255) String serviceName
+        @NotNull LocalDate from,
+        @NotNull LocalDate to,
+        @Schema(nullable = true) @Size(max = 128) String query,
+        @Schema(nullable = true) Boolean includeCancelled,
+        @Schema(nullable = true) OrderStatus appointmentStatus,
+        @Schema(nullable = true) @Size(max = 32) String paymentStatus,
+        @Schema(nullable = true) @Size(max = 32) String paymentMethod,
+        @Schema(nullable = true) @Size(max = 255) String serviceName
 ) {
 
     /** Only an explicit true includes cancelled appointments when the filter is optional. */

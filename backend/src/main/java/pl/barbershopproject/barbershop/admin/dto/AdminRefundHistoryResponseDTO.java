@@ -12,7 +12,8 @@ import java.util.List;
 @Schema(
         name = "AdminRefundHistoryResponse",
         description = "Paginated Stripe refund history with "
-                + "global administrator dashboard statistics")
+                + "global administrator dashboard statistics",
+        requiredProperties = {"content", "page", "size", "totalElements", "totalPages", "summary"})
 public record AdminRefundHistoryResponseDTO(
 
         @Schema(description = "Refund records for the requested page")

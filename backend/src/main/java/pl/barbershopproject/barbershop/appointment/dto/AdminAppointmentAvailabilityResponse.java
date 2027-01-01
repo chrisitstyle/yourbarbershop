@@ -16,8 +16,16 @@ import java.util.List;
  * @param slots chronological candidates with availability flags
  * @param nearest first available start within the search window, or null if absent or not requested
  */
-@Schema(name = "AdminAvailability")
+@Schema(name = "AdminAvailability",
+        requiredProperties = {"offerId", "date", "timeZone", "intervalMinutes", "closed", "slots", "nearest"})
 public record AdminAppointmentAvailabilityResponse(
-        Long offerId, LocalDate date, String timeZone, int intervalMinutes, boolean closed,
-        List<AppointmentSlotResponse> slots, AppointmentStartResponse nearest
+        @Schema(description = "Selected service ID, or null when checking individual units", nullable = true)
+        Long offerId,
+        LocalDate date,
+        String timeZone,
+        int intervalMinutes,
+        boolean closed,
+        List<AppointmentSlotResponse> slots,
+        @Schema(description = "First available start, or null if absent or not requested")
+        AppointmentStartResponse nearest
 ) {}

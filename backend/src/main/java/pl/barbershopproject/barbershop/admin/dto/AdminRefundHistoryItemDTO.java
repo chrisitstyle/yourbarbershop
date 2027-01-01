@@ -19,7 +19,11 @@ import java.time.Instant;
 @Schema(
         name = "AdminRefundHistoryItem",
         description = "A refund history record with its associated "
-                + "reservation, payment, amount, and processing status")
+                + "reservation, payment, amount, and processing status",
+        requiredProperties = {
+                "refundId", "paymentId", "reservationId", "reservationType", "amount", "currency", "status",
+                "requestedAt", "completedAt", "lateCaptureIncidentId"
+        })
 public record AdminRefundHistoryItemDTO(
 
         @Schema(description = "Local refund identifier", example = "9")
