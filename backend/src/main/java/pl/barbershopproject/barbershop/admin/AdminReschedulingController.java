@@ -148,7 +148,7 @@ class AdminReschedulingController {
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
     @ApiResponse(responseCode = "400", description = "Invalid fields or key (list of violations), an unchanged "
             + "start or one in the past, outside opening hours or beyond December 31 of next year in "
-            + "Europe/Warsaw (ErrorDTO), or a missing key or malformed JSON (StandardError)",
+            + "Europe/Warsaw (ErrorDTO), or a missing key, malformed JSON or an unreadable date (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
                     examples = {
@@ -156,7 +156,8 @@ class AdminReschedulingController {
                             @ExampleObject(name = "Unchanged start", value = UNCHANGED_START),
                             @ExampleObject(name = "Unavailable start", value = UNAVAILABLE_START),
                             @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
-                            @ExampleObject(name = "Missing key or malformed JSON", value = STANDARD_BAD_REQUEST)
+                            @ExampleObject(name = "Missing key or malformed JSON", value = STANDARD_BAD_REQUEST),
+                            @ExampleObject(name = "Unreadable date", value = STANDARD_BAD_REQUEST)
                     }))
     @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the version is outdated, the "

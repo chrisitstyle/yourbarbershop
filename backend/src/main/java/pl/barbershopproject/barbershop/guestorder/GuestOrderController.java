@@ -88,7 +88,7 @@ public class GuestOrderController {
                     schema = @Schema(type = "string", format = "uri")))
     @ApiResponse(responseCode = "400", description = "Invalid fields or key (list of violations), a start beyond "
             + "December 31 of next year in Europe/Warsaw, outside opening hours or too soon for online payment "
-            + "(ErrorDTO), or a missing key or malformed JSON (StandardError)",
+            + "(ErrorDTO), or a missing key, malformed JSON or an unreadable date (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
                     examples = {
@@ -96,7 +96,8 @@ public class GuestOrderController {
                             @ExampleObject(name = "Unavailable start", value = UNAVAILABLE_START),
                             @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
                             @ExampleObject(name = "ONLINE_PAYMENT_UNAVAILABLE", value = ONLINE_PAYMENT_UNAVAILABLE),
-                            @ExampleObject(name = "Missing key", value = STANDARD_BAD_REQUEST)
+                            @ExampleObject(name = "Missing key", value = STANDARD_BAD_REQUEST),
+                            @ExampleObject(name = "Unreadable date", value = STANDARD_BAD_REQUEST)
                     }))
     @PublicAccessDocumentation
     @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
@@ -175,15 +176,16 @@ public class GuestOrderController {
             description = "Administrators can update guest details, the service, the appointment time or the order status.")
     @ApiResponse(responseCode = "200", description = "Guest order successfully updated")
     @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), a changed start beyond "
-            + "December 31 of next year in Europe/Warsaw or another rejected value (ErrorDTO), or malformed JSON "
-            + "(StandardError)",
+            + "December 31 of next year in Europe/Warsaw or another rejected value (ErrorDTO), malformed JSON "
+            + "or an unreadable date (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
                     examples = {
                             @ExampleObject(name = "Invalid fields", value = MISSING_VISIT_DATE),
                             @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
                             @ExampleObject(name = "Removed email", value = REMOVED_GUEST_EMAIL),
-                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
+                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST),
+                            @ExampleObject(name = "Unreadable date", value = STANDARD_BAD_REQUEST)
                     }))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "404", ref = GUEST_ORDER_NOT_FOUND)

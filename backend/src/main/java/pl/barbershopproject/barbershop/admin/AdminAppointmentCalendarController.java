@@ -84,7 +84,7 @@ public class AdminAppointmentCalendarController {
     @ApiResponse(responseCode = "200", description = "Matching appointments and service names",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
     @ApiResponse(responseCode = "400", description = "An invalid range or filter combination (ErrorDTO), or "
-            + "invalid fields or malformed JSON (problem details)",
+            + "invalid fields, malformed JSON or an unreadable date (problem details)",
             content = {
                     @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                             schema = @Schema(implementation = ErrorDTO.class),

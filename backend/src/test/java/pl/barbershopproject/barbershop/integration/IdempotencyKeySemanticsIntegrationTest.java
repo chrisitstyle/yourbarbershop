@@ -17,6 +17,7 @@ import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -154,6 +155,80 @@ class IdempotencyKeySemanticsIntegrationTest extends BaseIntegrationTest {
         assertThat(book(ADMIN_APPOINTMENTS, "deleted-booking", "10:00").getStatus()).isEqualTo(404);
     }
 
+    /** The request hash is calculated from the parsed time, not from its text. */
+    @ParameterizedTest
+    @ValueSource(strings = {ORDERS, GUEST_ORDERS, ADMIN_APPOINTMENTS})
+    void equivalentBookingTimesAreTheSameRequest(String path) throws Exception {
+        MockHttpServletResponse original = bookAt(path, "equivalent-start", visitDay + "T10:00:00");
+
+        for (String equivalentTime : List.of("T10:00", "T10:00:00.0", "T10:00:00.000000000")) {
+            MockHttpServletResponse replay = bookAt(path, "equivalent-start", visitDay + equivalentTime);
+
+            assertThat(replay.getStatus()).as(equivalentTime).isEqualTo(201);
+            assertThat(replay.getContentAsString()).isEqualTo(original.getContentAsString());
+        }
+        assertThat(bookAt(path, "equivalent-start", visitDay + "T10:15").getStatus()).isEqualTo(409);
+        assertThat(bookingCount()).isEqualTo(1);
+    }
+
+    @Test
+    void equivalentMoveTimesAreTheSameRequest() throws Exception {
+        String reschedulePath = bookForRescheduling();
+        String original = move(reschedulePath, "equivalent-move", "12:00", 0).getContentAsString();
+
+        for (String equivalentTime : List.of("T12:00", "T12:00:00.000")) {
+            MockHttpServletResponse replay = moveTo(reschedulePath, "equivalent-move", visitDay + equivalentTime, 0);
+
+            assertThat(replay.getStatus()).as(equivalentTime).isEqualTo(200);
+            assertThat(replay.getContentAsString()).isEqualTo(original);
+        }
+    }
+
+    /** A hash stored by an earlier version must still match the same request. */
+    @Test
+    void storedRequestHashOfAMoveRemainsValid() throws Exception {
+        String reschedulePath = bookForRescheduling();
+        assertThat(move(reschedulePath, "stored-hash", "12:00", 0).getStatus()).isEqualTo(200);
+
+        assertThat(reschedulePath).isEqualTo("/admin/appointments/guest-order/1/reschedule");
+        assertThat(jdbc.queryForObject("SELECT request_hash FROM idempotency_request WHERE idempotency_key = 'stored-hash'",
+                String.class)).isEqualTo("1dc3be4314d554664fd92d36284bffa1cfa999cfbb00d596288034e325179b6f");
+    }
+
+    /** The result has the format written before dates were read strictly, and its values differ from the current visit. */
+    @Test
+    void moveStoredByAnEarlierVersionIsReplayed() throws Exception {
+        String reschedulePath = bookForRescheduling();
+        assertThat(move(reschedulePath, "earlier-move", "12:00", 0).getStatus()).isEqualTo(200);
+        String earlierResult = """
+                {"id":"guest-order:1","previousStart":"2026-02-04T12:00:00","start":"2026-02-06T10:00:00",\
+                "end":"2026-02-06T10:30:00","blockedUntil":"2026-02-06T10:45:00","version":7}""";
+        jdbc.update("UPDATE idempotency_request SET rescheduling_result = ? WHERE idempotency_key = 'earlier-move'",
+                earlierResult);
+
+        MockHttpServletResponse replay = move(reschedulePath, "earlier-move", "12:00", 0);
+
+        assertThat(replay.getStatus()).isEqualTo(200);
+        assertThat(replay.getContentAsString()).isEqualTo(earlierResult);
+    }
+
+    /** Only the undocumented text is rejected. The completed request can still be replayed in the documented format. */
+    @Test
+    void retryWithAnOffsetIsRejectedWithoutReplacingTheStoredResult() throws Exception {
+        String reschedulePath = bookForRescheduling();
+        String originalMove = move(reschedulePath, "offset-move", "12:00", 0).getContentAsString();
+        String originalBooking = book(ORDERS, "offset-booking", "14:00").getContentAsString();
+
+        assertThat(moveTo(reschedulePath, "offset-move", visitDay + "T12:00:00Z", 0).getStatus()).isEqualTo(400);
+        assertThat(bookAt(ORDERS, "offset-booking", visitDay + "T14:00:00Z").getStatus()).isEqualTo(400);
+        // Converting the offset changes the local time, so this is a different request.
+        assertThat(book(ORDERS, "offset-booking", "15:00").getStatus()).isEqualTo(409);
+
+        assertThat(move(reschedulePath, "offset-move", "12:00", 0).getContentAsString()).isEqualTo(originalMove);
+        assertThat(book(ORDERS, "offset-booking", "14:00").getContentAsString()).isEqualTo(originalBooking);
+        assertThat(bookingCount()).isEqualTo(2);
+    }
+
     private String bookForRescheduling() throws Exception {
         MockHttpServletResponse booking = book(ADMIN_APPOINTMENTS, "rescheduled-booking", "10:00");
         assertThat(booking.getStatus()).isEqualTo(201);
@@ -162,7 +237,10 @@ class IdempotencyKeySemanticsIntegrationTest extends BaseIntegrationTest {
     }
 
     private MockHttpServletResponse book(String path, String key, String time) throws Exception {
-        String start = visitDay + "T" + time + ":00";
+        return bookAt(path, key, visitDay + "T" + time + ":00");
+    }
+
+    private MockHttpServletResponse bookAt(String path, String key, String start) throws Exception {
         String body = switch (path) {
             case ORDERS -> """
                     {"idOffer":%d,"visitDate":"%s","paymentMethod":"GOTOWKA"}
@@ -180,9 +258,13 @@ class IdempotencyKeySemanticsIntegrationTest extends BaseIntegrationTest {
     }
 
     private MockHttpServletResponse move(String path, String key, String time, long expectedVersion) throws Exception {
+        return moveTo(path, key, visitDay + "T" + time + ":00", expectedVersion);
+    }
+
+    private MockHttpServletResponse moveTo(String path, String key, String start, long expectedVersion) throws Exception {
         return send(path, key, """
-                {"newStart":"%sT%s:00","expectedVersion":%d,"sendNotification":false}
-                """.formatted(visitDay, time, expectedVersion));
+                {"newStart":"%s","expectedVersion":%d,"sendNotification":false}
+                """.formatted(start, expectedVersion));
     }
 
     private MockHttpServletResponse send(String path, String key, String body) throws Exception {

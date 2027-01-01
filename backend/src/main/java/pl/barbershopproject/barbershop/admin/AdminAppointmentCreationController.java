@@ -99,7 +99,7 @@ public class AdminAppointmentCreationController {
     })
     @ApiResponse(responseCode = "400", description = "Invalid key or customer data (list of violations), a start "
             + "in the past, outside opening hours or beyond December 31 of next year in Europe/Warsaw (ErrorDTO), "
-            + "a missing key (StandardError), or invalid fields or malformed JSON (problem details)",
+            + "a missing key (StandardError), or invalid fields, malformed JSON or an unreadable date (problem details)",
             content = {
                 @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
