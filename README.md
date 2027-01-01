@@ -370,7 +370,7 @@ These limits apply to an email address:
 - After a request, further requests for the same address within 60 seconds send no code. The response is the same generic message.
 - A code allows five verification attempts. The sixth removes the code. Every failed verification returns the same HTTP 401.
 
-Separately, the backend limits HTTP requests per client address and path, whatever email address they contain:
+Separately, the backend limits HTTP requests per client address and endpoint, whatever email address they contain:
 
 | Endpoint | Limit |
 | --- | --- |
@@ -381,7 +381,7 @@ Separately, the backend limits HTTP requests per client address and path, whatev
 | `POST /forgot-password` | 3 per 15 minutes |
 | `POST /reset-password` | 5 per 15 minutes |
 
-Successful requests count too. A request over the limit returns HTTP 429 with a `text/plain` message and the remaining time in seconds in the `Retry-After` header.
+Successful requests count too, and percent-encoded forms of a path share the counter of their endpoint. A request over the limit returns HTTP 429 with a `text/plain` message and the remaining time in seconds in the `Retry-After` header.
 
 ### Swagger UI
 
@@ -1091,7 +1091,7 @@ The application uses MySQL with the following main tables:
 - **password_reset_token** - Password recovery tokens
 - **refresh_token** - Hashed refresh tokens used for session renewal, rotation, revocation, and logout
 
-Email login OTP codes are stored in Valkey/Redis with TTL and are not persisted in MySQL. Refresh tokens are stored in MySQL only as hashes; the raw refresh token is sent to the browser in an HttpOnly cookie.
+Email login OTP codes are stored in Valkey/Redis with TTL and are not persisted in MySQL. Refresh tokens are stored in MySQL only as hashes; the raw refresh token is sent to the browser in an HttpOnly cookie. Each row also stores the client address and the `User-Agent` header, shortened to 512 characters.
 
 Portfolio images are stored in Supabase cloud storage.
 

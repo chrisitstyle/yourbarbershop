@@ -22,7 +22,7 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
  *
  * <p>Also documents the HTTP 429 response written by the interceptor for the annotated operation.</p>
  */
-@ApiResponse(responseCode = "429", description = "Request limit for this client address and path exceeded",
+@ApiResponse(responseCode = "429", description = "Request limit for this client IP address and endpoint exceeded",
         headers = @Header(name = HttpHeaders.RETRY_AFTER, required = true,
                 description = "Seconds until the current limit window ends",
                 schema = @Schema(type = "integer", format = "int64", minimum = "0")),

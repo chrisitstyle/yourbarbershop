@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.auth.refresh;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
@@ -79,7 +80,7 @@ public class RefreshTokenService {
                 .user(user)
                 .createdAt(now)
                 .expiresAt(now.plus(refreshTokenProperties.tokenLifetime()))
-                .userAgent(request.getHeader("User-Agent"))
+                .userAgent(truncateUserAgent(request.getHeader("User-Agent")))
                 .ipAddress(resolveClientIp(request))
                 .build();
 
@@ -105,6 +106,16 @@ public class RefreshTokenService {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 algorithm is not available", exception);
         }
+    }
+
+    /** Shortens the header to the column length without splitting a supplementary character. */
+    private static @Nullable String truncateUserAgent(@Nullable String userAgent) {
+        if (userAgent == null
+                || userAgent.codePointCount(0, userAgent.length()) <= RefreshToken.USER_AGENT_MAX_LENGTH) {
+            return userAgent;
+        }
+
+        return userAgent.substring(0, userAgent.offsetByCodePoints(0, RefreshToken.USER_AGENT_MAX_LENGTH));
     }
 
     private String resolveClientIp(HttpServletRequest request) {

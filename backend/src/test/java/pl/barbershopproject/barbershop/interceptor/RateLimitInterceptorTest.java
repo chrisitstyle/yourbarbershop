@@ -13,14 +13,25 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerMapping;
 import pl.barbershopproject.barbershop.annotation.RateLimited;
 import pl.barbershopproject.barbershop.valkey.FixedWindowCounter;
 
 import java.lang.reflect.Method;
 import java.time.Duration;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class RateLimitInterceptorTest {
@@ -211,21 +222,74 @@ class RateLimitInterceptorTest {
         verify(fixedWindowCounter).increment(anyString(), any(Duration.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/appointments/1", "/appointments/2", "/%61ppointments/1"})
+    void countsEveryPathOfOneEndpointTogether(String requestUri) throws Exception {
+        MockHttpServletRequest request = createRequest(requestUri);
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/appointments/{id}");
+
+        rateLimitInterceptor.preHandle(request, new MockHttpServletResponse(), createHandlerMethod("limitedEndpoint"));
+
+        verify(fixedWindowCounter).increment("rate_limit:127.0.0.1:/appointments/{id}", Duration.ofSeconds(60));
+    }
+
+    @Test
+    void countsByControllerMethodWhenThePatternIsMissing() throws Exception {
+        HandlerMethod handlerMethod = createHandlerMethod("limitedEndpoint");
+
+        rateLimitInterceptor.preHandle(createRequestWithoutPattern("/login"), new MockHttpServletResponse(),
+                handlerMethod);
+        rateLimitInterceptor.preHandle(createRequestWithoutPattern("/%6Cogin"), new MockHttpServletResponse(),
+                handlerMethod);
+
+        String rateLimitKey = "rate_limit:127.0.0.1:" + RateLimitInterceptorTest.class.getName()
+                + "#limitedEndpoint()";
+        verify(fixedWindowCounter, times(2)).increment(rateLimitKey, Duration.ofSeconds(60));
+    }
+
+    @Test
+    void countsOverloadedMethodsSeparatelyWhenThePatternIsMissing() throws Exception {
+        rateLimitInterceptor.preHandle(createRequestWithoutPattern("/login"), new MockHttpServletResponse(),
+                createHandlerMethod("limitedEndpoint"));
+        rateLimitInterceptor.preHandle(createRequestWithoutPattern("/login"), new MockHttpServletResponse(),
+                createHandlerMethod("limitedEndpoint", String.class, int.class));
+
+        String methodIdentifier = "rate_limit:127.0.0.1:" + RateLimitInterceptorTest.class.getName()
+                + "#limitedEndpoint";
+        verify(fixedWindowCounter).increment(methodIdentifier + "()", Duration.ofSeconds(60));
+        verify(fixedWindowCounter).increment(methodIdentifier + "(java.lang.String,int)", Duration.ofSeconds(60));
+    }
+
+    /** Creates a request as Spring MVC passes it on for an endpoint without path variables. */
     private static MockHttpServletRequest createRequest(String uri) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
         request.setRemoteAddr("127.0.0.1");
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, uri);
 
         return request;
     }
 
-    private HandlerMethod createHandlerMethod(String methodName) throws NoSuchMethodException {
-        Method method = RateLimitInterceptorTest.class.getDeclaredMethod(methodName);
+    private static MockHttpServletRequest createRequestWithoutPattern(String uri) {
+        MockHttpServletRequest request = createRequest(uri);
+        request.removeAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+
+        return request;
+    }
+
+    private HandlerMethod createHandlerMethod(String methodName, Class<?>... parameterTypes)
+            throws NoSuchMethodException {
+        Method method = RateLimitInterceptorTest.class.getDeclaredMethod(methodName, parameterTypes);
         return new HandlerMethod(this, method);
     }
 
     @RateLimited(limit = 2)
     void limitedEndpoint() {
         // Handler metadata for interceptor tests.
+    }
+
+    @RateLimited(limit = 2)
+    void limitedEndpoint(String name, int number) {
+        // Overloaded handler metadata for interceptor tests.
     }
 
     void notLimitedEndpoint() {
