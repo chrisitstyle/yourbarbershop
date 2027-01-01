@@ -21,6 +21,7 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
 @Schema(name = "Result",
         requiredProperties = {"id", "previousStart", "start", "end", "blockedUntil", "version"})
 public record AdminReschedulingResponse(
+        @Schema(description = "Order type and ID, separated by a colon", example = "order:42")
         String id,
         @Schema(implementation = String.class,
                 description = "Start before this move in Europe/Warsaw, without an offset",
@@ -28,15 +29,15 @@ public record AdminReschedulingResponse(
         LocalDateTime previousStart,
         @Schema(implementation = String.class,
                 description = "New start in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-18T10:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime start,
         @Schema(implementation = String.class,
                 description = "End of service in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-18T10:30:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime end,
         @Schema(implementation = String.class,
                 description = "End of the reserved time in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-18T10:45:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime blockedUntil,
-        long version
+        @Schema(description = "Order version after this move", example = "1") long version
 ) {}

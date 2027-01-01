@@ -17,8 +17,12 @@ import java.util.Map;
 @Schema(name = "SearchResponse",
         requiredProperties = {"timeZone", "openingHours", "appointments", "serviceNames"})
 public record AppointmentCalendarSearchResponse(
-        String timeZone,
+        @Schema(description = "Salon time zone", example = "Europe/Warsaw") String timeZone,
+        @Schema(description = "Opening hours by day of the week", example = """
+                {"MONDAY":{"open":"09:00","close":"20:00"},"SUNDAY":{"closed":true}}""")
         Map<DayOfWeek, AppointmentCalendarOpeningHoursResponse> openingHours,
         List<AppointmentCalendarVisitResponse> appointments,
+        @Schema(description = "Service names booked in the range, regardless of the other filters",
+                example = "[\"Strzyżenie\",\"Strzyżenie brody\"]")
         List<String> serviceNames
 ) {}

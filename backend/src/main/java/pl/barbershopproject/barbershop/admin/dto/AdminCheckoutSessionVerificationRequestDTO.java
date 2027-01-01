@@ -12,5 +12,6 @@ import jakarta.validation.constraints.Pattern;
  */
 @Schema(name = "Session")
 public record AdminCheckoutSessionVerificationRequestDTO(
+        @Schema(description = "Stripe Checkout Session ID", example = "cs_test_a1b2c3d4e5")
         @NotBlank @Pattern(regexp = "cs_[a-zA-Z0-9_]{1,250}") String sessionId
 ) {}

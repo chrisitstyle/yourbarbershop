@@ -1,8 +1,10 @@
 package pl.barbershopproject.barbershop.user;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +25,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.config.openapi.FieldErrors;
+import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.user.dto.CurrentUserResponseDTO;
 import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
@@ -33,17 +37,22 @@ import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
 import java.net.URI;
 import java.util.List;
 
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.FOREIGN_ACCOUNT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_EMAIL;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.OWN_ACCOUNT_DELETION;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.USER_WITH_ORDERS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.AUTHENTICATION_REQUIRED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.EMAIL_ALREADY_USED;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY_OR_VALUE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.UNEXPECTED_FAILURE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.USER_NOT_FOUND;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/users")
-@Tag(name = "Users", description = "Management of user profiles and application users list")
+@Tag(name = "Users", description = "User accounts and profiles, including the profile of the signed-in user")
 public class UserController {
 
     private final UserService userService;
@@ -52,7 +61,14 @@ public class UserController {
     @ApiResponse(responseCode = "201", description = "User created",
             headers = @Header(name = HttpHeaders.LOCATION, required = true, description = "URL of the created user",
                     schema = @Schema(type = "string", format = "uri")))
-    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), an unknown role "
+            + "(ErrorDTO), or a missing or malformed JSON body (StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid fields", value = MISSING_EMAIL),
+                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
+                    }))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "422", ref = EMAIL_ALREADY_USED)
     @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
@@ -90,22 +106,34 @@ public class UserController {
     @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
     @ApiResponse(responseCode = "403", description = "Customers can read only their own account",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Another account", value = FOREIGN_ACCOUNT)))
+    @ApiResponse(responseCode = "404", ref = USER_NOT_FOUND)
     @GetMapping("/{idUser}")
-    public UserDTO getSingleUser(@PathVariable Long idUser) {
+    public UserDTO getSingleUser(
+            @Parameter(description = "User account ID", example = "5") @PathVariable Long idUser) {
         return userService.getUserById(idUser);
     }
 
     @Operation(summary = "Update user profile data")
     @ApiResponse(responseCode = "200", description = "User profile successfully updated")
-    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_VALUE)
+    @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), an unreadable ID "
+            + "(ErrorDTO), or a missing or malformed JSON body (StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid fields", value = MISSING_EMAIL),
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER),
+                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
+                    }))
     @AdministratorAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = USER_NOT_FOUND)
     @ApiResponse(responseCode = "422", ref = EMAIL_ALREADY_USED)
     @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @PutMapping("/{idUser}")
-    public UserDTO updateUser(@Valid @RequestBody UserProfileUpdateRequestDTO updatedUser, @PathVariable Long idUser) {
+    public UserDTO updateUser(
+            @Valid @RequestBody UserProfileUpdateRequestDTO updatedUser,
+            @Parameter(description = "User account ID", example = "5") @PathVariable Long idUser) {
         return userService.updateUser(updatedUser, idUser);
     }
 
@@ -117,14 +145,17 @@ public class UserController {
     @ApiResponse(responseCode = "403", description = "Administrators cannot delete their own account (ErrorDTO). "
             + "The body is empty if the administrator role is missing",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Own account", value = OWN_ACCOUNT_DELETION)))
+    @ApiResponse(responseCode = "404", ref = USER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The account has orders or a password reset token",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Account with orders", value = USER_WITH_ORDERS)))
     @DeleteMapping("/{idUser}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteUserById(@PathVariable Long idUser) {
+    public void deleteUserById(
+            @Parameter(description = "User account ID", example = "5") @PathVariable Long idUser) {
         userService.deleteUserById(idUser);
     }
 }

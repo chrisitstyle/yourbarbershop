@@ -59,6 +59,7 @@ public record OrderDTO(
         @Schema(description = "Payment status, or null when no payment exists",
                 example = "NIE_WYMAGANA", nullable = true)
         PaymentStatus paymentStatus,
+        @Schema(description = "Order version. Send it as expectedVersion when changing the order", example = "0")
         long version
 ) implements Serializable {
 }

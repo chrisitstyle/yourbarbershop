@@ -28,10 +28,12 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
                 "version", "canReschedule"
         })
 public record AppointmentCalendarVisitResponse(
+        @Schema(description = "Order type and ID, separated by a colon", example = "order:42")
         String id,
-        @Schema(description = "Abbreviated customer name, or null when unavailable", nullable = true)
+        @Schema(description = "Abbreviated customer name, or null when unavailable",
+                example = "Jan K.", nullable = true)
         String customerDisplayName,
-        String serviceName,
+        @Schema(example = "Strzyżenie") String serviceName,
         @Schema(implementation = String.class,
                 description = "Visit start in Europe/Warsaw, without an offset",
                 example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
@@ -39,15 +41,15 @@ public record AppointmentCalendarVisitResponse(
         LocalDateTime start,
         @Schema(implementation = String.class,
                 description = "End of service in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-17T15:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
         LocalDateTime end,
         @Schema(implementation = String.class,
                 description = "End of the reserved time in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-17T15:15:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
         LocalDateTime blockedUntil,
-        OrderStatus appointmentStatus,
-        long version,
-        boolean canReschedule
+        @Schema(example = "NOWE") OrderStatus appointmentStatus,
+        @Schema(description = "Order version to send as expectedVersion", example = "0") long version,
+        @Schema(description = "Whether the appointment can be moved now", example = "true") boolean canReschedule
 ) {}

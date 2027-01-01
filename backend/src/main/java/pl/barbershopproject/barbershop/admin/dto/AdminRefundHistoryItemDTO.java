@@ -57,7 +57,7 @@ public record AdminRefundHistoryItemDTO(
                 example = "2027-11-05T14:31:00Z",
                 nullable = true)
         Instant completedAt,
-        @Schema(description = "Original late capture incident, when applicable", nullable = true)
+        @Schema(description = "Original late capture incident, when applicable", example = "12", nullable = true)
         Long lateCaptureIncidentId
 ) {
 

@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.payment.stripe.webhook;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -20,12 +21,14 @@ import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.payment.refund.StripeRefundWebhookHandler;
 
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_WEBHOOK_SIGNATURE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.UNEXPECTED_FAILURE;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/stripe")
-@Tag(name = "Stripe Webhook", description = "Endpoints for handling incoming Stripe payment webhooks")
+@Tag(name = "Stripe Webhook", description = "Signed payment and refund events sent by Stripe")
 public class StripeWebhookController {
 
     private final StripeWebhookSignatureVerifier signatureVerifier;
@@ -36,16 +39,24 @@ public class StripeWebhookController {
             summary = "Handle Stripe webhook events",
             description = "Receives and verifies raw webhook events sent by Stripe asynchronously for payment status updates. Publicly accessible."
     )
-    @ApiResponse(responseCode = "200", description = "Webhook event processed successfully")
+    @ApiResponse(responseCode = "200", description = "Webhook event processed successfully",
+            content = @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string"),
+                    examples = @ExampleObject(name = "Processed", value = "OK")))
     @ApiResponse(responseCode = "400", description = "The signature or event is invalid (ErrorDTO), or the body is "
             + "missing (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class})))
+                    schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid signature", value = INVALID_WEBHOOK_SIGNATURE),
+                            @ExampleObject(name = "Missing body", value = STANDARD_BAD_REQUEST)
+                    }))
     @PublicAccessDocumentation
     @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @SecurityRequirements()
     @PostMapping("/webhook")
     public ResponseEntity<String> handleStripeWebhook(
+            @Schema(description = "Raw JSON event exactly as signed by Stripe. A body written by hand returns 400, "
+                    + "so use Stripe CLI to send test events")
             @RequestBody String payload,
             @Parameter(required = true,
                     description = "Signature of the raw payload with its timestamp (t) and digest (v1). "

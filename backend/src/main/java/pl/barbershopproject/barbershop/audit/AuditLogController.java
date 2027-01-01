@@ -20,7 +20,7 @@ import java.util.List;
 @RequestMapping("/admin/audit-logs")
 @RequiredArgsConstructor
 @PreAuthorize("hasRole('ADMIN')")
-@Tag(name = "Audit Logs", description = "endpoints for system activity audit logs")
+@Tag(name = "Audit Logs", description = "History of recorded business operations")
 @AdministratorAccessDocumentation
 public class AuditLogController {
 

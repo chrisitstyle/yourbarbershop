@@ -86,7 +86,12 @@ public class LatePaymentIncidentQuery {
     }
 
     @Schema(requiredProperties = {"items", "page", "size", "totalElements"})
-    public record IncidentPage(List<LatePaymentIncident> items, int page, int size, long totalElements) {}
+    public record IncidentPage(
+            List<LatePaymentIncident> items,
+            @Schema(description = "Zero-based page index", example = "0") int page,
+            @Schema(description = "Maximum number of incidents on the page", example = "50") int size,
+            @Schema(description = "Number of incidents matching the filters", example = "1") long totalElements
+    ) {}
 
     public IncidentPage list(EntityType type, Long reservationId, PaymentMethod method,
                              LatePaymentIncident.HandlingStatus status, int page, int size) {

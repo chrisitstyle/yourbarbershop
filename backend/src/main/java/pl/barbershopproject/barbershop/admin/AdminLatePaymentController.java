@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.admin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.refund.LatePaymentIncident;
 import pl.barbershopproject.barbershop.payment.refund.LatePaymentIncidentQuery;
@@ -35,13 +37,21 @@ import java.io.IOException;
 import java.security.Principal;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER_OR_PROBLEM;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_LATE_PAYMENT_ID_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.LATE_PAYMENT_MISMATCH_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.LATE_PAYMENT_NOT_VERIFIED_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_LATE_PAYMENT_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_REFUNDED_LATE_PAYMENT_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNEXPECTED_REFUND_PARAMETERS_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNSUPPORTED_RESERVATION_TYPE_PROBLEM;
 
 @RestController
 @RequestMapping("/admin/payment-incidents/late-payments")
 @RequiredArgsConstructor
-@Tag(name = "Late payment incidents")
+@Tag(
+        name = "Admin Late Payments",
+        description = "Payments captured after the reservation was cancelled, and their refunds")
 @SecurityRequirement(name = "bearerAuth")
 @AdministratorAccessDocumentation
 public class AdminLatePaymentController {
@@ -66,13 +76,31 @@ public class AdminLatePaymentController {
     @GetMapping
     @Operation(summary = "List immutable late capture incidents, newest first")
     @ApiResponse(responseCode = "200", description = "Incidents matching the filters")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER_OR_PROBLEM)
-    public LatePaymentIncidentQuery.IncidentPage list(@RequestParam(defaultValue = "0") @Min(0) int page,
+    @ApiResponse(responseCode = "400", description = "ErrorDTO for a value that cannot be read. Problem details "
+            + "for other invalid input",
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorDTO.class),
+                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)),
+                    @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class),
+                            examples = @ExampleObject(name = "Unsupported reservation type",
+                                    value = UNSUPPORTED_RESERVATION_TYPE_PROBLEM))
+            })
+    public LatePaymentIncidentQuery.IncidentPage list(
+            @Parameter(description = "Zero-based page index")
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @Parameter(description = "Number of incidents per page, from 1 to 100")
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size,
-            @Parameter(schema = @Schema(allowableValues = {"ORDER", "GUEST_ORDER"}))
+            @Parameter(description = "Registered (ORDER) or guest (GUEST_ORDER) reservation. Omit to include both",
+                    schema = @Schema(allowableValues = {"ORDER", "GUEST_ORDER"}))
             @RequestParam(required = false) EntityType reservationType,
+            @Parameter(description = "Current stage of handling the incident. Omit to include all stages")
             @RequestParam(required = false) LatePaymentIncident.HandlingStatus handlingStatus,
+            @Parameter(description = "Payment method. Omit to include all methods")
             @RequestParam(required = false) PaymentMethod paymentMethod,
+            @Parameter(description = "Order ID within its type. Registered and guest orders can share an ID, so "
+                    + "combine it with reservationType")
             @RequestParam(required = false) @Min(1) Long reservationId) {
         if (reservationType != null && reservationType != EntityType.ORDER && reservationType != EntityType.GUEST_ORDER) {
             throw new ResponseStatusException(BAD_REQUEST, "Expected ORDER or GUEST_ORDER");
@@ -83,25 +111,58 @@ public class AdminLatePaymentController {
     @GetMapping("/{incidentId}")
     @Operation(summary = "Read the current reservation, payment and refund outcome for one capture")
     @ApiResponse(responseCode = "200", description = "Current incident outcome")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER_OR_PROBLEM)
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
-    public LatePaymentIncident get(@PathVariable @Min(1) long incidentId) {
+    @ApiResponse(responseCode = "400", description = "ErrorDTO for a value that cannot be read. Problem details "
+            + "for other invalid input",
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorDTO.class),
+                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)),
+                    @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class),
+                            examples = @ExampleObject(name = "ID out of range",
+                                    value = INVALID_LATE_PAYMENT_ID_PROBLEM))
+            })
+    @ApiResponse(responseCode = "404", description = "The requested resource does not exist",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Incident not found", value = MISSING_LATE_PAYMENT_PROBLEM)))
+    public LatePaymentIncident get(
+            @Parameter(description = "Late payment incident ID",
+                    example = "12") @PathVariable @Min(1) long incidentId) {
         return incidents.get(incidentId);
     }
 
     @ApiResponse(responseCode = "200", description = "Current incident outcome", useReturnTypeSchema = true)
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER_OR_PROBLEM)
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
+    @ApiResponse(responseCode = "400", description = "ErrorDTO for a value that cannot be read. Problem details "
+            + "for other invalid input",
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorDTO.class),
+                            examples = @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)),
+                    @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class),
+                            examples = @ExampleObject(name = "Unexpected parameters",
+                                    value = UNEXPECTED_REFUND_PARAMETERS_PROBLEM))
+            })
+    @ApiResponse(responseCode = "404", description = "The requested resource does not exist",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Incident not found",
+                            value = MISSING_REFUNDED_LATE_PAYMENT_PROBLEM)))
     @ApiResponse(responseCode = "409", description = "The capture or refund history requires review",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                    schema = @Schema(implementation = ProblemDetail.class)))
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Mismatched capture", value = LATE_PAYMENT_MISMATCH_PROBLEM)))
     @ApiResponse(responseCode = "502", description = "Stripe could not verify the capture",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                    schema = @Schema(implementation = ProblemDetail.class)))
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Stripe unavailable", value = LATE_PAYMENT_NOT_VERIFIED_PROBLEM)))
     @PostMapping("/{incidentId}/refund")
     @Operation(summary = "Verify and initiate or reconcile a full refund", description =
             "Accepts no body. Repeated decisions use the same local refund. Only RESOLVED confirms full reimbursement.")
-    public LatePaymentIncident refund(@PathVariable @Min(1) long incidentId, Principal principal,
+    public LatePaymentIncident refund(
+            @Parameter(description = "Late payment incident ID", example = "12") @PathVariable @Min(1) long incidentId,
+            Principal principal,
             HttpServletRequest request) throws IOException {
         if (request.getQueryString() != null || request.getContentLengthLong() > 0
                 || !request.getParameterMap().isEmpty() || request.getInputStream().read() != -1) {

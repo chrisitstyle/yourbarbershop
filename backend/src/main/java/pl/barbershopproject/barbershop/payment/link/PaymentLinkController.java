@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -28,7 +29,9 @@ import pl.barbershopproject.barbershop.payment.dto.PaymentLinkStatusDTO;
 import java.time.Clock;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_PAYMENT_LINK;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAYMENT_ALREADY_COMPLETED;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.PAYMENT_NOT_FOUND;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.UNEXPECTED_FAILURE;
 
 @RestController
@@ -65,12 +68,14 @@ public class PaymentLinkController {
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
     @ApiResponse(responseCode = "400", description = "The payment link is invalid or expired",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Invalid link", value = INVALID_PAYMENT_LINK)))
     @PublicAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = PAYMENT_NOT_FOUND)
     @SecurityRequirements()
     @GetMapping("/{token}/status")
-    public ResponseEntity<PaymentLinkStatusDTO> getStatus(@PathVariable String token) {
+    public ResponseEntity<PaymentLinkStatusDTO> getStatus(
+            @Parameter(description = "Signed payment link token") @PathVariable String token) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(paymentLinkService.getStatus(token));
     }
 
@@ -82,12 +87,14 @@ public class PaymentLinkController {
             description = "Payment link resolved successfully")
     @ApiResponse(responseCode = "400", description = "The payment link is invalid or expired",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Invalid link", value = INVALID_PAYMENT_LINK)))
     @PublicAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = PAYMENT_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The payment can no longer be completed",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Already paid", value = PAYMENT_ALREADY_COMPLETED)))
     @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
     @SecurityRequirements()
     @PostMapping("/{token}/checkout")

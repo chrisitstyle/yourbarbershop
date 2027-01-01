@@ -18,7 +18,10 @@ import java.util.List;
 @Schema(name = "MonthlyAppointmentAvailability",
         requiredProperties = {"offerId", "month", "timeZone", "days"})
 public record MonthlyAppointmentAvailabilityResponse(
-        long offerId, String month, String timeZone, List<Day> days,
+        @Schema(description = "Selected service ID", example = "3") long offerId,
+        @Schema(description = "Salon month in yyyy-MM format", example = "2027-08") String month,
+        @Schema(description = "Salon time zone", example = "Europe/Warsaw") String timeZone,
+        @Schema(description = "All days of the month in chronological order") List<Day> days,
         @JsonInclude(JsonInclude.Include.NON_NULL) NextAvailability nextAvailability
 ) {
     /**
@@ -29,7 +32,14 @@ public record MonthlyAppointmentAvailabilityResponse(
      * @param availableStartCount number of available starts, including overlapping alternatives
      */
     @Schema(requiredProperties = {"date", "status", "availableStartCount"})
-    public record Day(LocalDate date, Status status, int availableStartCount) {}
+    public record Day(
+            @Schema(description = "Day in Europe/Warsaw", example = "2027-08-17") LocalDate date,
+            @Schema(description = "PAST: before today. CLOSED: salon closed. FULL: no start available. LIMITED: one or "
+                    + "two separate visits fit. AVAILABLE: at least three separate visits fit", example = "AVAILABLE")
+            Status status,
+            @Schema(description = "Number of available starts, including overlapping alternatives", example = "24")
+            int availableStartCount
+    ) {}
 
     /**
      * Result of an optional search that can extend beyond the displayed month.
@@ -40,7 +50,8 @@ public record MonthlyAppointmentAvailabilityResponse(
      */
     @Schema(requiredProperties = {"searchedFrom", "searchedThrough", "slot"})
     public record NextAvailability(
-            LocalDate searchedFrom, LocalDate searchedThrough,
+            @Schema(description = "First day searched, inclusive", example = "2027-08-10") LocalDate searchedFrom,
+            @Schema(description = "Last day searched, inclusive", example = "2027-11-07") LocalDate searchedThrough,
             @JsonInclude(JsonInclude.Include.ALWAYS) AppointmentStartResponse slot
     ) {}
 

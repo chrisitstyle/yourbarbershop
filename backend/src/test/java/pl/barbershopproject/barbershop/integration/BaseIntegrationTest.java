@@ -53,12 +53,15 @@ public abstract class BaseIntegrationTest extends BaseTestEnvironment {
     static {valkeyContainer.start();}
 
     /**
-     * Removes request counters and login code limits left by earlier tests. All test classes in one JVM share
-     * the Valkey container, and local clients share the address used in the counter keys.
+     * Removes request counters, login code limits and cached orders and offers left by earlier tests. Test data is
+     * inserted with SQL, which does not invalidate the cache. The order cache generation is kept.
+     *
+     * <p>All test classes in one JVM share the Valkey container, but run one after another. Each parallel test JVM
+     * starts its own container, so this never affects another running test.</p>
      */
     @BeforeEach
-    void resetRequestCounters(@Autowired StringRedisTemplate redis) {
-        for (String keyPattern : List.of("rate_limit:*", "auth:email-login-*")) {
+    void clearSharedValkeyEntries(@Autowired StringRedisTemplate redis) {
+        for (String keyPattern : List.of("rate_limit:*", "auth:email-login-*", "v2:orders::*", "v2:offers::*")) {
             redis.delete(redis.keys(keyPattern));
         }
     }

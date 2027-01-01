@@ -39,10 +39,11 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
         "version", "canReschedule", "restriction"
 })
 public record AppointmentCalendarDetailsResponse(
+        @Schema(description = "Order type and ID, separated by a colon", example = "order:42")
         String id,
-        CustomerType customerType,
+        @Schema(example = "REGISTERED") CustomerType customerType,
         AppointmentCalendarCustomerResponseDTO customer,
-        String timeZone,
+        @Schema(description = "Salon time zone", example = "Europe/Warsaw") String timeZone,
         @Schema(implementation = String.class,
                 description = "Visit start in Europe/Warsaw, without an offset",
                 example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
@@ -50,22 +51,25 @@ public record AppointmentCalendarDetailsResponse(
         LocalDateTime start,
         @Schema(implementation = String.class,
                 description = "End of service in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-17T15:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
         LocalDateTime end,
-        int durationMinutes,
-        int bufferMinutes,
-        String serviceName,
-        BigDecimal bookedPrice,
-        String currency,
-        OrderStatus appointmentStatus,
-        @Schema(description = "Payment method, or null when no payment exists", nullable = true)
+        @Schema(description = "Booked service duration in minutes", example = "30") int durationMinutes,
+        @Schema(description = "Time reserved after the service, in minutes", example = "15") int bufferMinutes,
+        @Schema(example = "Strzyżenie") String serviceName,
+        @Schema(description = "Service price at booking", example = "80.00") BigDecimal bookedPrice,
+        @Schema(example = "PLN") String currency,
+        @Schema(example = "NOWE") OrderStatus appointmentStatus,
+        @Schema(description = "Payment method, or null when no payment exists",
+                example = "KARTA_ONLINE", nullable = true)
         PaymentMethod paymentMethod,
-        @Schema(description = "Payment status, or null when no payment exists", nullable = true)
+        @Schema(description = "Payment status, or null when no payment exists",
+                example = "OCZEKUJE_NA_PLATNOSC", nullable = true)
         PaymentStatus paymentStatus,
-        long version,
-        boolean canReschedule,
-        @Schema(description = "Reason code preventing a move, or null if eligible", nullable = true)
+        @Schema(description = "Order version to send as expectedVersion", example = "0") long version,
+        @Schema(description = "Whether the appointment can be moved now", example = "false") boolean canReschedule,
+        @Schema(description = "Reason code preventing a move, or null if eligible",
+                example = "PAYMENT_NOT_ELIGIBLE", nullable = true)
         String restriction
 ) {
     /** Distinguishes orders whose numeric IDs may coincide. */

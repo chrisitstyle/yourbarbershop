@@ -17,37 +17,43 @@ import java.time.Instant;
         "recheckAvailable"
 })
 public record LatePaymentIncident(
-        long incidentId,
-        @Schema(nullable = true) Long paymentId,
-        String reservationId,
-        @Schema(allowableValues = {"ORDER", "GUEST_ORDER"}) EntityType reservationType,
-        @Schema(nullable = true) PaymentMethod paymentMethod,
-        @Schema(nullable = true) BigDecimal amount,
-        @Schema(nullable = true) String currency,
-        @Schema(nullable = true) String paymentIntentId,
-        Instant detectedAt,
-        @Schema(nullable = true) PaymentStatus paymentStatus,
-        @Schema(nullable = true) OrderStatus reservationStatus,
-        @Schema(nullable = true) Long refundId,
-        @Schema(nullable = true) RefundStatus refundStatus,
-        @Schema(nullable = true) String stripeRefundId,
+        @Schema(example = "12") long incidentId,
+        @Schema(example = "47", nullable = true) Long paymentId,
+        @Schema(description = "Order ID within its type", example = "18") String reservationId,
+        @Schema(allowableValues = {"ORDER", "GUEST_ORDER"}, example = "ORDER") EntityType reservationType,
+        @Schema(example = "KARTA_ONLINE", nullable = true) PaymentMethod paymentMethod,
+        @Schema(example = "80.00", nullable = true) BigDecimal amount,
+        @Schema(example = "PLN", nullable = true) String currency,
+        @Schema(example = "pi_123456789", nullable = true) String paymentIntentId,
+        @Schema(example = "2027-08-10T10:30:00Z") Instant detectedAt,
+        @Schema(example = "WYGASLA", nullable = true) PaymentStatus paymentStatus,
+        @Schema(example = "ANULOWANE", nullable = true) OrderStatus reservationStatus,
+        @Schema(description = "Null until a refund is requested", example = "9", nullable = true) Long refundId,
+        @Schema(description = "Null until a refund is requested", example = "FAILED", nullable = true)
+        RefundStatus refundStatus,
+        @Schema(description = "Null until Stripe assigns an ID", example = "re_123456789", nullable = true)
+        String stripeRefundId,
         @JsonIgnore boolean eligible,
-        @Schema(nullable = true) String reviewReason,
-        HandlingStatus handlingStatus
+        @Schema(description = "Null when no review is required", example = "lost_or_stolen_card", nullable = true)
+        String reviewReason,
+        @Schema(example = "NEEDS_REVIEW") HandlingStatus handlingStatus
 ) {
 
     public enum HandlingStatus { AWAITING_DECISION, INITIATED, PROCESSING, RESOLVED, NEEDS_REVIEW }
 
+    @Schema(description = "Whether a refund can be requested now", example = "false")
     public boolean isRefundAvailable() {
         return handlingStatus == HandlingStatus.AWAITING_DECISION;
     }
 
+    @Schema(description = "Whether the refund request can be repeated to check its outcome", example = "false")
     public boolean isRecheckAvailable() {
         return eligible && (refundStatus == null && reviewReason != null || refundStatus == RefundStatus.REQUESTED
                 || refundStatus == RefundStatus.SUBMITTING || refundStatus == RefundStatus.RECONCILIATION_REQUIRED);
     }
 
-    @Schema(nullable = true)
+    @Schema(description = "Reason why a refund cannot be requested, or null",
+            example = "lost_or_stolen_card", nullable = true)
     public String getUnavailableReason() {
         if (reviewReason != null) return reviewReason;
         if (refundStatus != null) return "REFUND_" + refundStatus.name();

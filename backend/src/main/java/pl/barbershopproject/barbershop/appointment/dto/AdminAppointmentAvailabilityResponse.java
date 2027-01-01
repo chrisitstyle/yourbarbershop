@@ -19,12 +19,14 @@ import java.util.List;
 @Schema(name = "AdminAvailability",
         requiredProperties = {"offerId", "date", "timeZone", "intervalMinutes", "closed", "slots", "nearest"})
 public record AdminAppointmentAvailabilityResponse(
-        @Schema(description = "Selected service ID, or null when checking individual units", nullable = true)
+        @Schema(description = "Selected service ID, or null when checking individual units",
+                example = "3", nullable = true)
         Long offerId,
-        LocalDate date,
-        String timeZone,
-        int intervalMinutes,
-        boolean closed,
+        @Schema(description = "Requested day in Europe/Warsaw", example = "2027-08-17") LocalDate date,
+        @Schema(description = "Salon time zone", example = "Europe/Warsaw") String timeZone,
+        @Schema(description = "Minutes between consecutive starts", example = "5") int intervalMinutes,
+        @Schema(description = "Whether the salon is closed on that day", example = "false") boolean closed,
+        @Schema(description = "All starts of the day, including unavailable ones")
         List<AppointmentSlotResponse> slots,
         @Schema(description = "First available start, or null if absent or not requested")
         AppointmentStartResponse nearest

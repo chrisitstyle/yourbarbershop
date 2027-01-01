@@ -23,16 +23,16 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
 @Schema(description = "Standardized API error response payload returned by GlobalExceptionHandler")
 public record ErrorDTO(
         @Schema(description = "User-friendly error message describing what went wrong, or null if the cause has no message",
-                types = {"string", "null"}, example = "Selected appointment slot is already taken")
+                types = {"string", "null"}, example = "Termin 2027-08-17T10:00 jest już zajęty")
         String message,
 
-        @Schema(description = "String representation of the HTTP status code", example = "BAD_REQUEST")
+        @Schema(description = "String representation of the HTTP status code", example = "CONFLICT")
         @JsonFormat(shape = JsonFormat.Shape.STRING)
         String status,
 
         @Schema(implementation = String.class,
                 description = "Time of the error in Europe/Warsaw, without an offset",
-                example = "2027-07-24T20:15:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-10T12:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         LocalDateTime timestamp,
         @Schema(description = """
                 Machine-readable error code, omitted for errors without one. New codes can be added. Known codes:

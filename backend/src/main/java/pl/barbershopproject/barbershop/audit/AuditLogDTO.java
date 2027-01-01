@@ -7,7 +7,8 @@ import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import java.time.OffsetDateTime;
 
 @Schema(description = "Audit log entry",
-        requiredProperties = {"id", "timestamp", "actorEmail", "action", "entityType", "entityId", "details"})
+        requiredProperties = {"id", "timestamp", "actorEmail", "action", "entityType", "entityId", "details"},
+        example = AuditLogDTO.EXAMPLE)
 public record AuditLogDTO(
 
         @Schema(description = "Unique audit log identifier", example = "1")
@@ -31,6 +32,13 @@ public record AuditLogDTO(
         String entityId,
 
         @Schema(description = "Change details as JSON encoded in a string, or null when unavailable. "
-                + "For example: {\"oldStatus\":\"NOWE\", \"newStatus\":\"ZREALIZOWANE\"}", nullable = true)
+                + "For example: {\"oldOrderStatus\":\"NOWE\", \"newStatus\":\"ZREALIZOWANE\"}", nullable = true)
         String details
-) {}
+) {
+    /** Covers the whole entry, because Swagger would turn an example of the details alone into an object. */
+    static final String EXAMPLE = """
+            {"id":1,"timestamp":"2027-07-27T20:15:30Z","actorEmail":"admin@barbershop.pl",\
+            "action":"ORDER_UPDATED","entityType":"ORDER","entityId":"42",\
+            "details":"{\\"oldOrderStatus\\":\\"NOWE\\",\\"newStatus\\":\\"ZREALIZOWANE\\",\
+            \\"visitDate\\":\\"2027-07-27T18:00\\"}"}""";
+}

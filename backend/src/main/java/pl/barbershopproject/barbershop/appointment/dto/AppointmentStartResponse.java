@@ -13,4 +13,7 @@ import java.time.LocalDate;
 @Schema(name = "Start", description = "Nearest available start, or null if none was found or requested",
         types = {"object", "null"},
         requiredProperties = {"date", "time"})
-public record AppointmentStartResponse(LocalDate date, String time) {}
+public record AppointmentStartResponse(
+        @Schema(description = "Day in Europe/Warsaw", example = "2027-08-17") LocalDate date,
+        @Schema(description = "Start in Europe/Warsaw in HH:mm format", example = "14:30") String time
+) {}

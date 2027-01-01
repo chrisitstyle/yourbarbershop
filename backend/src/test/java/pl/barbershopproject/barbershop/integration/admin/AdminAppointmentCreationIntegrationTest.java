@@ -329,17 +329,17 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
 
         assertThat(creation.at("/requestBody/content/application~1json/schema/$ref").asString())
                 .isEqualTo("#/components/schemas/AdminAppointmentCreationRequest");
-        assertThat(creation.at("/responses/201/content/*~1*/schema/$ref").asString())
+        assertThat(creation.at("/responses/201/content/application~1json/schema/$ref").asString())
                 .isEqualTo("#/components/schemas/CreatedAppointment");
 
         assertThat(customerSearch.at("/requestBody/content/application~1json/schema/$ref").asString())
                 .isEqualTo("#/components/schemas/CustomerSearch");
-        assertThat(customerSearch.at("/responses/200/content/*~1*/schema/items/$ref").asString())
+        assertThat(customerSearch.at("/responses/200/content/application~1json/schema/items/$ref").asString())
                 .isEqualTo("#/components/schemas/CustomerMatch");
 
         assertThat(move.at("/requestBody/content/application~1json/schema/$ref").asString())
                 .isEqualTo("#/components/schemas/Request");
-        assertThat(move.at("/responses/200/content/*~1*/schema/$ref").asString())
+        assertThat(move.at("/responses/200/content/application~1json/schema/$ref").asString())
                 .isEqualTo("#/components/schemas/Result");
 
         JsonNode request = schemas.path("Request");
@@ -755,7 +755,8 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
         assertThat(responseReference(paths, PATH + "/calendar"))
                 .isEqualTo("#/components/schemas/AppointmentCalendarResponse");
         assertThat(paths.path(PATH + "/calendar/search").at("/post/responses/200/content")
-                .path("*/*").at("/schema/$ref").asString()).isEqualTo("#/components/schemas/SearchResponse");
+                .path("application/json").at("/schema/$ref").asString())
+                .isEqualTo("#/components/schemas/SearchResponse");
         for (String schema : List.of("AppointmentCalendarResponse", "SearchResponse")) {
             JsonNode fields = schemas.path(schema).path("properties");
             assertThat(fields.at("/openingHours/additionalProperties/$ref").asString())
@@ -793,7 +794,8 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
     }
 
     private static String responseReference(JsonNode paths, String endpoint) {
-        return paths.path(endpoint).at("/get/responses/200/content").path("*/*").at("/schema/$ref").asString();
+        return paths.path(endpoint).at("/get/responses/200/content").path("application/json")
+                .at("/schema/$ref").asString();
     }
 
     @Test

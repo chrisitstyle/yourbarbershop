@@ -26,8 +26,12 @@ import pl.barbershopproject.barbershop.order.OrderCancellationService;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INACTIVE_GUEST_ORDER_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INACTIVE_ORDER_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_GUEST_ORDER_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_ORDER_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.REFUND_NOT_CONFIRMED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_OR_MISSING_PARAMETER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND_PROBLEM;
 
 /**
  * Exposes administrative reservation cancellation operations.
@@ -46,6 +50,23 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorRespons
 @SecurityRequirement(name = "bearerAuth")
 @AdministratorAccessDocumentation
 public class AdminOrderCancellationController {
+
+    private static final String ORDER_CANCELLED_WITHOUT_REFUND = """
+            {"reservationId":18,"reservationType":"REGISTERED","orderStatus":"ANULOWANE","refund":null}""";
+    private static final String ORDER_CANCELLED_AND_REFUNDED = """
+            {"reservationId":18,"reservationType":"REGISTERED","orderStatus":"ANULOWANE",\
+            "refund":{"refundId":9,"stripeRefundId":"re_123456789","status":"SUCCEEDED"}}""";
+    private static final String ORDER_CANCELLED_REFUND_PENDING = """
+            {"reservationId":18,"reservationType":"REGISTERED","orderStatus":"ANULOWANE",\
+            "refund":{"refundId":9,"stripeRefundId":"re_123456789","status":"PENDING"}}""";
+    private static final String GUEST_ORDER_CANCELLED_WITHOUT_REFUND = """
+            {"reservationId":42,"reservationType":"GUEST","orderStatus":"ANULOWANE","refund":null}""";
+    private static final String GUEST_ORDER_CANCELLED_AND_REFUNDED = """
+            {"reservationId":42,"reservationType":"GUEST","orderStatus":"ANULOWANE",\
+            "refund":{"refundId":9,"stripeRefundId":"re_123456789","status":"SUCCEEDED"}}""";
+    private static final String GUEST_ORDER_CANCELLED_REFUND_PENDING = """
+            {"reservationId":42,"reservationType":"GUEST","orderStatus":"ANULOWANE",\
+            "refund":{"refundId":9,"stripeRefundId":"re_123456789","status":"PENDING"}}""";
 
     private final OrderCancellationService orderCancellationService;
 
@@ -81,7 +102,11 @@ public class AdminOrderCancellationController {
                     + "status.",
             content = @Content(
                     mediaType = "application/json",
-                    schema = @Schema(implementation = AdminCancellationResponseDTO.class)))
+                    schema = @Schema(implementation = AdminCancellationResponseDTO.class),
+                    examples = {
+                            @ExampleObject(name = "No refund required", value = ORDER_CANCELLED_WITHOUT_REFUND),
+                            @ExampleObject(name = "Refund completed", value = ORDER_CANCELLED_AND_REFUNDED)
+                    }))
     @ApiResponse(
             responseCode = "202",
             description = "Reservation cancelled. The refund is "
@@ -89,9 +114,13 @@ public class AdminOrderCancellationController {
                     + "reconciliation.",
             content = @Content(
                     mediaType = "application/json",
-                    schema = @Schema(implementation = AdminCancellationResponseDTO.class)))
+                    schema = @Schema(implementation = AdminCancellationResponseDTO.class),
+                    examples = @ExampleObject(name = "Refund in progress", value = ORDER_CANCELLED_REFUND_PENDING)))
     @ApiResponse(responseCode = "400", ref = INVALID_OR_MISSING_PARAMETER)
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
+    @ApiResponse(responseCode = "404", description = "The requested resource does not exist",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Reservation not found", value = MISSING_ORDER_PROBLEM)))
     @ApiResponse(responseCode = "409", description = "The version is outdated or the refund is not allowed "
             + "(ErrorDTO), or the reservation or payment state does not allow cancellation (problem details)",
             content = {
@@ -99,16 +128,20 @@ public class AdminOrderCancellationController {
                     schema = @Schema(implementation = ErrorDTO.class),
                     examples = @ExampleObject(name = "APPOINTMENT_STALE", value = APPOINTMENT_STALE)),
                 @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                    schema = @Schema(implementation = ProblemDetail.class))
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Inactive reservation", value = INACTIVE_ORDER_PROBLEM))
             })
     @ApiResponse(responseCode = "502", description = "The refund outcome could not be recorded after a concurrent "
             + "change. A regular Stripe failure returns 202 instead",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Refund not confirmed", value = REFUND_NOT_CONFIRMED)))
     @PostMapping("/orders/{orderId}/cancel")
     public ResponseEntity<AdminCancellationResponseDTO> cancelRegisteredOrder(
             @Parameter(description = "Registered reservation identifier", required = true, example = "18")
             @PathVariable Long orderId,
+            @Parameter(description = "Version of the reservation read before the cancellation. "
+                    + "An outdated version returns 409", example = "0")
             @RequestParam long expectedVersion) {
         AdminCancellationResult cancellationResult = orderCancellationService.cancelRegisteredOrder(orderId, expectedVersion);
 
@@ -146,7 +179,11 @@ public class AdminOrderCancellationController {
                     + "reached a terminal status.",
             content = @Content(
                     mediaType = "application/json",
-                    schema = @Schema(implementation = AdminCancellationResponseDTO.class)))
+                    schema = @Schema(implementation = AdminCancellationResponseDTO.class),
+                    examples = {
+                            @ExampleObject(name = "No refund required", value = GUEST_ORDER_CANCELLED_WITHOUT_REFUND),
+                            @ExampleObject(name = "Refund completed", value = GUEST_ORDER_CANCELLED_AND_REFUNDED)
+                    }))
     @ApiResponse(
             responseCode = "202",
             description = "Guest reservation cancelled. "
@@ -154,9 +191,14 @@ public class AdminOrderCancellationController {
                     + "is still in progress.",
             content = @Content(
                     mediaType = "application/json",
-                    schema = @Schema(implementation = AdminCancellationResponseDTO.class)))
+                    schema = @Schema(implementation = AdminCancellationResponseDTO.class),
+                    examples = @ExampleObject(name = "Refund in progress",
+                            value = GUEST_ORDER_CANCELLED_REFUND_PENDING)))
     @ApiResponse(responseCode = "400", ref = INVALID_OR_MISSING_PARAMETER)
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
+    @ApiResponse(responseCode = "404", description = "The requested resource does not exist",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Reservation not found", value = MISSING_GUEST_ORDER_PROBLEM)))
     @ApiResponse(responseCode = "409", description = "The version is outdated or the refund is not allowed "
             + "(ErrorDTO), or the reservation or payment state does not allow cancellation (problem details)",
             content = {
@@ -164,17 +206,21 @@ public class AdminOrderCancellationController {
                     schema = @Schema(implementation = ErrorDTO.class),
                     examples = @ExampleObject(name = "APPOINTMENT_STALE", value = APPOINTMENT_STALE)),
                 @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                    schema = @Schema(implementation = ProblemDetail.class))
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Inactive reservation", value = INACTIVE_GUEST_ORDER_PROBLEM))
             })
     @ApiResponse(responseCode = "502", description = "The refund outcome could not be recorded after a concurrent "
             + "change. A regular Stripe failure returns 202 instead",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Refund not confirmed", value = REFUND_NOT_CONFIRMED)))
     @PostMapping("/guest-orders/{guestOrderId}/cancel")
     public ResponseEntity<AdminCancellationResponseDTO> cancelGuestOrder(
             @Parameter(description = "Guest reservation identifier", required = true, example = "42")
             @PathVariable Long guestOrderId,
-            @org.springframework.web.bind.annotation.RequestParam long expectedVersion) {
+            @Parameter(description = "Version of the reservation read before the cancellation. "
+                    + "An outdated version returns 409", example = "0")
+            @RequestParam long expectedVersion) {
         AdminCancellationResult cancellationResult = orderCancellationService.cancelGuestOrder(guestOrderId, expectedVersion);
 
         return createResponse(cancellationResult);

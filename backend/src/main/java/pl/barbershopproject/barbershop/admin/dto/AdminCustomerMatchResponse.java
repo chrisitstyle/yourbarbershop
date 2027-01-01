@@ -13,8 +13,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(name = "CustomerMatch",
         requiredProperties = {"id", "displayName", "maskedEmail", "canNotify"})
 public record AdminCustomerMatchResponse(
-        long id,
-        String displayName,
-        @Schema(nullable = true) String maskedEmail,
+        @Schema(description = "User account ID", example = "5") long id,
+        @Schema(example = "Jan Kowalski") String displayName,
+        @Schema(description = "Partially hidden email address, or null when unavailable",
+                example = "j•••@example.com", nullable = true)
+        String maskedEmail,
+        @Schema(description = "Whether an email address is available for notifications", example = "true")
         boolean canNotify
 ) {}

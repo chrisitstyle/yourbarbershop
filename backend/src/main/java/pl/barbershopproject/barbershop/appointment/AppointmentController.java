@@ -1,10 +1,13 @@
 package pl.barbershopproject.barbershop.appointment;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -23,11 +26,18 @@ import pl.barbershopproject.barbershop.validation.Violation;
 import java.time.LocalDate;
 import java.time.YearMonth;
 
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_OFFER_ID;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAST_AVAILABILITY_DATE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAST_AVAILABILITY_MONTH;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.OFFER_NOT_FOUND;
 
 /** Public, read-only previews for a selected service in the salon time zone. */
 @RestController
 @RequiredArgsConstructor
+@Tag(name = "Appointment Availability",
+        description = "Public preview of days and times available for a selected service")
 public class AppointmentController {
 
     private final AppointmentAvailabilityService availabilityService;
@@ -50,14 +60,25 @@ public class AppointmentController {
             + "read or the date is in the past or beyond December 31 of next year in Europe/Warsaw (ErrorDTO), or "
             + "a required parameter is missing (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class})))
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Value out of range", value = INVALID_OFFER_ID),
+                            @ExampleObject(name = "Past month", value = PAST_AVAILABILITY_MONTH),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "Missing parameter", value = STANDARD_BAD_REQUEST)
+                    }))
     @PublicAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
     @SecurityRequirements()
     @GetMapping("/appointments/availability/monthly")
     public MonthlyAppointmentAvailabilityResponse monthlyAvailability(
+            @Parameter(description = "ID of the service to book", example = "3")
             @RequestParam @Positive long offerId,
+            @Parameter(description = "Salon month in yyyy-MM format, from the current month to December of next year",
+                    example = "2027-08")
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
+            @Parameter(description = "Also find the nearest available start within 90 days including today. "
+                    + "Allowed only for the current month")
             @RequestParam(defaultValue = "false") boolean includeNext) {
         return availabilityService.monthlyAvailability(offerId, month, includeNext);
     }
@@ -79,13 +100,22 @@ public class AppointmentController {
             + "read or the date is in the past or beyond December 31 of next year in Europe/Warsaw (ErrorDTO), or "
             + "a required parameter is missing (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class})))
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Value out of range", value = INVALID_OFFER_ID),
+                            @ExampleObject(name = "Past date", value = PAST_AVAILABILITY_DATE),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "Missing parameter", value = STANDARD_BAD_REQUEST)
+                    }))
     @PublicAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
     @SecurityRequirements()
     @GetMapping("/appointments/availability")
     public AppointmentAvailabilityResponse availability(
+            @Parameter(description = "ID of the service to book", example = "3")
             @RequestParam @Positive long offerId,
+            @Parameter(description = "Day in Europe/Warsaw, from today to December 31 of next year",
+                    example = "2027-08-17")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return availabilityService.availability(offerId, date);
     }

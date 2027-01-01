@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
@@ -36,14 +37,26 @@ import pl.barbershopproject.barbershop.validation.Violation;
 import java.time.LocalDate;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_NOT_FUTURE_OR_PLANNED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_APPOINTMENT_ID;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_IDEMPOTENCY_KEY;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_RESCHEDULING_RANGE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAYMENT_NOT_ELIGIBLE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNAVAILABLE_START;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNCHANGED_START;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.APPOINTMENT_NOT_FOUND;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 
 /** HTTP endpoints for previewing and applying administrator appointment moves. */
 @RestController
 @RequiredArgsConstructor
+@Tag(name = "Admin Appointment Rescheduling",
+        description = "Moving appointments to another time by administrators")
 @RequestMapping("/admin/appointments/{type:order|guest-order}/{id}/reschedule")
 @AdministratorAccessDocumentation
 class AdminReschedulingController {
@@ -70,18 +83,34 @@ class AdminReschedulingController {
     @ApiResponse(responseCode = "400", description = "An ID is out of range (list of violations), or a parameter "
             + "cannot be read or a day is beyond December 31 of next year in Europe/Warsaw (ErrorDTO)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class})))
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class}),
+                    examples = {
+                            @ExampleObject(name = "ID out of range", value = INVALID_APPOINTMENT_ID),
+                            @ExampleObject(name = "Invalid range", value = INVALID_RESCHEDULING_RANGE),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON)
+                    }))
+    @ApiResponse(responseCode = "404", ref = APPOINTMENT_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment cannot be moved",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = {
+                            @ExampleObject(name = "APPOINTMENT_NOT_FUTURE_OR_PLANNED",
+                                    value = APPOINTMENT_NOT_FUTURE_OR_PLANNED),
+                            @ExampleObject(name = "PAYMENT_NOT_ELIGIBLE", value = PAYMENT_NOT_ELIGIBLE)
+                    }))
     @GetMapping("/availability")
     public ResponseEntity<AppointmentMoveAvailabilityResponse> availability(
+            @Parameter(description = "Order type: order for registered customers or guest-order for guests",
+                    example = "order")
             @PathVariable String type,
-            @PathVariable @Positive long id,
+            @Parameter(description = "Order ID within the given type", example = "42") @PathVariable @Positive long id,
+            @Parameter(description = "Single day in Europe/Warsaw. Use either date or both from and to")
             @RequestParam(required = false) LocalDate date,
+            @Parameter(description = "First day of the range in Europe/Warsaw, inclusive. Requires to")
             @RequestParam(required = false) LocalDate from,
+            @Parameter(description = "Day after the range, exclusive, at most 42 days after from. Requires from")
             @RequestParam(required = false) LocalDate to,
+            @Parameter(description = "Also find the nearest available start within 90 days of the first day")
             @RequestParam(defaultValue = "false") boolean includeNext
     ) {
         if (date != null) {
@@ -121,7 +150,14 @@ class AdminReschedulingController {
             + "start or one in the past, outside opening hours or beyond December 31 of next year in "
             + "Europe/Warsaw (ErrorDTO), or a missing key or malformed JSON (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class})))
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid key", value = INVALID_IDEMPOTENCY_KEY),
+                            @ExampleObject(name = "Unchanged start", value = UNCHANGED_START),
+                            @ExampleObject(name = "Unavailable start", value = UNAVAILABLE_START),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "Missing key or malformed JSON", value = STANDARD_BAD_REQUEST)
+                    }))
     @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the version is outdated, the "
             + "appointment cannot be moved, or the key belongs to another request",
@@ -130,12 +166,17 @@ class AdminReschedulingController {
                     examples = {
                             @ExampleObject(name = "APPOINTMENT_SLOT_TAKEN", value = APPOINTMENT_SLOT_TAKEN),
                             @ExampleObject(name = "APPOINTMENT_STALE", value = APPOINTMENT_STALE),
+                            @ExampleObject(name = "APPOINTMENT_NOT_FUTURE_OR_PLANNED",
+                                    value = APPOINTMENT_NOT_FUTURE_OR_PLANNED),
+                            @ExampleObject(name = "PAYMENT_NOT_ELIGIBLE", value = PAYMENT_NOT_ELIGIBLE),
                             @ExampleObject(name = "IDEMPOTENCY_KEY_CONFLICT", value = IDEMPOTENCY_KEY_CONFLICT)
                     }))
     @PostMapping
     public ResponseEntity<AdminReschedulingResponse> move(
+            @Parameter(description = "Order type: order for registered customers or guest-order for guests",
+                    example = "order")
             @PathVariable String type,
-            @PathVariable @Positive long id,
+            @Parameter(description = "Order ID within the given type", example = "42") @PathVariable @Positive long id,
             @Valid @RequestBody AdminReschedulingRequest request,
             @Parameter(description = "Nonblank key of up to 255 characters. Repeat it only to retry the same request. "
                     + "Keys are case-insensitive. Prefer a new UUID for each move",

@@ -10,4 +10,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 @Schema(requiredProperties = {"checkoutUrl"})
 public record PaymentLinkCheckoutResponseDTO(
+        @Schema(description = "Stripe Checkout URL",
+                example = "https://checkout.stripe.com/c/pay/cs_test_a1b2c3d4e5")
         String checkoutUrl) { }

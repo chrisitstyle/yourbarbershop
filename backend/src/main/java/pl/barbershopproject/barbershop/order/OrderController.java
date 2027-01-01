@@ -45,17 +45,25 @@ import java.util.Locale;
 
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_IDEMPOTENCY_KEY;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_VISIT_DATE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.ONLINE_PAYMENT_UNAVAILABLE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAID_ORDER_DELETION;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNAVAILABLE_START;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNKNOWN_ORDER_STATUS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.AUTHENTICATION_REQUIRED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.CHECKOUT_FAILURE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.OFFER_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.ORDER_NOT_FOUND;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/orders")
-@Tag(name = "Orders (Logged In)", description = "Management of orders/reservations associated with user accounts")
+@Tag(name = "Orders (Logged In)", description = "Booking by signed-in customers and administration of their orders")
 class OrderController {
 
     private final OrderService orderService;
@@ -83,9 +91,15 @@ class OrderController {
             + "(ErrorDTO), or a missing key or malformed JSON (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
-                    examples = @ExampleObject(name = "ONLINE_PAYMENT_UNAVAILABLE", value = ONLINE_PAYMENT_UNAVAILABLE)))
+                    examples = {
+                            @ExampleObject(name = "Invalid key", value = INVALID_IDEMPOTENCY_KEY),
+                            @ExampleObject(name = "Unavailable start", value = UNAVAILABLE_START),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "ONLINE_PAYMENT_UNAVAILABLE", value = ONLINE_PAYMENT_UNAVAILABLE),
+                            @ExampleObject(name = "Missing key", value = STANDARD_BAD_REQUEST)
+                    }))
     @ApiResponse(responseCode = "401", ref = AUTHENTICATION_REQUIRED)
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the key belongs to another "
             + "request, or the replayed payment is unavailable",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -125,11 +139,15 @@ class OrderController {
     @Operation(summary = "Get all orders",
             description = "Filters orders by status, ignoring case. Omit the filter or leave it empty to list all orders.")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved list of orders")
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "The status is unknown",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Unknown status", value = UNKNOWN_ORDER_STATUS)))
     @AdministratorAccessDocumentation
     @GetMapping
     public List<OrderDTO> getAllOrders(
-            @Parameter(description = "Optional order status filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
+            @Parameter(description = "Order status: NOWE, ZREALIZOWANE or ANULOWANE, in any letter case. "
+                    + "Omitted or empty lists all orders")
             @RequestParam(required = false) String orderStatus
     ) {
         if (orderStatus == null || orderStatus.isEmpty()) {
@@ -156,9 +174,10 @@ class OrderController {
     @ApiResponse(responseCode = "200", description = "Successfully retrieved order details")
     @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
     @AdministratorAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = ORDER_NOT_FOUND)
     @GetMapping("/{idOrder}")
-    public OrderDTO getSingleOrder(@PathVariable Long idOrder) {
+    public OrderDTO getSingleOrder(
+            @Parameter(description = "Registered order ID", example = "10") @PathVariable Long idOrder) {
         return orderQueryService.getSingleOrder(idOrder);
     }
 
@@ -169,9 +188,14 @@ class OrderController {
             + "December 31 of next year in Europe/Warsaw or another rejected value (ErrorDTO), or malformed JSON "
             + "(StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class})))
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid fields", value = MISSING_VISIT_DATE),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
+                    }))
     @AdministratorAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = ORDER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the version is outdated, or "
             + "the current order or payment state does not allow the change",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -183,7 +207,7 @@ class OrderController {
     @PutMapping("/{idOrder}")
     public OrderDTO updateOrder(
             @Valid @RequestBody OrderUpdatedRequestDTO updatedOrder,
-            @PathVariable Long idOrder
+            @Parameter(description = "Registered order ID", example = "10") @PathVariable Long idOrder
     ) {
         return orderService.updateOrder(updatedOrder, idOrder);
     }
@@ -192,14 +216,16 @@ class OrderController {
     @ApiResponse(responseCode = "204", description = "Order successfully deleted")
     @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
     @AdministratorAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = ORDER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "Only unpaid reservations with payment in the salon can be "
             + "deleted",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Paid or online order", value = PAID_ORDER_DELETION)))
     @DeleteMapping("/{idOrder}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteOrderById(@PathVariable Long idOrder) {
+    public void deleteOrderById(
+            @Parameter(description = "Registered order ID", example = "10") @PathVariable Long idOrder) {
         orderService.deleteOrderById(idOrder);
     }
 }

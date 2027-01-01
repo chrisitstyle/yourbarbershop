@@ -25,11 +25,11 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
                 "timeZone", "intervalMinutes", "durationMinutes", "bufferMinutes", "version", "starts", "nearest"
         })
 public record AppointmentMoveAvailabilityResponse(
-        String timeZone,
-        int intervalMinutes,
-        int durationMinutes,
-        int bufferMinutes,
-        long version,
+        @Schema(description = "Salon time zone", example = "Europe/Warsaw") String timeZone,
+        @Schema(description = "Minutes between consecutive starts", example = "5") int intervalMinutes,
+        @Schema(description = "Booked service duration in minutes", example = "30") int durationMinutes,
+        @Schema(description = "Time reserved after the service, in minutes", example = "15") int bufferMinutes,
+        @Schema(description = "Order version to send as expectedVersion", example = "0") long version,
         @ArraySchema(schema = @Schema(implementation = String.class,
                 description = "Available start in Europe/Warsaw, without an offset",
                 example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN))

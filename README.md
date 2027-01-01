@@ -364,6 +364,40 @@ How it works:
 
 The OTP flow also includes request cooldowns and verification attempt limits to reduce abuse. The request endpoint returns a generic success message so it does not reveal whether an email address exists in the database.
 
+These limits apply to an email address:
+
+- A code is valid for 10 minutes and works once. A new code replaces the previous one and resets its attempt count.
+- After a request, further requests for the same address within 60 seconds send no code. The response is the same generic message.
+- A code allows five verification attempts. The sixth removes the code. Every failed verification returns the same HTTP 401.
+
+Separately, the backend limits HTTP requests per client address and path, whatever email address they contain:
+
+| Endpoint | Limit |
+| --- | --- |
+| `POST /register` | 3 per hour |
+| `POST /login` | 5 per 5 minutes |
+| `POST /login/email-code/request` | 3 per 15 minutes |
+| `POST /login/email-code/verify` | 5 per 15 minutes |
+| `POST /forgot-password` | 3 per 15 minutes |
+| `POST /reset-password` | 5 per 15 minutes |
+
+Successful requests count too. A request over the limit returns HTTP 429 with a `text/plain` message and the remaining time in seconds in the `Retry-After` header.
+
+### Swagger UI
+
+When springdoc is enabled, as in `dev`, Swagger UI is available at `/swagger-ui.html` and the OpenAPI document at `/v3/api-docs`, for example at `http://localhost:8080/swagger-ui.html`. Both are disabled in `prod`.
+
+Swagger UI sends requests from its own origin. The sign-in and session endpoints listed in [Browser authentication and CSRF](#browser-authentication-and-csrf) accept them only when that origin is the trusted one for the active profile. Otherwise they return HTTP 403. With the default `dev` settings the trusted origin is the frontend at `http://localhost:3000`, so Swagger UI served by the backend on port 8080 cannot sign in. In that case, get an access token with a client that sends the trusted `Origin`:
+
+```bash
+curl -X POST http://localhost:8080/login \
+  -H 'Origin: http://localhost:3000' \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"<email>","password":"<password>"}'
+```
+
+Select **Authorize** in Swagger UI and paste the `accessToken` value without the `Bearer` prefix. Requests sent from Swagger UI change real data in the configured database.
+
 ### Administrator email
 
 ADMIN users can submit one plain-text message synchronously through `POST /send-email`.
@@ -390,6 +424,8 @@ Keep SMTP protocol debugging and verbose request logging disabled when handling 
 ### Order list queries and regression tests
 
 The administrator endpoints `GET /orders` and `GET /guestorders` return unpaged arrays. Both the full lists and the optional `orderStatus` filters fetch their to-one associations in one query. A left fetch join includes orders without a payment and prevents Hibernate from looking up each inverse one-to-one association separately. The response still uses the name and price captured in `BookedOffer`. Open Session in View remains disabled.
+
+An omitted or empty `orderStatus` returns all orders. `GET /orders` ignores the letter case of the status, so `nowe` and `NOWE` are equivalent. `GET /guestorders` accepts only the exact value, such as `NOWE`. Both return HTTP 400 for an unknown status.
 
 Run the regression tests from `backend` with JDK 25 and Docker available.
 
@@ -555,9 +591,13 @@ than standard order update requests.
 **Administrator endpoints:**
 
 ```http
-POST /admin/orders/{orderId}/cancel
-POST /admin/guest-orders/{guestOrderId}/cancel
+POST /admin/orders/{orderId}/cancel?expectedVersion={version}
+POST /admin/guest-orders/{guestOrderId}/cancel?expectedVersion={version}
 ```
+
+`expectedVersion` is the version of the reservation shown to the administrator.
+A missing value returns HTTP 400. An outdated one returns HTTP 409 with
+`code: APPOINTMENT_STALE` and changes nothing.
 
 **Cancellation behavior:**
 
@@ -1090,7 +1130,9 @@ V15 contains only schema changes. It adds timing columns with 30/0 defaults and 
 for both ranges and steps. A fresh database using only versioned migrations starts with an empty catalogue.
 Appointment locks cover the half-open interval `[start, start + duration + buffer)` in five-minute units.
 A unique time index prevents overlapping bookings across registered and guest orders. Each unit has exactly
-one owner; foreign keys cascade deletion, including when a user is deleted. Order creation persists the
+one owner; foreign keys cascade deletion when an order is deleted. The database would also cascade from a user,
+but `DELETE /users/{idUser}` returns HTTP 409 for a user with any order or password reset token, and HTTP 403 for
+the administrator's own account. Order creation persists the
 owner before its units in the same transaction. Updates retain common units, claim additions in ascending
 order and release obsolete units. A conflict rolls back the complete transaction. Status-only changes do
 not revalidate historical dates. Payment/order/slot lock ordering is preserved. MySQL deadlock victims
@@ -1106,12 +1148,44 @@ Public and administrator availability use the same booking horizon. An out-of-ra
 and `available`. All starts within opening hours are listed; elapsed, occupied and overrunning intervals
 are unavailable. Closed days return an empty list. Invalid parameters or past dates return 400, an
 unknown offer 404. One offer lookup and one covering indexed range scan suffice for an open day,
-regardless of occupancy. Reservation details and buffer length are absent from this response.
+regardless of occupancy. Tests verify this query plan on MySQL 8.0. Reservation details and buffer length are
+absent from this response.
+
+`GET /appointments/availability/monthly?offerId=3&month=YYYY-MM` is also public. It returns every day of the
+month with `availableStartCount` and a `status`:
+
+| Status | Meaning |
+| --- | --- |
+| `PAST` | The day is before today |
+| `CLOSED` | The salon is closed |
+| `FULL` | No start is available |
+| `LIMITED` | One or two separate visits fit |
+| `AVAILABLE` | At least three separate visits fit |
+
+`availableStartCount` counts all available starts, including overlapping alternatives, so it can exceed the
+number of visits that fit. Optional `includeNext=true` adds `nextAvailability` with the nearest available start
+within 90 days including today. It is accepted only for the current salon month. A past month, a month beyond
+the booking horizon or `includeNext` for another month returns 400.
 
 New booking writes independently validate a future quarter-hour start and the complete occupied interval.
 `POST /orders` and `POST /guestorders` retain their existing request and idempotency contracts.
 Slot uniqueness conflicts return HTTP 409 with `code: APPOINTMENT_SLOT_TAKEN`; unrelated integrity
-failures are not relabeled as slot conflicts. The frontend selection flow remains a separate stage.
+failures are not relabeled as slot conflicts.
+
+### Idempotency of bookings and moves
+
+These operations require an `Idempotency-Key` header. Keys do not expire, ignore letter case and are separate for
+each operation. Repeating a request with the same key and data has a different result for each operation:
+
+| Operation | Result of a repeated request | Key after a rejected request |
+| --- | --- | --- |
+| `POST /orders`, `POST /guestorders` | 201 with the original order ID and checkout URL. An unfinished online checkout is resumed. 409 if the online payment can no longer be completed | Free if the booking was rejected before it was saved |
+| `POST /admin/appointments` | 201 with the current state of the booking, including later moves or cancellation. 404 if it was deleted | Bound to the submitted data |
+| `POST /admin/appointments/{type}/{id}/reschedule` | 200 with the original result, even if the appointment has changed since | Bound to the submitted data |
+
+The same key with different data returns 409. So does the same key sent by another user, except for guest
+bookings, which have no user. After an uncertain result, such as a timeout or HTTP 500, retry with the same key
+and data. To change the data after a rejected administrator request, use a new key.
 
 ### V16 migration and recovery
 

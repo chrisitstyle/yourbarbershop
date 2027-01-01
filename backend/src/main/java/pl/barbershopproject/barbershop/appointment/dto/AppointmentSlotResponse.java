@@ -10,4 +10,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 @Schema(name = "Slot",
         requiredProperties = {"time", "available"})
-public record AppointmentSlotResponse(String time, boolean available) {}
+public record AppointmentSlotResponse(
+        @Schema(description = "Start in Europe/Warsaw in HH:mm format", example = "14:30") String time,
+        @Schema(description = "Whether the selected service fits at this start", example = "true") boolean available
+) {}

@@ -69,6 +69,8 @@ public record GuestOrderUpdateRequestDTO(
                 example = "ZREALIZOWANE", nullable = true)
         OrderStatus orderStatus,
 
+        @Schema(description = "Version of the order read before the change. An outdated version returns 409",
+                example = "0")
         @NotNull Long expectedVersion
 ) {
 }

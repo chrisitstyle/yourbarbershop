@@ -18,6 +18,10 @@ import java.util.List;
 @Schema(name = "AppointmentAvailability",
         requiredProperties = {"offerId", "date", "timeZone", "intervalMinutes", "closed", "slots"})
 public record AppointmentAvailabilityResponse(
-        long offerId, LocalDate date, String timeZone, int intervalMinutes,
-        boolean closed, List<AppointmentSlotResponse> slots
+        @Schema(description = "Selected service ID", example = "3") long offerId,
+        @Schema(description = "Requested day in Europe/Warsaw", example = "2027-08-17") LocalDate date,
+        @Schema(description = "Salon time zone", example = "Europe/Warsaw") String timeZone,
+        @Schema(description = "Minutes between consecutive starts", example = "15") int intervalMinutes,
+        @Schema(description = "Whether the salon is closed on that day", example = "false") boolean closed,
+        @Schema(description = "All starts of the day, including unavailable ones") List<AppointmentSlotResponse> slots
 ) {}

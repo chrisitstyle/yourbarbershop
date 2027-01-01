@@ -665,7 +665,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
         assertThat(verification.at(requestSchema).asString()).isEqualTo("#/components/schemas/Session");
         assertThat(confirmation.at(requestSchema).asString()).isEqualTo("#/components/schemas/AbsenceEvidence");
 
-        String responseSchema = "/get/responses/200/content/*~1*/schema";
+        String responseSchema = "/get/responses/200/content/application~1json/schema";
 
         assertThat(paths.path(INCIDENTS).at(responseSchema + "/items/$ref").asString())
                 .isEqualTo("#/components/schemas/CheckoutIncident");

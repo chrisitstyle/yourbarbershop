@@ -32,7 +32,9 @@ public record BookedOfferDTO(
 
         @Schema(description = "Booked offer price", example = "80.00")
         BigDecimal cost,
+        @Schema(description = "Booked service duration in minutes", example = "30")
         int durationMinutes,
+        @Schema(description = "Booked time reserved after the service, in minutes", example = "15")
         int bufferMinutes
 
 ) implements Serializable {
@@ -43,6 +45,7 @@ public record BookedOfferDTO(
     }
 
     /** Returns the time occupied by this booking, including the technical buffer. */
+    @Schema(description = "Total reserved time in minutes", example = "45")
     public int getTotalMinutes() {
         return durationMinutes + bufferMinutes;
     }

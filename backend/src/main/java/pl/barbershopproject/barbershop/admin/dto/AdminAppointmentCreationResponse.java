@@ -33,6 +33,7 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
                 "paymentMethod", "paymentStatus"
         })
 public record AdminAppointmentCreationResponse(
+        @Schema(description = "Order type and ID, separated by a colon", example = "order:42")
         String id,
         @Schema(implementation = String.class,
                 description = "Visit start in Europe/Warsaw, without an offset",
@@ -41,18 +42,18 @@ public record AdminAppointmentCreationResponse(
         LocalDateTime start,
         @Schema(implementation = String.class,
                 description = "End of service in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-17T15:00:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
         LocalDateTime end,
         @Schema(implementation = String.class,
                 description = "End of the reserved time in Europe/Warsaw, without an offset",
-                example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
+                example = "2027-08-17T15:15:00", pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         @JsonFormat(pattern = "uuuu-MM-dd'T'HH:mm:ss")
         LocalDateTime blockedUntil,
-        String serviceName,
-        BigDecimal bookedPrice,
-        String currency,
-        OrderStatus appointmentStatus,
-        PaymentMethod paymentMethod,
-        PaymentStatus paymentStatus
+        @Schema(example = "Strzyżenie") String serviceName,
+        @Schema(description = "Service price at booking", example = "80.00") BigDecimal bookedPrice,
+        @Schema(example = "PLN") String currency,
+        @Schema(example = "NOWE") OrderStatus appointmentStatus,
+        @Schema(example = "GOTOWKA") PaymentMethod paymentMethod,
+        @Schema(example = "NIE_WYMAGANA") PaymentStatus paymentStatus
 ) {}

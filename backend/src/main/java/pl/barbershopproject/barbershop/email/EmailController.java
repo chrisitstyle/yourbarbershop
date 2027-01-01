@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.email;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,10 +19,15 @@ import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.email.dto.EmailMessageRequestDTO;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
 
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BLOCKED_RECIPIENT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.EMAIL_NOT_CONFIRMED;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_EMAIL_RECIPIENT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+
 /** Accepts manual plain-text email requests from administrators. */
 @RequiredArgsConstructor
 @RestController
-@Tag(name = "Email", description = "Endpoints for sending email notifications and messages")
+@Tag(name = "Email", description = "Messages sent manually by administrators")
 public class EmailController {
 
     private final EmailSenderService emailSenderService;
@@ -38,11 +44,17 @@ public class EmailController {
     @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), a blocked recipient "
             + "(ErrorDTO), or malformed JSON (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class})))
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid fields", value = INVALID_EMAIL_RECIPIENT),
+                            @ExampleObject(name = "Blocked recipient", value = BLOCKED_RECIPIENT),
+                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
+                    }))
     @AdministratorAccessDocumentation
     @ApiResponse(responseCode = "502", description = "The mail transport did not confirm submission",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Not confirmed", value = EMAIL_NOT_CONFIRMED)))
     @PostMapping("/send-email")
     public ResponseEntity<Void> sendEmail(@Valid @RequestBody EmailMessageRequestDTO request) {
         emailSenderService.sendAdminEmail(request.to(), request.subject(), request.message());

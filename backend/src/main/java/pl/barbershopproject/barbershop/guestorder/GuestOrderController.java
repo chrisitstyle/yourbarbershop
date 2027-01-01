@@ -45,16 +45,24 @@ import java.util.List;
 
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_STALE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_IDEMPOTENCY_KEY;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_VISIT_DATE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.ONLINE_PAYMENT_UNAVAILABLE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAID_ORDER_DELETION;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.REMOVED_GUEST_EMAIL;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNAVAILABLE_START;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.CHECKOUT_FAILURE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.GUEST_ORDER_NOT_FOUND;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.OFFER_NOT_FOUND;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/guestorders")
-@Tag(name = "Guest Orders", description = "Management of orders and reservations created by unauthenticated guest users")
+@Tag(name = "Guest Orders", description = "Booking without an account and administration of guest orders")
 public class GuestOrderController {
 
     private final GuestOrderService guestOrderService;
@@ -82,9 +90,15 @@ public class GuestOrderController {
             + "(ErrorDTO), or a missing key or malformed JSON (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
-                    examples = @ExampleObject(name = "ONLINE_PAYMENT_UNAVAILABLE", value = ONLINE_PAYMENT_UNAVAILABLE)))
+                    examples = {
+                            @ExampleObject(name = "Invalid key", value = INVALID_IDEMPOTENCY_KEY),
+                            @ExampleObject(name = "Unavailable start", value = UNAVAILABLE_START),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "ONLINE_PAYMENT_UNAVAILABLE", value = ONLINE_PAYMENT_UNAVAILABLE),
+                            @ExampleObject(name = "Missing key", value = STANDARD_BAD_REQUEST)
+                    }))
     @PublicAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the key belongs to another "
             + "request, or the replayed payment is unavailable",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -129,7 +143,7 @@ public class GuestOrderController {
     @AdministratorAccessDocumentation
     @GetMapping
     public List<GuestOrderDTO> getAllGuestOrders(
-            @Parameter(description = "Optional order status filter, e.g., 'NOWE', 'ZREALIZOWANE', 'ANULOWANE'")
+            @Parameter(description = "Order status, matched exactly. Omitted or empty lists all guest orders")
             @RequestParam(required = false) OrderStatus orderStatus
     ) {
         return orderStatus != null
@@ -142,9 +156,10 @@ public class GuestOrderController {
     @ApiResponse(responseCode = "200", description = "Successfully retrieved guest order details")
     @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
     @AdministratorAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = GUEST_ORDER_NOT_FOUND)
     @GetMapping("/{idGuestOrder}")
-    public GuestOrderDTO getGuestOrder(@PathVariable Long idGuestOrder) {
+    public GuestOrderDTO getGuestOrder(
+            @Parameter(description = "Guest order ID", example = "42") @PathVariable Long idGuestOrder) {
         return guestOrderService.getGuestOrder(idGuestOrder);
     }
 
@@ -156,9 +171,15 @@ public class GuestOrderController {
             + "December 31 of next year in Europe/Warsaw or another rejected value (ErrorDTO), or malformed JSON "
             + "(StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class})))
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid fields", value = MISSING_VISIT_DATE),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "Removed email", value = REMOVED_GUEST_EMAIL),
+                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
+                    }))
     @AdministratorAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = GUEST_ORDER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the version is outdated, or "
             + "the current order or payment state does not allow the change",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -170,7 +191,7 @@ public class GuestOrderController {
     @PutMapping("/{idGuestOrder}")
     public GuestOrderDTO updateGuestOrder(
             @Valid @RequestBody GuestOrderUpdateRequestDTO updatedGuestOrder,
-            @PathVariable Long idGuestOrder
+            @Parameter(description = "Guest order ID", example = "42") @PathVariable Long idGuestOrder
     ) {
         return guestOrderService.updateGuestOrder(updatedGuestOrder, idGuestOrder);
     }
@@ -180,14 +201,16 @@ public class GuestOrderController {
     @ApiResponse(responseCode = "204", description = "Guest order successfully deleted")
     @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
     @AdministratorAccessDocumentation
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = GUEST_ORDER_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "Only unpaid reservations with payment in the salon can be "
             + "deleted",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = ErrorDTO.class)))
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = @ExampleObject(name = "Paid or online order", value = PAID_ORDER_DELETION)))
     @DeleteMapping("/{idGuestOrder}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteGuestOrderById(@PathVariable Long idGuestOrder) {
+    public void deleteGuestOrderById(
+            @Parameter(description = "Guest order ID", example = "42") @PathVariable Long idGuestOrder) {
         guestOrderService.deleteGuestOrderById(idGuestOrder);
     }
 }

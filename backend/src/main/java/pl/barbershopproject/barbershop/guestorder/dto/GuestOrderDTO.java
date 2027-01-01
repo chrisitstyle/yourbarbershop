@@ -56,6 +56,7 @@ public record GuestOrderDTO(
         @Schema(description = "Payment status, or null when no payment exists",
                 example = "OPLACONA", nullable = true)
         PaymentStatus paymentStatus,
+        @Schema(description = "Order version. Send it as expectedVersion when changing the order", example = "0")
         long version
 ) {
 }

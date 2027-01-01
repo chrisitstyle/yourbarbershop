@@ -8,11 +8,13 @@ import java.time.Instant;
 
 @Schema(requiredProperties = {"holdUntil", "serverTime", "paymentStatus", "orderStatus", "underReview"})
 public record PaymentLinkStatusDTO(
-        @Schema(description = "Payment deadline, or null when no hold is recorded", nullable = true)
+        @Schema(description = "Payment deadline, or null when no hold is recorded",
+                example = "2027-08-10T10:15:00Z", nullable = true)
         Instant holdUntil,
-        Instant serverTime,
-        PaymentStatus paymentStatus,
-        OrderStatus orderStatus,
+        @Schema(example = "2027-08-10T10:00:00Z") Instant serverTime,
+        @Schema(example = "OCZEKUJE_NA_PLATNOSC") PaymentStatus paymentStatus,
+        @Schema(example = "NOWE") OrderStatus orderStatus,
+        @Schema(description = "Whether the payment outcome is being verified", example = "false")
         boolean underReview
 ) {
 }

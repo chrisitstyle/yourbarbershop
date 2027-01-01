@@ -11,6 +11,6 @@ import jakarta.validation.constraints.Size;
  */
 @Schema(name = "AbsenceEvidence")
 public record AdminCheckoutAbsenceConfirmationRequestDTO(
-        @Schema(description = "Nonblank support case reference", pattern = ".*\\S.*")
+        @Schema(description = "Nonblank support case reference", example = "sco_123456789", pattern = ".*\\S.*")
         @NotBlank @Size(max = 160) String stripeSupportCase
 ) {}

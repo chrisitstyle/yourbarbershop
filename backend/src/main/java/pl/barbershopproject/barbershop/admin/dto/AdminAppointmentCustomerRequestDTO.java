@@ -25,8 +25,12 @@ import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints
  * @param email optional guest email address
  */
 @Schema(name = "Customer", description = "REGISTERED requires userId and no contact fields. "
-        + "GUEST requires nonblank firstName, lastName and phone, accepts an optional email and no userId")
+        + "GUEST requires nonblank firstName, lastName and phone, accepts an optional email and no userId",
+        example = """
+                {"type":"GUEST","firstName":"Anna","lastName":"Nowak","phone":"+48500600700",\
+                "email":"anna.nowak@example.com"}""")
 public record AdminAppointmentCustomerRequestDTO(
+        @Schema(description = "Booking for an existing account or for a guest")
         @NotNull AdminAppointmentCustomerType type,
         @Schema(description = "Account ID. Required for REGISTERED, omitted or null for GUEST",
                 minimum = "1", nullable = true)

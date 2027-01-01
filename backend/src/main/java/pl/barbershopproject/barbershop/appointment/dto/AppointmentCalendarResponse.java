@@ -15,7 +15,9 @@ import java.util.Map;
  */
 @Schema(requiredProperties = {"timeZone", "openingHours", "appointments"})
 public record AppointmentCalendarResponse(
-        String timeZone,
+        @Schema(description = "Salon time zone", example = "Europe/Warsaw") String timeZone,
+        @Schema(description = "Opening hours by day of the week", example = """
+                {"MONDAY":{"open":"09:00","close":"20:00"},"SUNDAY":{"closed":true}}""")
         Map<DayOfWeek, AppointmentCalendarOpeningHoursResponse> openingHours,
         List<AppointmentCalendarVisitResponse> appointments
 ) {}

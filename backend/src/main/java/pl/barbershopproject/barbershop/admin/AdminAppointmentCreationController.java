@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -46,13 +47,25 @@ import java.util.List;
 
 import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEADER;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_APPOINTMENT_REQUEST_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CUSTOMER_SEARCH_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_IDEMPOTENCY_KEY;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_APPOINTMENT;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_CUSTOMER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_OFFER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PAST_DATE_OR_MISSING_OFFER;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNAVAILABLE_START;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.OFFER_NOT_FOUND;
 
 /** HTTP endpoints for administrator bookings and their availability and customer previews. */
 @RestController
 @RequestMapping("/admin/appointments")
 @RequiredArgsConstructor
+@Tag(name = "Admin Appointment Booking",
+        description = "Booking appointments for registered customers and guests by administrators")
 @AdministratorAccessDocumentation
 public class AdminAppointmentCreationController {
 
@@ -89,11 +102,27 @@ public class AdminAppointmentCreationController {
             + "a missing key (StandardError), or invalid fields or malformed JSON (problem details)",
             content = {
                 @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class})),
+                    schema = @Schema(anyOf = {Violation[].class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid key", value = INVALID_IDEMPOTENCY_KEY),
+                            @ExampleObject(name = "Unavailable start", value = UNAVAILABLE_START),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "Missing key", value = STANDARD_BAD_REQUEST)
+                    }),
                 @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                    schema = @Schema(implementation = ProblemDetail.class))
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Invalid request body",
+                            value = INVALID_APPOINTMENT_REQUEST_PROBLEM))
             })
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", description = "The offer, the customer or the originally created "
+            + "appointment does not exist",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = {
+                            @ExampleObject(name = "Offer not found", value = MISSING_OFFER),
+                            @ExampleObject(name = "Customer not found", value = MISSING_CUSTOMER),
+                            @ExampleObject(name = "Deleted appointment on replay", value = MISSING_APPOINTMENT)
+                    }))
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken or the key belongs to another "
             + "request",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -133,12 +162,22 @@ public class AdminAppointmentCreationController {
             + "beyond December 31 of next year in Europe/Warsaw (ErrorDTO), or the date is missing "
             + "(StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class})))
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+                    schema = @Schema(anyOf = {ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Past date or missing offer", value = PAST_DATE_OR_MISSING_OFFER),
+                            @ExampleObject(name = "Beyond the booking horizon", value = BEYOND_BOOKING_HORIZON),
+                            @ExampleObject(name = "Missing parameter", value = STANDARD_BAD_REQUEST)
+                    }))
+    @ApiResponse(responseCode = "404", ref = OFFER_NOT_FOUND)
     @GetMapping("/availability")
     public ResponseEntity<AdminAppointmentAvailabilityResponse> availability(
+            @Parameter(description = "Day in Europe/Warsaw, from today to December 31 of next year",
+                    example = "2027-08-17")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Parameter(description = "ID of the service that must fit. Omit it to check single five-minute units. "
+                    + "Required with includeNext")
             @RequestParam(required = false) Long offerId,
+            @Parameter(description = "Also find the nearest available start within 90 days including the given day")
             @RequestParam(defaultValue = "false") boolean includeNext
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -157,7 +196,8 @@ public class AdminAppointmentCreationController {
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
     @ApiResponse(responseCode = "400", description = "Invalid, missing or malformed JSON body",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                    schema = @Schema(implementation = ProblemDetail.class)))
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Invalid request body", value = INVALID_CUSTOMER_SEARCH_PROBLEM)))
     @PostMapping("/customers/search")
     public ResponseEntity<List<AdminCustomerMatchResponse>> search(
             @Valid @RequestBody AdminCustomerSearchRequest request

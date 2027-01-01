@@ -11,5 +11,6 @@ import jakarta.validation.constraints.Size;
  */
 @Schema(name = "CustomerSearch")
 public record AdminCustomerSearchRequest(
+        @Schema(description = "Fragment of the name or email address", example = "Kowal")
         @NotBlank @Size(min = 2, max = 128) String query
 ) {}

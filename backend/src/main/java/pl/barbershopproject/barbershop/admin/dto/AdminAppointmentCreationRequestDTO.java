@@ -20,7 +20,7 @@ import static pl.barbershopproject.barbershop.config.SalonLocalDateTimeSchema.SA
  */
 @Schema(name = "AdminAppointmentCreationRequest")
 public record AdminAppointmentCreationRequestDTO(
-        @Schema(minimum = "1")
+        @Schema(description = "ID of the service to book", example = "3", minimum = "1")
         @NotNull
         @Positive
         Long offerId,
@@ -29,7 +29,8 @@ public record AdminAppointmentCreationRequestDTO(
                 example = SALON_LOCAL_DATE_TIME_EXAMPLE, pattern = SALON_LOCAL_DATE_TIME_PATTERN)
         @NotNull
         LocalDateTime start,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "Whether to send a confirmation if an email address is available",
+                requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
         boolean sendConfirmation,
         @NotNull @Valid AdminAppointmentCustomerRequestDTO customer
 ) {

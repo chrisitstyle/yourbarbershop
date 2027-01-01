@@ -44,21 +44,25 @@ import java.time.Instant;
         "reservationType", "stripeCheckoutSessionId"
 })
 public record AdminCheckoutIncidentResponseDTO(
-        Long idPayment,
-        @Schema(nullable = true) Long reservationId,
-        String reservationType,
-        @Schema(nullable = true) OrderStatus reservationStatus,
-        PaymentMethod paymentMethod,
-        PaymentStatus paymentStatus,
-        BigDecimal amount,
-        String currency,
-        @Schema(nullable = true) Instant detectedAt,
-        int attemptCount,
-        @Schema(nullable = true) String paymentIntentId,
+        @Schema(example = "47") Long idPayment,
+        @Schema(example = "18", nullable = true) Long reservationId,
+        @Schema(description = "ORDER or GUEST_ORDER", example = "ORDER") String reservationType,
+        @Schema(example = "NOWE", nullable = true) OrderStatus reservationStatus,
+        @Schema(example = "KARTA_ONLINE") PaymentMethod paymentMethod,
+        @Schema(example = "OCZEKUJE_NA_PLATNOSC") PaymentStatus paymentStatus,
+        @Schema(example = "80.00") BigDecimal amount,
+        @Schema(example = "PLN") String currency,
+        @Schema(example = "2027-08-10T10:30:00Z", nullable = true) Instant detectedAt,
+        @Schema(description = "Number of reconciliation attempts", example = "3") int attemptCount,
+        @Schema(example = "pi_123456789", nullable = true) String paymentIntentId,
+        @Schema(description = "Whether the absence of a payment can be confirmed manually now", example = "false")
         boolean absenceAvailable,
-        boolean captured,
-        @Schema(nullable = true) String stripeCheckoutSessionId,
-        @Schema(nullable = true) Instant checkoutHoldUntil,
+        @Schema(description = "Whether the payment time is recorded", example = "false") boolean captured,
+        @Schema(example = "cs_test_a1b2c3d4e5", nullable = true) String stripeCheckoutSessionId,
+        @Schema(description = "Reservation hold deadline", example = "2027-08-10T10:15:00Z", nullable = true)
+        Instant checkoutHoldUntil,
+        @Schema(description = "Deadline for the administrator's intervention", example = "2027-08-12T10:30:00Z")
         Instant checkoutReviewDueAt,
-        @Schema(nullable = true) String checkoutReviewReason
+        @Schema(description = "Reason for escalation, if recorded", example = "RETRY_LIMIT", nullable = true)
+        String checkoutReviewReason
 ) {}

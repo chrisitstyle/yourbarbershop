@@ -56,7 +56,7 @@ public record AdminRefundResponseDTO(
                 example = "expired_or_canceled_card",
                 nullable = true)
         String failureReason,
-        @Schema(description = "Original late capture incident, when applicable", nullable = true)
+        @Schema(description = "Original late capture incident, when applicable", example = "12", nullable = true)
         Long lateCaptureIncidentId
 ) {
 

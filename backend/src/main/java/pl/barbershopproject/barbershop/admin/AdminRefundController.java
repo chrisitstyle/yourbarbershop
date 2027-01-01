@@ -3,12 +3,14 @@ package pl.barbershopproject.barbershop.admin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -20,11 +22,14 @@ import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundHistoryResponseDTO;
 import pl.barbershopproject.barbershop.admin.dto.AdminRefundResponseDTO;
 import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
+import pl.barbershopproject.barbershop.exception.ErrorDTO;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_REFUND_PAGE;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_REFUND_PROBLEM;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_NUMBER;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_PARAMETER;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND_PROBLEM;
 
 /**
  * Exposes refund history and details to administrators.
@@ -93,7 +98,13 @@ public class AdminRefundController {
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = AdminRefundHistoryResponseDTO.class)))
-    @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
+    @ApiResponse(responseCode = "400", description = "A filter or the page range has an invalid value",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorDTO.class),
+                    examples = {
+                            @ExampleObject(name = "Invalid page", value = INVALID_REFUND_PAGE),
+                            @ExampleObject(name = "Unreadable value", value = UNREADABLE_NUMBER)
+                    }))
     @GetMapping
     public ResponseEntity<AdminRefundHistoryResponseDTO> getRefundHistory(
             @Parameter(
@@ -157,7 +168,10 @@ public class AdminRefundController {
                     mediaType = "application/json",
                     schema = @Schema(implementation = AdminRefundResponseDTO.class)))
     @ApiResponse(responseCode = "400", ref = INVALID_PARAMETER)
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND_PROBLEM)
+    @ApiResponse(responseCode = "404", description = "The requested resource does not exist",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Refund not found", value = MISSING_REFUND_PROBLEM)))
     @GetMapping("/{refundId}")
     public ResponseEntity<AdminRefundResponseDTO> getRefundDetails(
             @Parameter(description = "Local refund identifier", required = true, example = "9")

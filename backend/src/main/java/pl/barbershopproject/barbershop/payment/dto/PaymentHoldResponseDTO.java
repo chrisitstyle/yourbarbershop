@@ -14,7 +14,7 @@ import java.time.Instant;
         description = "Minimum lead time for a new online booking, independent of Stripe session expiry",
         requiredProperties = {"seconds", "serverTime"})
 public record PaymentHoldResponseDTO(
-        @Schema(description = "Required lead time in seconds, inclusive") long seconds,
+        @Schema(description = "Required lead time in seconds, inclusive", example = "900") long seconds,
         @Schema(description = "Server time in UTC", example = "2027-01-16T12:00:00Z") Instant serverTime
 ) {
 }
