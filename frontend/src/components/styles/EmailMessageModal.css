@@ -1,0 +1,9 @@
+.modal-dialog.email-message-dialog {
+  max-width: 430px;
+  margin: 1.75rem auto;
+}
+
+.email-message-dialog textarea.form-control {
+  min-height: 120px;
+  resize: vertical;
+}

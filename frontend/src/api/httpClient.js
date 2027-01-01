@@ -267,7 +267,7 @@ const rawApiRequest = async (
  * - sends cookies automatically using `credentials: "include"`,
  * - adds the in-memory access token as a Bearer token when available,
  * - refreshes the access token once when the request fails with `401`,
- * - retries the original request after a successful refresh,
+ * - retries the original request after a successful refresh unless its signal was aborted,
  * - avoids refresh attempts for login, register, and refresh requests.
  *
  * @example
@@ -319,6 +319,8 @@ export const apiRequest = async (url, config = {}) => {
 
     await refreshAccessToken();
 
+    // Cancellation belongs to this caller, not to the shared refresh.
+    config.signal?.throwIfAborted();
     return rawApiRequest(url, config);
   }
 };

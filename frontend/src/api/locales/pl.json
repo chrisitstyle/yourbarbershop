@@ -333,7 +333,7 @@
       "deleteGuestOrderError": "Wystąpił błąd podczas usuwania wizyty gościa.",
       "editError": "Błąd podczas edytowania. Spróbuj ponownie.",
       "editSuccess": "Pomyślnie zapisano zmiany.",
-      "emailSentSuccess": "Pomyślnie wysłano e-mail.",
+      "emailSentSuccess": "Wiadomość została przekazana do wysyłki.",
       "emailSentError": "Błąd podczas wysyłania e-maila."
     },
     "emailModal": {
@@ -344,7 +344,17 @@
       "subjectPlaceholder": "Temat",
       "message": "Wiadomość",
       "messagePlaceholder": "Wiadomość",
-      "maxChars": "Maks. 1200 znaków",
+      "maxChars": "Maks. {{max}} znaków",
+      "sending": "Wysyłanie…",
+      "required": "Uzupełnij to pole.",
+      "tooLong": "Maksymalna długość to {{max}} znaków.",
+      "invalidRecipient": "Sprawdź adres e-mail w danych użytkownika.",
+      "invalidSubject": "Temat musi być jednowierszowy i nie może zawierać niedozwolonych znaków.",
+      "blocked": "Nie można wysłać wiadomości na ten adres e-mail.",
+      "invalidField": "Sprawdź poprawność tego pola.",
+      "uncertain": "Nie udało się potwierdzić wysyłki. Wiadomość mogła zostać wysłana. Ponowna próba może spowodować wysłanie jej dwukrotnie.",
+      "unauthorized": "Zaloguj się ponownie.",
+      "forbidden": "Brak uprawnień do wysyłania wiadomości.",
       "send": "Wyślij"
     },
     "deleteModal": {

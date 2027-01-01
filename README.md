@@ -374,6 +374,11 @@ HTTP 400 returns field errors for invalid input or an `ErrorDTO` for a blocked r
 Missing authentication returns 401 and insufficient privileges return 403.
 HTTP 502 returns an `ErrorDTO` when the transport cannot confirm submission. The application
 does not automatically retry, since a failed confirmation can leave delivery uncertain.
+The admin dialog keeps the recipient read-only and counts Unicode code points without truncating
+input. It prevents duplicate submissions and closing while a request is pending. A 30-second
+timeout, network failure or HTTP 502 leaves the draft open with a warning about duplicate delivery.
+Only an authentication rejection (401) can trigger the existing single refresh and resubmission.
+A timed-out message is never retried when the shared refresh completes. Other requests can still resume.
 Automatic system notifications retain their existing best-effort behavior.
 
 ### Order list queries and regression tests

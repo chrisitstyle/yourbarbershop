@@ -329,7 +329,7 @@
       "deleteGuestOrderError": "Error occurred while deleting the guest appointment.",
       "editError": "Error occurred during editing. Please try again.",
       "editSuccess": "Changes saved successfully.",
-      "emailSentSuccess": "Email sent successfully.",
+      "emailSentSuccess": "Message submitted for sending.",
       "emailSentError": "Error occurred while sending the email."
     },
     "emailModal": {
@@ -340,7 +340,17 @@
       "subjectPlaceholder": "Subject",
       "message": "Message",
       "messagePlaceholder": "Message",
-      "maxChars": "Max. 1200 characters",
+      "maxChars": "Max. {{max}} characters",
+      "sending": "Sending…",
+      "required": "This field is required.",
+      "tooLong": "Maximum length is {{max}} characters.",
+      "invalidRecipient": "Check the email address in the user profile.",
+      "invalidSubject": "Use a single subject line without disallowed characters.",
+      "blocked": "Email cannot be sent to this address.",
+      "invalidField": "Check this field.",
+      "uncertain": "Submission could not be confirmed. The message may already have been sent. Trying again could send it twice.",
+      "unauthorized": "Please sign in again.",
+      "forbidden": "You do not have permission to send email.",
       "send": "Send"
     },
     "deleteModal": {

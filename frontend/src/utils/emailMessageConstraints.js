@@ -1,0 +1,2 @@
+export const MAX_EMAIL_SUBJECT_LENGTH = 120;
+export const MAX_EMAIL_MESSAGE_LENGTH = 1200;

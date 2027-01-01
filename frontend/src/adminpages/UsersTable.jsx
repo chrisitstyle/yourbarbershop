@@ -8,7 +8,6 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { Alert } from "react-bootstrap";
 import { toast } from "sonner";
-import { sendCustomEmail } from "../api/emailService";
 import useUsers from "../hooks/useUsers";
 import useTableData from "../hooks/useTableData";
 import useSortableData from "../hooks/useSortableData";
@@ -61,7 +60,10 @@ const UserRow = memo(function UserRow({
           <button
             className="btn btn-primary btn-sm"
             title={t("admin.common.sendEmail")}
-            onClick={() => onEmail(user)}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              onEmail(user);
+            }}
             style={{ minWidth: "38px" }}
           >
             <FontAwesomeIcon icon={faEnvelope} />
@@ -97,11 +99,7 @@ const UsersTable = ({ onDeleteUser }) => {
 
   const headerLabels = userFieldsHeaders.map((key) => t(key));
 
-  // email state
-  const [showEmailModal, setShowEmailModal] = useState(false);
-  const [emailTo, setEmailTo] = useState("");
-  const [emailSubject, setEmailSubject] = useState("");
-  const [emailMessage, setEmailMessage] = useState("");
+  const [recipient, setRecipient] = useState(null);
 
   const filterUsers = (user, term) => {
     return ` ${user.idUser} ${user.firstname} ${user.lastname} ${user.email} ${user.role}`
@@ -164,36 +162,6 @@ const UsersTable = ({ onDeleteUser }) => {
     }
   }, refetch);
 
-  // email handlers
-  const handleEmailClick = (user) => {
-    setEmailTo(user.email);
-    setShowEmailModal(true);
-  };
-
-  const handleEmailSend = async () => {
-    try {
-      await sendCustomEmail(emailTo, emailSubject, emailMessage);
-      toast.success(
-        t("admin.messages.emailSentSuccess", "Pomyślnie wysłano e-mail."),
-      );
-    } catch (err) {
-      console.error("error sending email:", err);
-      const errorMsg = err?.data || err?.message;
-
-      if (typeof errorMsg === "string" && errorMsg) {
-        toast.error(errorMsg);
-      } else {
-        toast.error(
-          t("admin.messages.emailSentError", "Błąd podczas wysyłania e-maila."),
-        );
-      }
-    }
-    setShowEmailModal(false);
-    setEmailTo("");
-    setEmailSubject("");
-    setEmailMessage("");
-  };
-
   const handleEditClick = (user) => {
     navigate(`/adminpanel/edituser/${user.idUser}`, {
       state: { userData: user },
@@ -240,7 +208,7 @@ const UsersTable = ({ onDeleteUser }) => {
                     key={user.idUser}
                     user={user}
                     onEdit={handleEditClick}
-                    onEmail={handleEmailClick}
+                    onEmail={setRecipient}
                     onDelete={handleAskDeleteUser}
                     headerLabels={headerLabels}
                   />
@@ -279,21 +247,13 @@ const UsersTable = ({ onDeleteUser }) => {
         label={t("admin.users.deleteLabel")}
       />
 
-      <EmailMessageModal
-        show={showEmailModal}
-        handleClose={() => setShowEmailModal(false)}
-        emailTo={emailTo}
-        emailSubject={emailSubject}
-        setEmailSubject={setEmailSubject}
-        emailMessage={emailMessage}
-        setEmailMessage={setEmailMessage}
-        handleEmailSend={handleEmailSend}
-        resetEmailFields={() => {
-          setEmailTo("");
-          setEmailSubject("");
-          setEmailMessage("");
-        }}
-      />
+      {recipient && (
+        <EmailMessageModal
+          key={recipient.idUser}
+          recipientEmail={recipient.email}
+          onClose={() => setRecipient(null)}
+        />
+      )}
     </>
   );
 };
