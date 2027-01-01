@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import ContactInput from "../ContactInput";
+import FormInput from "../FormInput";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key) => key }),
@@ -17,20 +17,20 @@ it("keeps caller styles and descriptions while adding and clearing a local error
     value: "guest@example.com",
     readOnly: true,
   };
-  const { rerender } = render(<ContactInput {...props} />);
+  const { rerender } = render(<FormInput {...props} />);
   const input = screen.getByRole("textbox");
 
   expect(input).toHaveClass("form-control custom compact", { exact: true });
   expect(input).toHaveAttribute("aria-describedby", "hint policy");
   expect(input).toHaveAttribute("aria-invalid", "false");
 
-  rerender(<ContactInput {...props} error={error} />);
+  rerender(<FormInput {...props} error={error} />);
   expect(input).toHaveClass("form-control custom compact is-invalid", { exact: true });
   expect(input).toHaveAttribute("aria-describedby", "hint policy email-error");
   expect(input).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByRole("alert")).toHaveAttribute("id", "email-error");
 
-  rerender(<ContactInput {...props} />);
+  rerender(<FormInput {...props} />);
   expect(input).not.toHaveClass("is-invalid");
   expect(input).toHaveAttribute("aria-describedby", "hint policy");
   expect(input).toHaveAttribute("aria-invalid", "false");
@@ -41,7 +41,7 @@ it("keeps caller styles and descriptions while adding and clearing a local error
 
 it("does not duplicate an existing error reference or invalid class", () => {
   render(
-    <ContactInput
+    <FormInput
       id="email"
       className="is-invalid"
       aria-describedby="hint email-error"
@@ -55,17 +55,17 @@ it("does not duplicate an existing error reference or invalid class", () => {
 });
 
 it.each([true, "true", "grammar", "spelling"])("restores external aria-invalid=%s", (invalid) => {
-  const { rerender } = render(<ContactInput id="name" aria-invalid={invalid} error={error} readOnly />);
+  const { rerender } = render(<FormInput id="name" aria-invalid={invalid} error={error} readOnly />);
   const input = screen.getByRole("textbox");
   expect(input).toHaveAttribute("aria-invalid", "true");
 
-  rerender(<ContactInput id="name" aria-invalid={invalid} readOnly />);
+  rerender(<FormInput id="name" aria-invalid={invalid} readOnly />);
   expect(input).toHaveAttribute("aria-invalid", String(invalid));
   expect(input).not.toHaveAttribute("aria-describedby");
 });
 
 it("omits empty descriptions and keeps the default styling", () => {
-  render(<ContactInput id="phone" aria-describedby="   " aria-invalid="" readOnly />);
+  render(<FormInput id="phone" aria-describedby="   " aria-invalid="" readOnly />);
   const input = screen.getByRole("textbox");
   expect(input).not.toHaveAttribute("aria-describedby");
   expect(input).toHaveAttribute("aria-invalid", "false");

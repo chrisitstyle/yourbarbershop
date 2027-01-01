@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
-/** Translate one field error in the current language and expose it to assistive technology. */
-export default function ContactFieldError({ id, error }) {
+/** Show one translated validation error or a server message for the associated field. */
+export default function FieldError({ id, error }) {
   const { t } = useTranslation();
 
   if (!error) {
@@ -10,7 +10,7 @@ export default function ContactFieldError({ id, error }) {
 
   return (
     <span id={id} className="invalid-feedback d-block" role="alert">
-      {t(error.key, { max: error.max })}
+      {typeof error === "string" ? error : t(error.key, error)}
     </span>
   );
 }

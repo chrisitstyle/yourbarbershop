@@ -261,6 +261,9 @@
       "service": "Service",
       "editNoticeTitle": "The change applies only to new orders.",
       "editNoticeDescription": "Existing orders will retain the offer name and price applicable at the time of booking. Existing online payments will also retain their original amount.",
+      "kindPlaceholder": "Example: Haircut + beard trim",
+      "addBtn": "Add service",
+      "costHelp": "Price shown to customers in the price list.",
       "costHint": "The new price will be used for future bookings."
     },
     "guestOrders": {
@@ -618,6 +621,12 @@
     "emailCodeDescription": "Enter your email address and we will send you a one-time login code."
   },
   "validation": {
+    "offerRequired": "This field is required.",
+    "offerKindLength": "Service names can contain up to {{max}} characters.",
+    "offerCostFormat": "Enter a price using digits and a decimal point or comma.",
+    "offerCostPrecision": "Enter a price in whole grosze.",
+    "offerCostRange": "Enter a price between {{min}} and {{max}} PLN.",
+    "offerTime": "Enter {{min}} to {{max}} minutes in increments of {{step}}.",
     "emailTooLong": "Email address exceeds the {{max}}-character limit.",
     "firstNameTooLong": "First name exceeds the {{max}}-character limit.",
     "lastNameTooLong": "Last name exceeds the {{max}}-character limit.",

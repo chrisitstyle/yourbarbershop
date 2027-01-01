@@ -1,4 +1,4 @@
-import ContactInput from "../components/ContactInput";
+import FormInput from "../components/FormInput";
 import { validateEmailLength } from "../utils/contactValidation";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -107,7 +107,7 @@ const AddUser = ({ onSubmit }) => {
                   <label htmlFor="add-email" className="form-label">
                     {t("auth.email")}
                   </label>
-                  <ContactInput
+                  <FormInput
                     type="email"
                     id="add-email"
                     error={emailError}

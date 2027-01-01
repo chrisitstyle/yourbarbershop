@@ -1,4 +1,4 @@
-import ContactInput from "../components/ContactInput";
+import FormInput from "../components/FormInput";
 import { UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -78,7 +78,7 @@ export default function CalendarAppointmentCustomer({
       ) : <div className="calendar-create-contact">
         <div>
           <label htmlFor="calendar-guest-firstName">{label("firstName")}</label>
-          <ContactInput
+          <FormInput
             id="calendar-guest-firstName"
             required
             autoComplete="off"
@@ -89,7 +89,7 @@ export default function CalendarAppointmentCustomer({
         </div>
         <div>
           <label htmlFor="calendar-guest-lastName">{label("lastName")}</label>
-          <ContactInput
+          <FormInput
             id="calendar-guest-lastName"
             required
             autoComplete="off"
@@ -100,7 +100,7 @@ export default function CalendarAppointmentCustomer({
         </div>
         <div>
           <label htmlFor="calendar-guest-phone">{label("phone")}</label>
-          <ContactInput
+          <FormInput
             id="calendar-guest-phone"
             type="tel"
             required
@@ -112,7 +112,7 @@ export default function CalendarAppointmentCustomer({
         </div>
         <div>
           <label htmlFor="calendar-guest-email">{label("emailOptional")}</label>
-          <ContactInput
+          <FormInput
             id="calendar-guest-email"
             type="email"
             autoComplete="off"

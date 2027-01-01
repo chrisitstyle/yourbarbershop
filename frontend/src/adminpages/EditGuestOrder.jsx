@@ -1,4 +1,4 @@
-import ContactInput from "../components/ContactInput";
+import FormInput from "../components/FormInput";
 import { validateGuestContactLengths } from "../utils/contactValidation";
 import { invalidateAppointmentCalendar } from "../hooks/appointmentCalendarQueries";
 import { useEffect, useRef, useState } from "react";
@@ -325,7 +325,7 @@ const EditGuestOrder = () => {
                       {t("auth.firstname")}
                     </label>
 
-                    <ContactInput
+                    <FormInput
                       type="text"
                       id="ego-firstname"
                       error={contactErrors.firstName}
@@ -341,7 +341,7 @@ const EditGuestOrder = () => {
                       {t("auth.lastname")}
                     </label>
 
-                    <ContactInput
+                    <FormInput
                       type="text"
                       id="ego-lastname"
                       error={contactErrors.lastName}
@@ -359,7 +359,7 @@ const EditGuestOrder = () => {
                       {t("orders.phoneNumber")}
                     </label>
 
-                    <ContactInput
+                    <FormInput
                       type="tel"
                       id="ego-phone"
                       error={contactErrors.phone}
@@ -375,7 +375,7 @@ const EditGuestOrder = () => {
                       {t("auth.email")}
                     </label>
 
-                    <ContactInput
+                    <FormInput
                       type="email"
                       id="ego-email"
                       error={contactErrors.email}

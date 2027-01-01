@@ -1,4 +1,4 @@
-import ContactInput from "../components/ContactInput";
+import FormInput from "../components/FormInput";
 import { validateEmailLength } from "../utils/contactValidation";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -163,7 +163,7 @@ const Register = () => {
                     {t("auth.email")}
                   </label>
 
-                  <ContactInput
+                  <FormInput
                     type="email"
                     error={emailError}
                     id="email"

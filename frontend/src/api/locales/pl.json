@@ -265,6 +265,9 @@
       "service": "Usługa",
       "editNoticeTitle": "Zmiana dotyczy tylko nowych zamówień.",
       "editNoticeDescription": "Istniejące zamówienia zachowają nazwę i cenę usługi obowiązującą w chwili rezerwacji. Utworzone wcześniej płatności online również zachowają pierwotną kwotę.",
+      "kindPlaceholder": "Np. Strzyżenie + broda",
+      "addBtn": "Dodaj ofertę",
+      "costHelp": "Cena widoczna dla klientów w cenniku.",
       "costHint": "Nowa cena będzie używana przy kolejnych rezerwacjach."
     },
     "guestOrders": {
@@ -622,6 +625,12 @@
     "emailCodeDescription": "Wpisz swój adres e-mail, a my wyślemy Ci jednorazowy kod logowania."
   },
   "validation": {
+    "offerRequired": "Uzupełnij to pole.",
+    "offerKindLength": "Nazwa usługi może mieć maksymalnie {{max}} znaków.",
+    "offerCostFormat": "Wpisz cenę cyframi, używając przecinka lub kropki.",
+    "offerCostPrecision": "Podaj cenę w pełnych groszach.",
+    "offerCostRange": "Podaj cenę od {{min}} do {{max}} PLN.",
+    "offerTime": "Podaj od {{min}} do {{max}} minut, co {{step}} minut.",
     "emailTooLong": "Adres e-mail przekracza limit {{max}} znaków.",
     "firstNameTooLong": "Imię przekracza limit {{max}} znaków.",
     "lastNameTooLong": "Nazwisko przekracza limit {{max}} znaków.",

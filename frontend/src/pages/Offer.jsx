@@ -94,7 +94,7 @@ const Offer = () => {
                     <td
                       key={field}
                       data-label={headerLabels[idx]}
-                      className="text-center align-middle"
+                      className={field === "kind" ? "text-center align-middle rtable-offer-name" : "text-center align-middle"}
                     >
                       {formatCell(offer, field)}
                     </td>

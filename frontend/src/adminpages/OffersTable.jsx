@@ -42,7 +42,7 @@ const OfferRow = memo(function OfferRow({ offer, onEdit, onDelete }) {
         <td
           key={field}
           data-label={t(fieldLabels[field])}
-          className="align-middle text-center"
+          className={field === "kind" ? "align-middle text-center rtable-offer-name" : "align-middle text-center"}
         >
           {field === "cost"
             ? `${offer[field]} ${t("common.currency")}`

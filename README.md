@@ -1053,7 +1053,10 @@ Online payment methods may have separate minimum amounts.
 
 POST and PUT under `/offers` accept both fields. Duration is 5–180 minutes and buffer is 0–30 minutes,
 both in five-minute increments. Legacy creates default to 30/0 and updates retain omitted values.
-The admin form requires explicit duration. Total occupancy is duration plus buffer.
+The admin form starts with a 30-minute duration and a zero-minute buffer. Editing loads the saved
+values. Both fields must be filled in before saving. Total occupancy is shown only when both values are valid.
+The form accepts a decimal point or comma and trailing zeros, but no scientific notation.
+It sends prices with a decimal point without rounding.
 
 Both types of order capture name, price and times when booked or when switching services.
 The profile and order APIs share `BookedOfferDTO`, including both historical times and `totalMinutes`.

@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
+import { exceedsCodePointLimit, getCodePointLength } from "../textValidation";
 import {
-  exceedsCodePointLimit,
-  getCodePointLength,
   validateEmailLength,
   validateGuestContactLengths,
 } from "../contactValidation";

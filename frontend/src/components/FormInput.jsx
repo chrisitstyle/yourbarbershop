@@ -1,7 +1,7 @@
-import ContactFieldError from "./ContactFieldError";
+import FieldError from "./FieldError";
 
 /** Preserve caller styles and descriptions. A local error takes precedence over aria-invalid. */
-export default function ContactInput({
+export default function FormInput({
   id,
   error,
   value,
@@ -29,7 +29,7 @@ export default function ContactInput({
         aria-invalid={error ? true : ariaInvalid || false}
         aria-describedby={[...descriptionIds].join(" ") || undefined}
       />
-      <ContactFieldError id={errorId} error={error} />
+      <FieldError id={errorId} error={error} />
     </>
   );
 }

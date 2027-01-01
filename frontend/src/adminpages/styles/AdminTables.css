@@ -50,6 +50,7 @@
   border-color: var(--bs-border-color, #dee2e6);
 }
 
+.rtable > tbody > tr > td.rtable-offer-name,
 .rtable > tbody > tr > td.rtable-email {
   overflow-wrap: anywhere;
 }

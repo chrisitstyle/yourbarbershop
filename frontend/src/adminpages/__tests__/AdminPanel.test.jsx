@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiRequest } from "../../api/httpClient";
 import en from "../../api/locales/en.json";
 import pl from "../../api/locales/pl.json";
+import AddOffer from "../AddOffer";
 import AdminPanel from "../AdminPanel";
 import EditOffer from "../EditOffer";
 
@@ -250,22 +252,32 @@ it("warns about an uncertain cancellation and refreshes without retrying", async
   expect(apiRequest.mock.calls[2]).toEqual(apiRequest.mock.calls[0]);
 });
 
-it("requires explicit duration and enforces five-minute steps and bounds", () => {
+it("defaults to 30/0 and enforces required times, five-minute steps and bounds", () => {
   mount();
   select(menu.offers, actions.addOffer);
   const duration = screen.getByLabelText(en.common.durationMinutes);
   const buffer = screen.getByLabelText(en.common.bufferMinutes);
-  expect(duration).toBeInvalid();
+  const total = screen.getByText(en.common.totalMinutes, { exact: false });
+  expect(total).toHaveTextContent("30");
+  expect(duration).toHaveValue(30);
   expect(buffer).toHaveValue(0);
+  fill(en.common.durationMinutes, "");
+  fill(en.common.bufferMinutes, "");
+  expect(duration).toBeInvalid();
+  expect(buffer).toBeInvalid();
+  expect(total).toHaveTextContent("—");
+  fill(en.common.bufferMinutes, "0");
   for (const value of ["0", "7", "185"]) {
     fill(en.common.durationMinutes, value);
     expect(duration).toBeInvalid();
+    expect(total).toHaveTextContent("—");
   }
   fill(en.common.durationMinutes, "180");
   expect(duration).toBeValid();
   for (const value of ["-5", "1", "35"]) {
     fill(en.common.bufferMinutes, value);
     expect(buffer).toBeInvalid();
+    expect(total).toHaveTextContent("—");
   }
   fill(en.common.bufferMinutes, "30");
   expect(buffer).toBeValid();
@@ -292,4 +304,132 @@ it("edits duration and keeps an explicit zero buffer", async () => {
     expect.stringMatching(/\/offers\/3$/),
     expect.objectContaining({ method: "PUT", data: { ...offer, durationMinutes: 50, bufferMinutes: 0 } }),
   ));
+});
+
+function renderOfferForm(editing) {
+  const state = editing ? { offerData: { ...offer, cost: 40, idOffer: 3 } } : {};
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[{ pathname: "/offer", state }]}>
+          {editing ? <EditOffer /> : <AddOffer onAddOffer={apiRequest} />}
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+}
+
+it.each([["pl", true], ["en", false], ["en", true], ["pl", false]])(
+  "validates pasted names and decimal prices in %s (editing: %s)",
+  async (language, editing) => {
+    await i18n.changeLanguage(language);
+    const labels = language === "pl" ? pl : en;
+    const keyboard = userEvent.setup();
+    renderOfferForm(editing);
+    const kind = screen.getByLabelText(labels.admin.offers.kind);
+    const cost = screen.getByLabelText(labels.admin.offers.cost);
+    const longName = "Ł".repeat(45) + "😀";
+
+    await keyboard.clear(kind);
+    await keyboard.paste(longName);
+    expect(kind).toHaveValue(longName);
+    await keyboard.clear(cost);
+    await keyboard.type(cost, "12,");
+    expect(cost).toHaveValue("12,");
+    fireEvent.submit(cost.form);
+    expect(kind).toHaveFocus();
+    expect(kind).toHaveAccessibleDescription(i18n.t("validation.offerKindLength", { max: 45 }));
+    expect(cost).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(labels.validation.offerCostFormat)).toBeVisible();
+
+    fill(labels.admin.offers.kind, longName.slice(1));
+    fill(labels.admin.offers.cost, "12.345");
+    expect(screen.getByText(labels.validation.offerCostPrecision)).toBeVisible();
+    expect(within(cost.form).getAllByRole("alert")).toHaveLength(1);
+    fireEvent.submit(cost.form);
+    expect(apiRequest).not.toHaveBeenCalled();
+
+    fill(labels.admin.offers.cost, "12,340");
+    expect(cost).toHaveAttribute("aria-invalid", "false");
+    expect(cost).toHaveAccessibleDescription(editing ? labels.admin.offers.costHint : labels.admin.offers.costHelp);
+    fireEvent.submit(cost.form);
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(1));
+    const args = apiRequest.mock.calls[0];
+    expect(editing ? args[1].data : args[0]).toEqual({
+      kind: longName.slice(1), cost: "12.340",
+      durationMinutes: editing ? 35 : 30, bufferMinutes: editing ? 10 : 0,
+    });
+  },
+);
+
+it.each([true, false])("preserves cleared times and server errors until corrected (editing: %s)", async (editing) => {
+  apiRequest.mockRejectedValueOnce({ response: { status: 400, data: { cost: "Invalid price" } } });
+  renderOfferForm(editing);
+  const cost = screen.getByLabelText(en.admin.offers.cost);
+  const duration = screen.getByLabelText(en.common.durationMinutes);
+  const buffer = screen.getByLabelText(en.common.bufferMinutes);
+  fill(en.admin.offers.kind, "Trim");
+  fill(en.admin.offers.cost, "15,50");
+  fill(en.common.durationMinutes, "");
+  fill(en.common.bufferMinutes, "");
+  fireEvent.submit(cost.form);
+  expect(duration).toHaveValue(null);
+  expect(buffer).toHaveValue(null);
+  expect(screen.getAllByText(en.validation.offerRequired)).toHaveLength(2);
+  expect(apiRequest).not.toHaveBeenCalled();
+
+  fill(en.common.durationMinutes, "60");
+  fill(en.common.bufferMinutes, "15");
+  fireEvent.submit(cost.form);
+  expect(await screen.findByText("Invalid price")).toBeVisible();
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(invalidate).not.toHaveBeenCalled();
+  expect(cost).toHaveValue("15,50");
+  expect(duration).toHaveValue(60);
+  expect(buffer).toHaveValue(15);
+
+  fill(en.admin.offers.cost, "25");
+  expect(screen.queryByText("Invalid price")).toBeNull();
+  fireEvent.submit(cost.form);
+  await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1));
+  if (!editing) {
+    expect(duration).toHaveValue(30);
+    expect(buffer).toHaveValue(0);
+    expect(cost).toHaveValue("");
+  }
+});
+
+it("keeps the draft on refresh and loads a different offer when its ID changes", async () => {
+  const first = { ...offer, idOffer: 3 };
+  const second = { idOffer: 4, kind: "Beard", cost: 65, durationMinutes: 25, bufferMinutes: 5 };
+  const router = createMemoryRouter(
+    [{ path: "/edit", element: <EditOffer /> }],
+    { initialEntries: [{ pathname: "/edit", state: { offerData: first } }] },
+  );
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+
+  fill(en.admin.offers.kind, "Draft");
+  fill(en.admin.offers.cost, "12,345");
+  fireEvent.submit(screen.getByLabelText(en.admin.offers.cost).form);
+
+  const refresh = { ...first, kind: "Updated on server", cost: 50 };
+  await act(() => router.navigate("/edit", { state: { offerData: refresh } }));
+  expect(screen.getByLabelText(en.admin.offers.kind)).toHaveValue("Draft");
+  expect(screen.getByLabelText(en.admin.offers.cost)).toHaveValue("12,345");
+  expect(screen.getByText(en.validation.offerCostPrecision)).toBeVisible();
+
+  await act(() => router.navigate("/edit", { state: { offerData: second } }));
+  expect(screen.getByLabelText(en.admin.offers.kind)).toHaveValue(second.kind);
+  expect(screen.getByLabelText(en.admin.offers.cost)).toHaveValue(String(second.cost));
+  expect(screen.getByLabelText(en.common.durationMinutes)).toHaveValue(second.durationMinutes);
+  expect(screen.getByLabelText(en.common.bufferMinutes)).toHaveValue(second.bufferMinutes);
+  expect(screen.queryByText(en.validation.offerCostPrecision)).toBeNull();
+  expect(apiRequest).not.toHaveBeenCalled();
 });

@@ -1,4 +1,4 @@
-import ContactInput from "../ContactInput";
+import FormInput from "../FormInput";
 import { validateEmailLength } from "../../utils/contactValidation";
 import { useState } from "react";
 import { Alert } from "react-bootstrap";
@@ -216,7 +216,7 @@ const EmailCodeLoginForm = ({ email, setEmail, onBackToPassword }) => {
           {t("auth.email")}
         </label>
 
-        <ContactInput
+        <FormInput
           type="email"
           error={emailError}
           id="emailCodeLoginEmail"

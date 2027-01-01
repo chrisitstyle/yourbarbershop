@@ -1,4 +1,4 @@
-import ContactInput from "./ContactInput";
+import FormInput from "./FormInput";
 import { validateGuestContactLengths } from "../utils/contactValidation";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +13,7 @@ function GuestField({ id, label, value, onChange, type = "text", ...props }) {
       <label htmlFor={id} className="form-label">
         {label}
       </label>
-      <ContactInput
+      <FormInput
         type={type}
         id={id}
         value={value}
