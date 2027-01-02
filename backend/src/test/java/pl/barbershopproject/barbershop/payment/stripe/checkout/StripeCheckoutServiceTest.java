@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 import org.springframework.web.client.RestClient;
@@ -15,6 +16,7 @@ import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutPost;
+import pl.barbershopproject.barbershop.payment.exception.UnsupportedPaymentAmountException;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 
 import java.math.BigDecimal;
@@ -23,7 +25,17 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -91,9 +103,18 @@ class StripeCheckoutServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"1.99, PLN", "1000000.00, PLN", "80.00, EUR"})
-    void shouldRejectInvalidBlikAmountOrCurrency(BigDecimal amount, String currency) {
-        assertThatThrownBy(() -> createCheckoutRequest(amount, currency, PaymentMethod.BLIK_ONLINE))
+    @ValueSource(strings = {"1.99", "1000000.00"})
+    void shouldRejectBlikAmountOutsideTheLimits(BigDecimal amount) {
+        assertThatThrownBy(() -> createCheckoutRequest(amount, "PLN", PaymentMethod.BLIK_ONLINE))
+                .isInstanceOf(UnsupportedPaymentAmountException.class);
+        stripeMock.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void shouldRejectBlikInUnsupportedCurrency() {
+        BigDecimal supportedAmount = new BigDecimal("80.00");
+
+        assertThatThrownBy(() -> createCheckoutRequest(supportedAmount, "EUR", PaymentMethod.BLIK_ONLINE))
                 .isInstanceOf(IllegalArgumentException.class);
         stripeMock.verify(0, anyRequestedFor(anyUrl()));
     }

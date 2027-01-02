@@ -18,6 +18,7 @@ import pl.barbershopproject.barbershop.idempotency.IdempotencyRetryExecutor;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationCoordinator;
 import pl.barbershopproject.barbershop.order.cancellation.OrderCancellationResult;
 import pl.barbershopproject.barbershop.order.deletion.OrderDeletionCoordinator;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderUpdateException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
@@ -233,7 +234,7 @@ public class GuestOrderService {
         guestOrder.setLastname(request.lastname());
         guestOrder.setPhonenumber(request.phonenumber());
         if ((request.email() == null || request.email().isBlank()) && guestOrder.getEmail() != null) {
-            throw new IllegalArgumentException("The existing guest email cannot be removed");
+            throw new InvalidOrderUpdateException("The existing guest email cannot be removed");
         }
         guestOrder.setEmail(request.email() == null || request.email().isBlank() ? null : request.email());
         guestOrder.setVisitDate(request.visitDate());

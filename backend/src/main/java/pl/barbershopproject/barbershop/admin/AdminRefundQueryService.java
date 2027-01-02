@@ -15,6 +15,7 @@ import pl.barbershopproject.barbershop.admin.dto.AdminRefundResponseDTO;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefund;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.payment.refund.RefundStatus;
+import pl.barbershopproject.barbershop.payment.refund.exception.InvalidRefundHistoryRequestException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 
 import java.util.EnumSet;
@@ -75,6 +76,7 @@ public class AdminRefundQueryService {
      * @param page zero-based page index
      * @param size requested page size
      * @return filtered refund history with global summary statistics
+     * @throws InvalidRefundHistoryRequestException if the page, size or reservation identifier is out of range
      */
     @Transactional(readOnly = true)
     public AdminRefundHistoryResponseDTO getRefundHistory(
@@ -122,13 +124,12 @@ public class AdminRefundQueryService {
      * Prevents invalid or excessively large paginated queries.
      */
     private void validatePaginationParameters(int page, int size) {
-        if (page < 0)
-        {
-            throw new IllegalArgumentException("Numer strony nie może być ujemny");
+        if (page < 0) {
+            throw new InvalidRefundHistoryRequestException("Numer strony nie może być ujemny");
         }
 
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Liczba elementów na stronie musi wynosić od 1 do "
+            throw new InvalidRefundHistoryRequestException("Liczba elementów na stronie musi wynosić od 1 do "
                             + MAX_PAGE_SIZE);
         }
     }
@@ -138,7 +139,7 @@ public class AdminRefundQueryService {
      */
     private void validateReservationId(Long reservationId) {
         if (reservationId != null && reservationId <= 0) {
-            throw new IllegalArgumentException("ID rezerwacji musi być większe od zera");
+            throw new InvalidRefundHistoryRequestException("ID rezerwacji musi być większe od zera");
         }
     }
 }

@@ -6,6 +6,7 @@ import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.Order;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderUpdateException;
 import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
 import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.PaymentOfferUpdater;
@@ -79,7 +80,7 @@ class OfferChangeHandlerTest {
     @Test
     void anOmittedIdCannotRemoveAnExistingOffer() {
         assertThatThrownBy(() -> handler.applyIfChanged(order, payment, null))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidOrderUpdateException.class)
                 .hasMessage("Offer ID is required");
 
         assertThat(order.getOffer()).isSameAs(original);

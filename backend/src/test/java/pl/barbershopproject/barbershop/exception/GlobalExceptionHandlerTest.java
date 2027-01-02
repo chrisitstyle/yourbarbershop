@@ -9,15 +9,20 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentNotFoundException;
 import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderUpdateException;
+import pl.barbershopproject.barbershop.payment.exception.UnsupportedPaymentAmountException;
+import pl.barbershopproject.barbershop.payment.refund.exception.InvalidRefundHistoryRequestException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotFoundException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundReconciliationRequiredException;
 
+import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -60,6 +65,35 @@ class GlobalExceptionHandlerTest {
                 .isEqualTo(GlobalExceptionHandler.class.getMethod("handleBadRequest", BusinessException.class));
         assertThat(resolver.resolveMethod(new AppointmentNotFoundException()))
                 .isEqualTo(GlobalExceptionHandler.class.getMethod("handleNotFound", BusinessException.class));
+    }
+
+    @Test
+    void orderAndPaymentErrorsUseTheBusinessHandlerInsteadOfTheGeneralOne() throws NoSuchMethodException {
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+        Method badRequestHandler = GlobalExceptionHandler.class.getMethod("handleBadRequest", BusinessException.class);
+
+        assertThat(List.of(new InvalidOrderUpdateException("Offer ID is required"),
+                new UnsupportedPaymentAmountException("Unsupported amount"),
+                new InvalidRefundHistoryRequestException("Invalid page")))
+                .allSatisfy(exception -> {
+                    assertThat(resolver.resolveMethod(exception)).isEqualTo(badRequestHandler);
+                    ResponseEntity<ErrorDTO> response = handler.handleBadRequest(exception);
+                    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(response.getBody()).isEqualTo(
+                            new ErrorDTO(exception.getMessage(), "BAD_REQUEST", warsawTime));
+                });
+    }
+
+    /** Hibernate wraps the exception if a query creates the Checkout data from a stored payment. */
+    @Test
+    void unsupportedStoredAmountIsRecognizedInsideAPersistenceException() {
+        RuntimeException persistenceFailure = new IllegalStateException("Error instantiating class",
+                new UnsupportedPaymentAmountException("Unsupported amount"));
+
+        Method selectedHandler = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class)
+                .resolveMethodByThrowable(persistenceFailure);
+
+        assertThat(selectedHandler).isNotNull().extracting(Method::getName).isEqualTo("handleBadRequest");
     }
 
     @Test

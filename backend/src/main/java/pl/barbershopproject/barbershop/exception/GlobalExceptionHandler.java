@@ -26,6 +26,7 @@ import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyConflict
 import pl.barbershopproject.barbershop.idempotency.exception.IdempotencyRequestNotFoundException;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.InvalidOrderStatusException;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderUpdateException;
 import pl.barbershopproject.barbershop.order.exception.MissingPaymentException;
 import pl.barbershopproject.barbershop.order.exception.OrderDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.order.exception.OrderModificationNotAllowedException;
@@ -34,8 +35,10 @@ import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowe
 import pl.barbershopproject.barbershop.order.exception.OrderStatusChangeNotAllowedException;
 import pl.barbershopproject.barbershop.payment.exception.OnlinePaymentUnavailableException;
 import pl.barbershopproject.barbershop.payment.exception.PaymentNotFoundException;
+import pl.barbershopproject.barbershop.payment.exception.UnsupportedPaymentAmountException;
 import pl.barbershopproject.barbershop.payment.link.exception.InvalidPaymentLinkTokenException;
 import pl.barbershopproject.barbershop.payment.link.exception.PaymentLinkUnavailableException;
+import pl.barbershopproject.barbershop.payment.refund.exception.InvalidRefundHistoryRequestException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundNotAllowedException;
@@ -130,10 +133,13 @@ public class GlobalExceptionHandler {
             EmailRecipientUnavailableException.class,
             InvalidAppointmentRequestException.class,
             InvalidOrderStatusException.class,
+            InvalidOrderUpdateException.class,
             InvalidCaptchaException.class,
             InvalidPasswordTokenException.class,
             InvalidPaymentLinkTokenException.class,
-            InvalidRoleException.class
+            InvalidRefundHistoryRequestException.class,
+            InvalidRoleException.class,
+            UnsupportedPaymentAmountException.class
     })
     public ResponseEntity<ErrorDTO> handleBadRequest(BusinessException ex) {
         return createErrorResponse(ex.getMessage(), HttpStatus.BAD_REQUEST);

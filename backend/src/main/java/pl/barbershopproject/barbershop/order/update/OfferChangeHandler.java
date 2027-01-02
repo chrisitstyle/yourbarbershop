@@ -6,6 +6,7 @@ import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
+import pl.barbershopproject.barbershop.order.exception.InvalidOrderUpdateException;
 import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.payment.Payment;
@@ -29,14 +30,14 @@ class OfferChangeHandler {
      * @param payment payment locked before the order
      * @param requestedOfferId selected offer ID, nullable only after the catalogue link was removed
      * @return true if a new offer and its snapshot were applied
-     * @throws IllegalArgumentException if the request omits an existing offer link
+     * @throws InvalidOrderUpdateException if the request omits an existing offer link
      * @throws OfferNotFoundException if the selected offer no longer exists
      * @throws OrderOfferChangeNotAllowedException if the payment state prevents a change
      */
     boolean applyIfChanged(OrderUpdateTarget order, Payment payment, Long requestedOfferId) {
         Offer currentOffer = order.getOffer();
         if (requestedOfferId == null && currentOffer != null) {
-            throw new IllegalArgumentException("Offer ID is required");
+            throw new InvalidOrderUpdateException("Offer ID is required");
         }
 
         Long currentOfferId = currentOffer == null ? null : currentOffer.getIdOffer();

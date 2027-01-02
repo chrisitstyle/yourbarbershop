@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.payment;
 
+import pl.barbershopproject.barbershop.payment.exception.UnsupportedPaymentAmountException;
+
 import java.math.BigDecimal;
 import java.util.Objects;
 
@@ -56,7 +58,8 @@ public record PaymentCheckoutRequest(
 
         if (paymentMethod == PaymentMethod.BLIK_ONLINE
                 && (amount.compareTo(BLIK_MINIMUM) < 0 || amount.compareTo(BLIK_MAXIMUM) > 0)) {
-            throw new IllegalArgumentException("Kwota płatności BLIK musi mieścić się w zakresie 2,00–999 999,99 PLN");
+            throw new UnsupportedPaymentAmountException(
+                    "Kwota płatności BLIK musi mieścić się w zakresie 2,00–999 999,99 PLN");
         }
 
         if (productName.isBlank()) {
