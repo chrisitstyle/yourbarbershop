@@ -13,6 +13,8 @@ import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarRespon
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchRequest;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarVisitResponse;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentNotFoundException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -24,7 +26,6 @@ import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
@@ -48,7 +49,7 @@ public class AppointmentCalendarService {
      * @param fromInclusive first included day
      * @param toExclusive first excluded day
      * @return the calendar and salon schedule
-     * @throws IllegalArgumentException for an unsupported database range or more than 42 days
+     * @throws InvalidAppointmentRequestException for an unsupported database range or more than 42 days
      */
     public AppointmentCalendarResponse getCalendar(LocalDate fromInclusive, LocalDate toExclusive) {
         new AppointmentDateRange(fromInclusive, toExclusive).validateOverlapQuery();
@@ -61,7 +62,7 @@ public class AppointmentCalendarService {
      * Searches visits while keeping the service selector independent of the other filters.
      * @param request filters and the same half-open range as {@link #getCalendar}, including legacy visits
      * @return matching visits and the service names for the range
-     * @throws IllegalArgumentException for invalid filters or an unsupported calendar range
+     * @throws InvalidAppointmentRequestException for invalid filters or an unsupported calendar range
      */
     public AppointmentCalendarSearchResponse searchAppointments(AppointmentCalendarSearchRequest request) {
         new AppointmentDateRange(request.from(), request.to()).validateOverlapQuery();
@@ -81,8 +82,8 @@ public class AppointmentCalendarService {
      * @param orderType calendar source (order or guest-order)
      * @param orderId positive order key in that source
      * @return the visit and its rescheduling eligibility
-     * @throws IllegalArgumentException for an invalid source or key
-     * @throws NoSuchElementException if the appointment does not exist
+     * @throws InvalidAppointmentRequestException for an invalid source or key
+     * @throws AppointmentNotFoundException if the appointment does not exist
      */
     public AppointmentCalendarDetailsResponse getAppointmentDetails(String orderType, long orderId) {
         return toDetailsResponse(getRequiredDetails(orderType, orderId), currentSalonTime());
@@ -93,8 +94,8 @@ public class AppointmentCalendarService {
      * @param orderType calendar source (order or guest-order)
      * @param orderId positive order key in that source
      * @return the verified owner and timing needed to preview a move
-     * @throws IllegalArgumentException for an invalid source or key
-     * @throws NoSuchElementException if the appointment does not exist
+     * @throws InvalidAppointmentRequestException for an invalid source or key
+     * @throws AppointmentNotFoundException if the appointment does not exist
      * @throws ReschedulingPolicy.Conflict if the visit cannot be moved
      */
     public AppointmentReschedulingContext getReschedulingContext(String orderType, long orderId) {
@@ -113,7 +114,7 @@ public class AppointmentCalendarService {
         validatePaymentFilter(PaymentStatus.class, request.paymentStatus());
         validatePaymentFilter(PaymentMethod.class, request.paymentMethod());
         if (request.appointmentStatus() == OrderStatus.ANULOWANE && !request.includeCancelled()) {
-            throw new IllegalArgumentException("Invalid calendar filters");
+            throw new InvalidAppointmentRequestException("Invalid calendar filters");
         }
     }
 
@@ -124,16 +125,16 @@ public class AppointmentCalendarService {
         try {
             Enum.valueOf(type, filter);
         } catch (IllegalArgumentException ignored) {
-            throw new IllegalArgumentException("Invalid calendar filters");
+            throw new InvalidAppointmentRequestException("Invalid calendar filters");
         }
     }
 
     private DetailsRow getRequiredDetails(String orderType, long orderId) {
         if (orderId <= 0) {
-            throw new IllegalArgumentException("Invalid appointment identifier");
+            throw new InvalidAppointmentRequestException("Invalid appointment identifier");
         }
         return calendarRepository.findDetails(orderType, orderId)
-                .orElseThrow(() -> new NoSuchElementException("Appointment not found"));
+                .orElseThrow(AppointmentNotFoundException::new);
     }
 
     private LocalDateTime currentSalonTime() {

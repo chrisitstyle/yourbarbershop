@@ -12,6 +12,7 @@ import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -153,7 +154,7 @@ class AppointmentReservationServiceIntegrationTest extends BaseIntegrationTest {
 
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
                 service.updateAdminSlots(entities.find(Order.class, 1L), offGridStart, OrderStatus.NOWE, false)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidAppointmentRequestException.class)
                 .hasMessageContaining("siatką godzin pracy salonu");
 
         assertThat(ids(1)).hasSize(6).isEqualTo(originalIds);
@@ -232,7 +233,7 @@ class AppointmentReservationServiceIntegrationTest extends BaseIntegrationTest {
         var customerOrder = order(2, START.plusMinutes(20), 30, 0);
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx ->
                 service.reserveSlot(customerOrder, appointmentBookingPolicy.currentWindow())))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidAppointmentRequestException.class);
 
         assertThat(ids(1)).isEqualTo(extendedIds);
         assertThat(ids(2)).isEmpty();
@@ -282,7 +283,7 @@ class AppointmentReservationServiceIntegrationTest extends BaseIntegrationTest {
                     .isEqualTo(start);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM appointment_slot WHERE id_guest_order IS NOT NULL", Integer.class)).isZero();
         } else {
-            assertThatThrownBy(write::run).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(write::run).isInstanceOf(InvalidAppointmentRequestException.class);
             assertThat(ids(1)).isEmpty();
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_order WHERE id_order=1", Integer.class)).isZero();
         }

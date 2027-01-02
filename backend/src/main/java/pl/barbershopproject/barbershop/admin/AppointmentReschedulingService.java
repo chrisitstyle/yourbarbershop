@@ -14,13 +14,16 @@ import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.appointment.ReschedulingPolicy;
 import pl.barbershopproject.barbershop.appointment.RetryOnDeadlock;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentNotFoundException;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent;
 import pl.barbershopproject.barbershop.appointment.live.AppointmentCalendarChangedEvent.Kind;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.email.AppointmentRescheduledEvent;
+import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.guestorder.GuestOrderRepository;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.order.Order;
@@ -33,7 +36,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 /** Reads move previews and applies registered moves in separate service transactions. */
@@ -60,8 +62,8 @@ class AppointmentReschedulingService {
      * @param to first excluded salon date
      * @param includeNext also search for the nearest alternative
      * @return the preview for the observed order version
-     * @throws IllegalArgumentException for an invalid identifier or booking range
-     * @throws NoSuchElementException if the visit is missing
+     * @throws InvalidAppointmentRequestException for an invalid identifier or booking range
+     * @throws AppointmentNotFoundException if the visit is missing
      * @throws ReschedulingPolicy.Conflict if the visit cannot be moved
      */
     @Transactional(readOnly = true)
@@ -83,9 +85,10 @@ class AppointmentReschedulingService {
      * @param request proposed start, expected version and notification preference
      * @param adminPrincipal administrator requesting the change
      * @return the updated visit times and version or the previously stored result
-     * @throws NoSuchElementException if the order or payment is missing
-     * @throws IllegalArgumentException if the new start is unchanged or invalid
-     * @throws ReschedulingPolicy.Conflict if the version is stale or the visit is ineligible
+     * @throws AppointmentNotFoundException if the visit is missing
+     * @throws InvalidAppointmentRequestException if the new start is unchanged or invalid
+     * @throws ReschedulingPolicy.Conflict if the version is stale or the visit is ineligible, including a visit
+     *         without a payment
      * @throws AppointmentSlotTakenException if another appointment occupies the requested time
      */
     @Transactional
@@ -103,16 +106,13 @@ class AppointmentReschedulingService {
         }
 
         boolean registered = orderType.equals("order");
-        var payment = (registered ? payments.findForUpdateByOrder_IdOrder(orderId)
-                : payments.findForUpdateByGuestOrder_IdGuestOrder(orderId)).orElseThrow(NoSuchElementException::new);
-        OrderUpdateTarget order = registered ? orders.findForUpdateByIdOrder(orderId).orElseThrow()
-                : guests.findForUpdateByIdGuestOrder(orderId).orElseThrow();
+        OrderUpdateTarget order = registered ? lockOrder(orderId) : lockGuestOrder(orderId);
         ReschedulingPolicy.checkVersion(order, request.expectedVersion());
 
         LocalDateTime previousStart = order.getVisitDate();
         LocalDateTime start = request.newStart();
         if (previousStart.equals(start)) {
-            throw new IllegalArgumentException("Unchanged appointment time");
+            throw new InvalidAppointmentRequestException("Unchanged appointment time");
         }
 
         reservation.updateAdminSlots(order, start, order.getOrderStatus(), false);
@@ -132,7 +132,7 @@ class AppointmentReschedulingService {
         if (request.sendNotification()) {
             recipientEmail = order instanceof Order registeredOrder
                     ? Optional.ofNullable(registeredOrder.getUser()).map(User::getEmail).orElse(null)
-                    : payment.getGuestOrder().getEmail();
+                    : ((GuestOrder) order).getEmail();
         }
 
         boolean shouldSendNotification = recipientEmail != null && !recipientEmail.isBlank();
@@ -152,5 +152,17 @@ class AppointmentReschedulingService {
         }
 
         return rescheduledAppointment;
+    }
+
+    /** Locks the payment before the order. A missing payment makes the visit ineligible, not missing. */
+    private Order lockOrder(long orderId) {
+        payments.findForUpdateByOrder_IdOrder(orderId);
+        return orders.findForUpdateByIdOrder(orderId).orElseThrow(AppointmentNotFoundException::new);
+    }
+
+    /** Uses the same lock order as {@link #lockOrder}. */
+    private GuestOrder lockGuestOrder(long guestOrderId) {
+        payments.findForUpdateByGuestOrder_IdGuestOrder(guestOrderId);
+        return guests.findForUpdateByIdGuestOrder(guestOrderId).orElseThrow(AppointmentNotFoundException::new);
     }
 }

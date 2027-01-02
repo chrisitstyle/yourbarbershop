@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestManager;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyRequestResult;
 import pl.barbershopproject.barbershop.idempotency.IdempotencyResolution;
@@ -271,7 +272,7 @@ class OrderCreationTransactionServiceTest {
 
         assertThatThrownBy(() -> orderCreationTransactionService.bookForAdmin(
                 request, customer, "admin@example.com", true))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidAppointmentRequestException.class)
                 .hasMessage("Wybierz przyszły termin zgodny z siatką godzin pracy salonu");
 
         verifyNoInteractions(orderRepository, appointmentReservation, paymentCreator, orderEvents);

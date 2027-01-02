@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentNotFoundException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadyExistsException;
 import pl.barbershopproject.barbershop.payment.refund.exception.RefundAlreadySubmittedException;
@@ -48,6 +50,33 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isEqualTo(new ErrorDTO(
                 "Nieprawidłowa wartość parametru: idOffer", "BAD_REQUEST", warsawTime));
+    }
+
+    @Test
+    void appointmentErrorsUseTheBusinessHandlersInsteadOfTheGeneralOnes() throws NoSuchMethodException {
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+
+        assertThat(resolver.resolveMethod(new InvalidAppointmentRequestException("Invalid range")))
+                .isEqualTo(GlobalExceptionHandler.class.getMethod("handleBadRequest", BusinessException.class));
+        assertThat(resolver.resolveMethod(new AppointmentNotFoundException()))
+                .isEqualTo(GlobalExceptionHandler.class.getMethod("handleNotFound", BusinessException.class));
+    }
+
+    @Test
+    void shouldReturnInvalidAppointmentRequestWithLocalTimestamp() {
+        ResponseEntity<ErrorDTO> response = handler.handleBadRequest(
+                new InvalidAppointmentRequestException("Invalid range"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isEqualTo(new ErrorDTO("Invalid range", "BAD_REQUEST", warsawTime));
+    }
+
+    @Test
+    void shouldReturnMissingAppointmentWithAControlledMessage() {
+        ResponseEntity<ErrorDTO> response = handler.handleNotFound(new AppointmentNotFoundException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody()).isEqualTo(new ErrorDTO("Appointment not found", "NOT_FOUND", warsawTime));
     }
 
     @Test

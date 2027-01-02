@@ -111,6 +111,8 @@ public final class OpenApiErrorExamples {
             "timestamp":"2027-08-10T12:00:00"}""";
     public static final String INVALID_CALENDAR_FILTERS = """
             {"message":"Invalid calendar filters","status":"BAD_REQUEST","timestamp":"2027-08-10T12:00:00"}""";
+    public static final String CUSTOMER_SEARCH_TOO_SHORT = """
+            {"message":"Invalid customer search","status":"BAD_REQUEST","timestamp":"2027-08-10T12:00:00"}""";
     public static final String INVALID_REFUND_PAGE = """
             {"message":"Numer strony nie może być ujemny","status":"BAD_REQUEST","timestamp":"2027-08-10T12:00:00"}""";
     public static final String UNEXPECTED_CHECKOUT_SESSION = """

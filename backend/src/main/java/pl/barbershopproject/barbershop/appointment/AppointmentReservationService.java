@@ -7,8 +7,10 @@ import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy.BookingWindow;
 import pl.barbershopproject.barbershop.appointment.AppointmentTimeRules.StartGrid;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
+import pl.barbershopproject.barbershop.payment.Payment;
 import pl.barbershopproject.barbershop.payment.refund.PaymentRefundRepository;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -65,11 +67,13 @@ class AppointmentReservationService implements AppointmentReservation {
 
         // Payment and refund eligibility restrict moves, not edits that keep the current start.
         if (!order.getVisitDate().equals(targetStart)) {
-            var payment = order.getPayment();
-            boolean hasRefund = paymentRefundRepository.existsByPayment_IdPayment(payment.getIdPayment());
+            Payment payment = order.getPayment();
+            boolean hasRefund = payment != null
+                    && paymentRefundRepository.existsByPayment_IdPayment(payment.getIdPayment());
             String restriction = ReschedulingPolicy.restriction(
                     order.getOrderStatus(), order.getVisitDate(), bookingWindow.now(),
-                    payment.getPaymentMethod(), payment.getPaymentStatus(), hasRefund);
+                    payment == null ? null : payment.getPaymentMethod(),
+                    payment == null ? null : payment.getPaymentStatus(), hasRefund);
 
             if (restriction != null) {
                 throw new ReschedulingPolicy.Conflict(restriction);
@@ -116,7 +120,7 @@ class AppointmentReservationService implements AppointmentReservation {
                 bookedOffer.getDurationMinutes(), bookedOffer.getBufferMinutes());
 
         if (!appointmentTimeRules.fitsSchedule(start, occupiedMinutes, now, startGrid)) {
-            throw new IllegalArgumentException(AppointmentTimeRules.UNAVAILABLE_START_MESSAGE);
+            throw new InvalidAppointmentRequestException(AppointmentTimeRules.UNAVAILABLE_START_MESSAGE);
         }
 
         return AppointmentTimeRules.unitStarts(start, occupiedMinutes).toList();

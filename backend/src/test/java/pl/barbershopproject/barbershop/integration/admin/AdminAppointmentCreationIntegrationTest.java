@@ -602,7 +602,8 @@ class AdminAppointmentCreationIntegrationTest extends BaseIntegrationTest {
 
         mvc.perform(get(path + "/availability").param("date", monday.toString()).with(admin()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_NOT_ELIGIBLE"));
-        mvc.perform(move(path, "missing-payment", "09:15", 0).with(admin())).andExpect(status().isNotFound());
+        mvc.perform(move(path, "missing-payment", "09:15", 0).with(admin()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_NOT_ELIGIBLE"));
 
         assertThat(units()).isEqualTo(original);
         assertThat(jdbc.queryForObject("SELECT version FROM user_order WHERE id_order = ?", Long.class, orderId)).isZero();

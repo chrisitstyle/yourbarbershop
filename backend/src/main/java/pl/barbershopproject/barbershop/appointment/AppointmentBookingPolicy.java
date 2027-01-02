@@ -3,6 +3,8 @@ package pl.barbershopproject.barbershop.appointment;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
+
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -50,11 +52,11 @@ public class AppointmentBookingPolicy {
          * Checks the inclusive upper bound only. {@link #validateFutureStart} checks the lower bound of a new booking.
          *
          * @param requestedDate proposed salon-local visit date
-         * @throws IllegalArgumentException if the date exceeds the booking horizon
+         * @throws InvalidAppointmentRequestException if the date exceeds the booking horizon
          */
         public void validateBookingDate(LocalDate requestedDate) {
             if (requestedDate.isAfter(lastBookableDate)) {
-                throw new IllegalArgumentException("Rezerwacja jest możliwa maksymalnie do "
+                throw new InvalidAppointmentRequestException("Rezerwacja jest możliwa maksymalnie do "
                         + DATE_FORMAT.format(lastBookableDate) + ".");
             }
         }
@@ -64,11 +66,11 @@ public class AppointmentBookingPolicy {
          * interval against the same reference time, including the grid and opening hours.
          *
          * @param requestedStart proposed salon-local visit start
-         * @throws IllegalArgumentException if the start is not strictly after the reference time
+         * @throws InvalidAppointmentRequestException if the start is not strictly after the reference time
          */
         public void validateFutureStart(LocalDateTime requestedStart) {
             if (!AppointmentTimeRules.isFuture(requestedStart, now)) {
-                throw new IllegalArgumentException(AppointmentTimeRules.UNAVAILABLE_START_MESSAGE);
+                throw new InvalidAppointmentRequestException(AppointmentTimeRules.UNAVAILABLE_START_MESSAGE);
             }
         }
 
@@ -76,7 +78,7 @@ public class AppointmentBookingPolicy {
          * Applies the same upper bound to a complete calendar month.
          *
          * @param requestedMonth salon month, always either wholly within or wholly beyond the upper bound
-         * @throws IllegalArgumentException if it is later than December of next year
+         * @throws InvalidAppointmentRequestException if it is later than December of next year
          */
         void validateBookingMonth(YearMonth requestedMonth) {
             validateBookingDate(requestedMonth.atDay(1));

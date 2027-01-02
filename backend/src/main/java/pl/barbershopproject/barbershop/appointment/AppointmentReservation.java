@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.appointment;
 import org.springframework.transaction.IllegalTransactionStateException;
 import pl.barbershopproject.barbershop.appointment.AppointmentBookingPolicy.BookingWindow;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.orderupdate.OrderUpdateTarget;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
@@ -24,7 +25,8 @@ public interface AppointmentReservation {
      * @param order persisted order with the start and service snapshot
      * @param bookingWindow same salon time and horizon used before inserting the order
      * @throws IllegalTransactionStateException without an active transaction
-     * @throws IllegalArgumentException for a missing or invalid start or an interval outside opening hours
+     * @throws IllegalArgumentException for a missing start
+     * @throws InvalidAppointmentRequestException for an invalid start or an interval outside opening hours
      * @throws AppointmentSlotTakenException if any required unit is occupied
      */
     void reserveSlot(OrderUpdateTarget order, BookingWindow bookingWindow);
@@ -35,7 +37,8 @@ public interface AppointmentReservation {
      * @param order persisted order with the start and service snapshot
      * @param bookingWindow same salon time and horizon used before inserting the order
      * @throws IllegalTransactionStateException without an active transaction
-     * @throws IllegalArgumentException for a missing or invalid start or an interval outside opening hours
+     * @throws IllegalArgumentException for a missing start
+     * @throws InvalidAppointmentRequestException for an invalid start or an interval outside opening hours
      * @throws AppointmentSlotTakenException if any required unit is occupied
      */
     void reserveAdminSlot(OrderUpdateTarget order, BookingWindow bookingWindow);
@@ -50,7 +53,7 @@ public interface AppointmentReservation {
      * @param targetStatus proposed status, with cancellation releasing the units
      * @param offerChanged whether a different offer ID was selected, even if the booked values match
      * @throws IllegalTransactionStateException without an active transaction
-     * @throws IllegalArgumentException for an invalid start or interval
+     * @throws InvalidAppointmentRequestException for an invalid start or interval
      * @throws ReschedulingPolicy.Conflict if the appointment cannot be moved
      * @throws AppointmentSlotTakenException if another order occupies a required unit
      */

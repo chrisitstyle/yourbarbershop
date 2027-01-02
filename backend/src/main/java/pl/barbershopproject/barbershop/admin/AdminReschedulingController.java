@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingRequest;
 import pl.barbershopproject.barbershop.admin.dto.AdminReschedulingResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
 import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
@@ -53,7 +54,6 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExample
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNAVAILABLE_START;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNCHANGED_START;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.APPOINTMENT_NOT_FOUND;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.RESOURCE_NOT_FOUND;
 
 /** HTTP endpoints for previewing and applying administrator appointment moves. */
 @RestController
@@ -118,7 +118,7 @@ class AdminReschedulingController {
     ) {
         if (date != null) {
             if (from != null || to != null || date.equals(LocalDate.MAX)) {
-                throw new IllegalArgumentException("Invalid range");
+                throw new InvalidAppointmentRequestException("Invalid range");
             }
             from = date;
             to = date.plusDays(1);
@@ -162,7 +162,7 @@ class AdminReschedulingController {
                             @ExampleObject(name = "Missing key or malformed JSON", value = STANDARD_BAD_REQUEST),
                             @ExampleObject(name = "Unreadable date", value = STANDARD_BAD_REQUEST)
                     }))
-    @ApiResponse(responseCode = "404", ref = RESOURCE_NOT_FOUND)
+    @ApiResponse(responseCode = "404", ref = APPOINTMENT_NOT_FOUND)
     @ApiResponse(responseCode = "409", description = "The appointment slot is taken, the version is outdated, the "
             + "appointment cannot be moved, or the key belongs to another request",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,

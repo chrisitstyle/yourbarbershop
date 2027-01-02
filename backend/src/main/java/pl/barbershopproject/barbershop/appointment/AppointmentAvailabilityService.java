@@ -14,6 +14,7 @@ import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailab
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Day;
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.NextAvailability;
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Status;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
@@ -53,7 +54,7 @@ public class AppointmentAvailabilityService {
      * @param offerId service whose duration and buffer must fit
      * @param date salon-local day, through the end of next year inclusive
      * @return public quarter-hour starts with their availability
-     * @throws IllegalArgumentException for a past or unsupported day or a day beyond the booking horizon
+     * @throws InvalidAppointmentRequestException for a past or unsupported day or a day beyond the booking horizon
      * @throws OfferNotFoundException if the service does not exist
      */
     public AppointmentAvailabilityResponse availability(long offerId, LocalDate date) {
@@ -61,7 +62,7 @@ public class AppointmentAvailabilityService {
         bookingWindow.validateBookingDate(date);
         LocalDateTime now = bookingWindow.now();
         if (date.isBefore(now.toLocalDate())) {
-            throw new IllegalArgumentException("Data wizyty nie może być przeszła");
+            throw new InvalidAppointmentRequestException("Data wizyty nie może być przeszła");
         }
 
         Offer offer = offerQuery.getRequiredOffer(offerId);
@@ -81,7 +82,7 @@ public class AppointmentAvailabilityService {
      * @param date first day in salon time, within the inclusive booking horizon
      * @param includeNext search up to 90 days from this date, including the first day
      * @return administrator starts and the optional nearest available start
-     * @throws IllegalArgumentException for an invalid day or a search without a service
+     * @throws InvalidAppointmentRequestException for an invalid day or a search without a service
      * @throws OfferNotFoundException if the selected service does not exist
      */
     public AdminAppointmentAvailabilityResponse adminAvailability(Long offerId, LocalDate date, boolean includeNext) {
@@ -89,7 +90,7 @@ public class AppointmentAvailabilityService {
         bookingWindow.validateBookingDate(date);
         LocalDateTime now = bookingWindow.now();
         if (date.isBefore(now.toLocalDate()) || (includeNext && offerId == null)) {
-            throw new IllegalArgumentException("Invalid appointment availability date or offer");
+            throw new InvalidAppointmentRequestException("Invalid appointment availability date or offer");
         }
 
         Offer offer = offerId == null ? null : offerQuery.getRequiredOffer(offerId);
@@ -118,7 +119,7 @@ public class AppointmentAvailabilityService {
      * @param offerId selected service
      * @param month current or future salon month within the booking horizon
      * @return daily counts and capacity statuses
-     * @throws IllegalArgumentException for an unsupported month
+     * @throws InvalidAppointmentRequestException for an unsupported month
      * @throws OfferNotFoundException if the service does not exist
      */
     public MonthlyAppointmentAvailabilityResponse monthlyAvailability(long offerId, YearMonth month) {
@@ -133,7 +134,7 @@ public class AppointmentAvailabilityService {
      * @param month salon month up to and including December of next year
      * @param includeNext also search from today for up to 90 days, only for the current month
      * @return daily counts and capacity statuses, with an optional nearest-start search
-     * @throws IllegalArgumentException for an unsupported month or search
+     * @throws InvalidAppointmentRequestException for an unsupported month or search
      * @throws OfferNotFoundException if the service does not exist
      */
     public MonthlyAppointmentAvailabilityResponse monthlyAvailability(
@@ -143,10 +144,10 @@ public class AppointmentAvailabilityService {
         LocalDateTime now = bookingWindow.now();
         YearMonth currentMonth = YearMonth.from(now);
         if (month.isBefore(currentMonth)) {
-            throw new IllegalArgumentException("Invalid availability month");
+            throw new InvalidAppointmentRequestException("Invalid availability month");
         }
         if (includeNext && !month.equals(currentMonth)) {
-            throw new IllegalArgumentException("Nearest availability requires the current salon month");
+            throw new InvalidAppointmentRequestException("Nearest availability requires the current salon month");
         }
         Offer offer = offerQuery.getRequiredOffer(offerId);
         int occupiedMinutes = AppointmentTimeRules.occupiedMinutes(offer.getDurationMinutes(), offer.getBufferMinutes());
@@ -260,7 +261,7 @@ public class AppointmentAvailabilityService {
      * @param toExclusive first excluded day, at most one day past the last bookable date
      * @param includeNext also search from the first day for up to 90 days within the booking horizon
      * @return alternatives on the administrator grid and the optional nearest start
-     * @throws IllegalArgumentException for an invalid range, more than 42 days or a day beyond the horizon
+     * @throws InvalidAppointmentRequestException for an invalid range, more than 42 days or a day beyond the horizon
      */
     public AppointmentMoveAvailabilityResponse moveAvailability(
             AppointmentReschedulingContext context, LocalDate fromInclusive, LocalDate toExclusive, boolean includeNext) {

@@ -8,6 +8,7 @@ import pl.barbershopproject.barbershop.appointment.dto.AppointmentSlotResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentStartResponse;
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Day;
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse.Status;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.offer.Offer;
 import pl.barbershopproject.barbershop.offer.OfferQuery;
 
@@ -26,8 +27,11 @@ import static java.time.DayOfWeek.MONDAY;
 import static java.time.LocalTime.of;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /** Verifies preview grids, capacity and search boundaries independently of reservation writes. */
 class AppointmentAvailabilityServiceTest {
@@ -152,7 +156,7 @@ class AppointmentAvailabilityServiceTest {
 
         assertThatThrownBy(() -> availability.moveAvailability(
                 context, outsideHorizon, outsideHorizon.plusDays(1), false))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("31.12.2027");
+                .isInstanceOf(InvalidAppointmentRequestException.class).hasMessageContaining("31.12.2027");
         verifyNoInteractions(slotRepository);
     }
 
@@ -166,7 +170,7 @@ class AppointmentAvailabilityServiceTest {
                 slotRepository, appointmentTimeRules, offerQuery, farFuture);
 
         assertThatThrownBy(() -> availability.monthlyAvailability(1L, YearMonth.of(9999, 12)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidAppointmentRequestException.class);
         verifyNoInteractions(slotRepository);
     }
 

@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import pl.barbershopproject.barbershop.appointment.AppointmentReservation;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.offer.exception.OfferNotFoundException;
 import pl.barbershopproject.barbershop.order.exception.OrderOfferChangeNotAllowedException;
 import pl.barbershopproject.barbershop.order.policy.OrderModificationPolicy;
@@ -36,7 +37,8 @@ public class OrderUpdateCoordinator {
      * @param targetVisitDate requested visit date
      * @param requestedStatus requested order status, or {@code null} to keep the current status
      * @return current and target statuses required by the caller to complete the update
-     * @throws IllegalArgumentException if the offer ID is required but missing or the start is invalid
+     * @throws IllegalArgumentException if the offer ID is required but missing
+     * @throws InvalidAppointmentRequestException if the start is invalid
      * @throws OfferNotFoundException if the replacement does not exist
      * @throws OrderOfferChangeNotAllowedException if payment rules prohibit a replacement
      * @throws AppointmentSlotTakenException if the resulting interval conflicts with another visit

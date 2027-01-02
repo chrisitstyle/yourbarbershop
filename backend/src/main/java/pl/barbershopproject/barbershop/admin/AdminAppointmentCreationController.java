@@ -50,6 +50,7 @@ import static pl.barbershopproject.barbershop.config.OpenApiConfig.NO_STORE_HEAD
 import static pl.barbershopproject.barbershop.config.TimeConfig.ISO_LOCAL_DATE_PATTERN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.APPOINTMENT_SLOT_TAKEN;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.BEYOND_BOOKING_HORIZON;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.CUSTOMER_SEARCH_TOO_SHORT;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.IDEMPOTENCY_KEY_CONFLICT;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_APPOINTMENT_REQUEST_PROBLEM;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CUSTOMER_SEARCH_PROBLEM;
@@ -196,10 +197,18 @@ public class AdminAppointmentCreationController {
             description = "Returns up to ten customers whose name or email address matches the search text.")
     @ApiResponse(responseCode = "200", description = "Matching customers",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, ref = NO_STORE_HEADER))
-    @ApiResponse(responseCode = "400", description = "Invalid, missing or malformed JSON body",
-            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                    schema = @Schema(implementation = ProblemDetail.class),
-                    examples = @ExampleObject(name = "Invalid request body", value = INVALID_CUSTOMER_SEARCH_PROBLEM)))
+    @ApiResponse(responseCode = "400", description = "Fewer than two characters without the surrounding whitespace "
+            + "(ErrorDTO), or an invalid, missing or malformed JSON body (problem details)",
+            content = {
+                    @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorDTO.class),
+                            examples = @ExampleObject(name = "Too short without surrounding whitespace",
+                                    value = CUSTOMER_SEARCH_TOO_SHORT)),
+                    @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class),
+                            examples = @ExampleObject(name = "Invalid request body",
+                                    value = INVALID_CUSTOMER_SEARCH_PROBLEM))
+            })
     @PostMapping("/customers/search")
     public ResponseEntity<List<AdminCustomerMatchResponse>> search(
             @Valid @RequestBody AdminCustomerSearchRequest request

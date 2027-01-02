@@ -8,6 +8,7 @@ import pl.barbershopproject.barbershop.appointment.AppointmentCalendarReadReposi
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarDetailsResponse;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarSearchRequest;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentCalendarVisitResponse;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -25,9 +26,13 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 import static pl.barbershopproject.barbershop.config.TimeConfig.BUSINESS_ZONE;
 
 /** Checks calendar presentation and move eligibility against the same immutable visit data. */
@@ -133,7 +138,8 @@ class AppointmentCalendarServiceTest {
         var request = new AppointmentCalendarSearchRequest(
                 from, from.plusDays(1), null, false, OrderStatus.ANULOWANE, null, null, null);
 
-        assertThatIllegalArgumentException().isThrownBy(() -> calendar.searchAppointments(request))
+        assertThatExceptionOfType(InvalidAppointmentRequestException.class)
+                .isThrownBy(() -> calendar.searchAppointments(request))
                 .withMessage("Invalid calendar filters");
         verifyNoInteractions(repository);
     }
@@ -157,9 +163,9 @@ class AppointmentCalendarServiceTest {
 
     @Test
     void rejectsExpiredBoundsOutsideTheDatabaseDateRangeBeforeQuerying() {
-        assertThatIllegalArgumentException().isThrownBy(() ->
+        assertThatExceptionOfType(InvalidAppointmentRequestException.class).isThrownBy(() ->
                 calendar.getCalendar(LocalDate.of(999, 12, 31), LocalDate.of(1000, 1, 1)));
-        assertThatIllegalArgumentException().isThrownBy(() ->
+        assertThatExceptionOfType(InvalidAppointmentRequestException.class).isThrownBy(() ->
                 calendar.getCalendar(LocalDate.of(9999, 12, 31), LocalDate.of(10000, 1, 1)));
         verifyNoInteractions(repository);
     }

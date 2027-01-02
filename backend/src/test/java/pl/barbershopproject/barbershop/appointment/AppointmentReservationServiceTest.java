@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.guestorder.GuestOrder;
 import pl.barbershopproject.barbershop.offer.BookedOffer;
 import pl.barbershopproject.barbershop.offer.Offer;
@@ -29,8 +30,15 @@ import java.util.Map;
 import static java.time.DayOfWeek.MONDAY;
 import static java.time.LocalTime.of;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /** Checks both reservation grids, status transitions and propagation of unrelated database failures. */
 class AppointmentReservationServiceTest {
@@ -61,9 +69,9 @@ class AppointmentReservationServiceTest {
         order.setVisitDate(LocalDateTime.of(2028, 1, 1, 12, 0));
         AppointmentBookingPolicy.BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
         assertThatThrownBy(() -> service.reserveSlot(order, bookingWindow))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("31.12.2027");
+                .isInstanceOf(InvalidAppointmentRequestException.class).hasMessageContaining("31.12.2027");
         assertThatThrownBy(() -> service.reserveAdminSlot(order, bookingWindow))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("31.12.2027");
+                .isInstanceOf(InvalidAppointmentRequestException.class).hasMessageContaining("31.12.2027");
         verifyNoInteractions(jdbcTemplate);
     }
 
@@ -79,7 +87,7 @@ class AppointmentReservationServiceTest {
         AppointmentBookingPolicy.BookingWindow bookingWindow = appointmentBookingPolicy.currentWindow();
 
         assertThatThrownBy(() -> reservations.reserveSlot(guest, bookingWindow))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidAppointmentRequestException.class);
         verifyNoInteractions(mockSlotStore);
         reservations.reserveAdminSlot(guest, bookingWindow);
 
@@ -126,7 +134,7 @@ class AppointmentReservationServiceTest {
     void rejectsElapsedOffGridOrOverrunningIntervals(String time) {
         order.setVisitDate(LocalDateTime.parse("2026-12-21T" + time));
         assertThatThrownBy(() -> service.reserveSlot(order, appointmentBookingPolicy.currentWindow()))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidAppointmentRequestException.class);
         verifyNoInteractions(jdbcTemplate);
     }
 

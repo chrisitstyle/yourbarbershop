@@ -10,10 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
-import org.springframework.context.ApplicationEvent;
-import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.PayloadApplicationEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -32,7 +29,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -89,9 +85,7 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
     @MockitoBean
     private EmailSenderService emailSender;
 
-    /** Domain events published by any thread, including those of a transaction that is rolled back. */
-    private final List<Object> publishedEvents = new CopyOnWriteArrayList<>();
-    private final ApplicationListener<ApplicationEvent> eventRecorder = this::recordDomainEvent;
+    private final DomainEventRecorder eventRecorder = new DomainEventRecorder();
 
     private HttpApiClient client;
     private long offerId;
@@ -127,7 +121,7 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
         }
 
         assertThat(bookingState()).isEqualTo(initialState);
-        assertThat(publishedEvents).isEmpty();
+        assertThat(eventRecorder.publishedEvents()).isEmpty();
         assertThat(orders.get("before-rejection", String.class)).isEqualTo("cached");
         assertThat(guestOrders.get("before-rejection", String.class)).isEqualTo("cached");
         verifyNoInteractions(emailSender);
@@ -195,7 +189,7 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
 
         assertThat(booking.statusCode()).as(booking.body()).isEqualTo(201);
         assertThat(bookingCount()).isEqualTo(1);
-        assertThat(publishedEvents).isNotEmpty();
+        assertThat(eventRecorder.publishedEvents()).isNotEmpty();
         verify(emailSender, timeout(3000)).sendHtmlEmail(
                 eq(guest ? "anna@example.com" : "johndoe@example.com"), anyString(), anyString(), anyString());
     }
@@ -220,13 +214,6 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
         assertThat(send("missing-customer", body(start, offerId, registeredCustomer(customerId + 1000))).statusCode())
                 .isEqualTo(404);
         assertThat(bookingCount()).isZero();
-    }
-
-    private void recordDomainEvent(ApplicationEvent event) {
-        if (event instanceof PayloadApplicationEvent<?> payloadEvent
-                && payloadEvent.getPayload().getClass().getPackageName().startsWith("pl.barbershopproject")) {
-            publishedEvents.add(payloadEvent.getPayload());
-        }
     }
 
     private Cache primedCache(String name) {

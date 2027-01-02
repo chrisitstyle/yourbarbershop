@@ -1,6 +1,7 @@
 package pl.barbershopproject.barbershop.order;
 
 import org.springframework.transaction.IllegalTransactionStateException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.payment.PaymentCreationResult;
 import pl.barbershopproject.barbershop.payment.exception.OnlinePaymentUnavailableException;
@@ -22,7 +23,7 @@ public interface OrderCreationTransaction {
      * @param sendConfirmation whether to request confirmation when a recipient is available
      * @return the payment and checkout data created in the caller's transaction
      * @throws IllegalTransactionStateException if there is no active transaction
-     * @throws IllegalArgumentException if the start exceeds the booking horizon or violates time rules
+     * @throws InvalidAppointmentRequestException if the start exceeds the booking horizon or violates time rules
      */
     PaymentCreationResult bookForAdmin(
             OrderCreationDTO request,
@@ -42,7 +43,7 @@ public interface OrderCreationTransaction {
      * @param idempotencyKey client-generated key identifying the operation
      * @param requestHash SHA-256 hash of the request data
      * @return the current result of the idempotent order operation
-     * @throws IllegalArgumentException if a new start exceeds the booking horizon or violates time rules
+     * @throws InvalidAppointmentRequestException if a new start exceeds the booking horizon or violates time rules
      * @throws OnlinePaymentUnavailableException if a new online booking lacks the full checkout hold
      */
     OrderCreationTransactionResult create(

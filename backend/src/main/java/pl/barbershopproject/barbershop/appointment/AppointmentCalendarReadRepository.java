@@ -3,6 +3,7 @@ package pl.barbershopproject.barbershop.appointment;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.PaymentStatus;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
@@ -160,13 +161,13 @@ class AppointmentCalendarReadRepository {
      * @param orderType order source (order or guest-order)
      * @param orderId primary key within that source
      * @return the matching order even if its user or payment is missing, or empty for an unknown key
-     * @throws IllegalArgumentException for an unsupported source
+     * @throws InvalidAppointmentRequestException for an unsupported source
      */
     Optional<DetailsRow> findDetails(String orderType, long orderId) {
         Source source = switch (orderType) {
             case "order" -> REGISTERED_ORDER_SOURCE;
             case "guest-order" -> GUEST_ORDER_SOURCE;
-            default -> throw new IllegalArgumentException("Invalid appointment type");
+            default -> throw new InvalidAppointmentRequestException("Invalid appointment type");
         };
         String sql = "SELECT " + source.visitColumns()
                 + ", o." + source.orderIdColumn() + " AS order_key, " + source.customer() + ".email, "

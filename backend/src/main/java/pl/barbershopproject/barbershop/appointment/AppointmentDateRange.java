@@ -1,5 +1,7 @@
 package pl.barbershopproject.barbershop.appointment;
 
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
+
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
@@ -15,18 +17,18 @@ record AppointmentDateRange(LocalDate from, LocalDate toExclusive) {
     private static final LocalDate LAST_SQL_DATE = LocalDate.of(9999, 12, 31);
     private static final int MAX_CALENDAR_DAYS = 42;
 
-    /** @throws IllegalArgumentException for missing, empty, reversed or unbindable bounds */
+    /** @throws InvalidAppointmentRequestException for missing, empty, reversed or unbindable bounds */
     AppointmentDateRange {
         if (from == null || toExclusive == null || !from.isBefore(toExclusive)
                 || from.isBefore(FIRST_SQL_DATE) || toExclusive.isAfter(LAST_SQL_DATE)) {
-            throw new IllegalArgumentException("Invalid range");
+            throw new InvalidAppointmentRequestException("Invalid range");
         }
     }
 
     /** The requested calendar grid is shorter than the optional nearest-start search. */
     void validateCalendarLength() {
         if (ChronoUnit.DAYS.between(from, toExclusive) > MAX_CALENDAR_DAYS) {
-            throw new IllegalArgumentException("Expected a supported calendar range of 1 to 42 days");
+            throw new InvalidAppointmentRequestException("Expected a supported calendar range of 1 to 42 days");
         }
     }
 
@@ -34,7 +36,7 @@ record AppointmentDateRange(LocalDate from, LocalDate toExclusive) {
     void validateOverlapQuery() {
         validateCalendarLength();
         if (from.equals(FIRST_SQL_DATE)) {
-            throw new IllegalArgumentException("Invalid range");
+            throw new InvalidAppointmentRequestException("Invalid range");
         }
     }
 }

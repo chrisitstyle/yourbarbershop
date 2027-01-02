@@ -1310,7 +1310,7 @@ The ADMIN-only creation endpoint is `POST /admin/appointments` with an `Idempote
 
 ### Rescheduling appointments
 
-ADMIN can move a future scheduled appointment by dragging it or by opening its details. The compact month uses the day and list shortcuts. The salon clock is Europe/Warsaw. The service snapshot and payment are retained. Cash and on-site card require `NIE_WYMAGANA`, online payments require `OPLACONA`. A refund record blocks a move.
+ADMIN can move a future scheduled appointment by dragging it or by opening its details. The compact month uses the day and list shortcuts. The salon clock is Europe/Warsaw. The service snapshot and payment are retained. Cash and on-site card require `NIE_WYMAGANA`, online payments require `OPLACONA`. A refund record or a missing payment blocks a move. A move that these rules block returns HTTP 409 with `APPOINTMENT_NOT_FUTURE_OR_PLANNED` or `PAYMENT_NOT_ELIGIBLE` in `code`, like the availability preview. A missing appointment returns HTTP 404.
 
 - `GET /admin/appointments/{type}/{id}/reschedule/availability` takes `date` or a half-open `from` and `to` range of up to 42 days. The result includes available local starts, the version and snapshot durations. Optional `includeNext=true` searches up to 90 days within the booking horizon. The current start is excluded.
 - `POST /admin/appointments/{type}/{id}/reschedule` requires `Idempotency-Key` and a JSON body with `newStart`, `expectedVersion` and `sendNotification`. Retry an uncertain result with the identical key and body. A version conflict requires a new review. Email is dispatched after commit when requested and an address exists.

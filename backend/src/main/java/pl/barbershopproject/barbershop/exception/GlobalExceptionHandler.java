@@ -12,7 +12,9 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import pl.barbershopproject.barbershop.appointment.exception.AppointmentNotFoundException;
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentSlotTakenException;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidCaptchaException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidEmailLoginCodeException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
@@ -82,6 +84,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({
+            AppointmentNotFoundException.class,
             UserNotFoundException.class,
             OrderNotFoundException.class,
             GuestOrderNotFoundException.class,
@@ -125,6 +128,7 @@ public class GlobalExceptionHandler {
     /** Maps rejected business inputs, including blocked recipients, to the standard error body. */
     @ExceptionHandler({
             EmailRecipientUnavailableException.class,
+            InvalidAppointmentRequestException.class,
             InvalidOrderStatusException.class,
             InvalidCaptchaException.class,
             InvalidPasswordTokenException.class,

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pl.barbershopproject.barbershop.appointment.dto.AppointmentAvailabilityResponse;
 import pl.barbershopproject.barbershop.appointment.dto.MonthlyAppointmentAvailabilityResponse;
+import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.config.openapi.PublicAccessDocumentation;
 import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
@@ -50,7 +51,7 @@ public class AppointmentController {
      * @param month salon month up to and including December of next year
      * @param includeNext search up to 90 days including today, permitted only when requesting the current month
      * @return counts and capacity for each day, plus the optional nearest start
-     * @throws IllegalArgumentException for an unsupported month or nearest-start request
+     * @throws InvalidAppointmentRequestException for an unsupported month or nearest-start request
      * @throws OfferNotFoundException if the service does not exist
      */
     @Operation(summary = "Get monthly appointment availability for a service",
@@ -90,7 +91,7 @@ public class AppointmentController {
      * @param offerId selected service
      * @param date salon-local day through December 31 of next year in Europe/Warsaw, inclusive
      * @return customer starts rechecked at booking time
-     * @throws IllegalArgumentException for a past day or a day beyond the booking horizon
+     * @throws InvalidAppointmentRequestException for a past day or a day beyond the booking horizon
      * @throws OfferNotFoundException if the service does not exist
      */
     @Operation(summary = "List available appointment times for a service",
