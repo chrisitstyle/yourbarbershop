@@ -19,6 +19,8 @@ import pl.barbershopproject.barbershop.auth.exception.InvalidCaptchaException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidEmailLoginCodeException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordMismatchException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordTooLongException;
 import pl.barbershopproject.barbershop.email.exception.EmailRecipientUnavailableException;
 import pl.barbershopproject.barbershop.email.exception.EmailSendingException;
 import pl.barbershopproject.barbershop.guestorder.exception.GuestOrderNotFoundException;
@@ -139,6 +141,8 @@ public class GlobalExceptionHandler {
             InvalidPaymentLinkTokenException.class,
             InvalidRefundHistoryRequestException.class,
             InvalidRoleException.class,
+            PasswordMismatchException.class,
+            PasswordTooLongException.class,
             UnsupportedPaymentAmountException.class
     })
     public ResponseEntity<ErrorDTO> handleBadRequest(BusinessException ex) {

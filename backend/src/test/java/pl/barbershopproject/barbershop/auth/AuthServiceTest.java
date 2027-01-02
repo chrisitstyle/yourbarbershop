@@ -10,13 +10,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
 import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordMismatchException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordTooLongException;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetService;
@@ -33,13 +37,30 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
-import static pl.barbershopproject.barbershop.utils.testentities.AuthTestEntities.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+import static pl.barbershopproject.barbershop.utils.testentities.AuthTestEntities.createAuthRequest;
+import static pl.barbershopproject.barbershop.utils.testentities.AuthTestEntities.createForgotPasswordRequest;
+import static pl.barbershopproject.barbershop.utils.testentities.AuthTestEntities.createRegisterRequest;
+import static pl.barbershopproject.barbershop.utils.testentities.AuthTestEntities.createResetPasswordRequest;
 import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.createPasswordResetToken;
 import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.sha256Hex;
-import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.*;
+import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.createUser;
+import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.createUserPrincipal;
+import static pl.barbershopproject.barbershop.utils.testentities.UserTestEntities.userBuilder;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
@@ -179,6 +200,61 @@ class AuthServiceTest {
         verify(jwtService, never())
                 .generateAccessToken(any(UserPrincipal.class));
         verify(eventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void register_ThrowsPasswordTooLongException_WhenPasswordExceedsTheByteLimit() {
+        // given
+        RegisterRequest request = createRegisterRequest("John", "Doe", "johndoe@example.com", "€".repeat(25),
+                "captcha-token");
+
+        // when + then
+        assertThrows(PasswordTooLongException.class, () -> authService.register(request));
+
+        verify(captchaService).verify(request.captchaToken());
+        verify(userRepository).findByEmail(request.email());
+        verifyNoMoreInteractions(userRepository);
+        verifyNoInteractions(passwordEncoder, jwtService, eventPublisher);
+    }
+
+    @Test
+    void authenticate_ThrowsBadCredentialsExceptionBeforeAuthentication_WhenPasswordExceedsTheByteLimit() {
+        // given
+        AuthRequest request = createAuthRequest("johndoe@example.com", "€".repeat(24) + "a");
+
+        // when + then
+        assertThrows(BadCredentialsException.class, () -> authService.authenticate(request));
+
+        verifyNoInteractions(authenticationManager, userRepository, passwordEncoder, jwtService);
+    }
+
+    @Test
+    void authenticate_ThrowsBadCredentialsException_WhenAccountIsDeletedAfterAuthentication() {
+        // given
+        AuthRequest request = createAuthRequest();
+        UserPrincipal principal = givenAuthenticatedPrincipal();
+        when(userRepository.findById(principal.userId())).thenReturn(Optional.empty());
+
+        // when + then
+        assertThrows(BadCredentialsException.class, () -> authService.authenticate(request));
+
+        verifyNoInteractions(jwtService);
+    }
+
+    /** An outage must not look like rejected credentials. */
+    @Test
+    void authenticate_PropagatesDatabaseFailure_WhenAccountCannotBeRead() {
+        // given
+        AuthRequest request = createAuthRequest();
+        UserPrincipal principal = givenAuthenticatedPrincipal();
+        DataAccessResourceFailureException failure = new DataAccessResourceFailureException("Database unavailable");
+        when(userRepository.findById(principal.userId())).thenThrow(failure);
+
+        // when + then
+        assertSame(failure, assertThrows(DataAccessResourceFailureException.class,
+                () -> authService.authenticate(request)));
+
+        verifyNoInteractions(jwtService);
     }
 
     @Test
@@ -348,7 +424,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void resetPassword_ThrowsIllegalArgumentException_WhenPasswordsDoNotMatch() {
+    void resetPassword_ThrowsPasswordMismatchException_WhenPasswordsDoNotMatch() {
         // given
         ResetPasswordRequest request = createResetPasswordRequest(
                 "raw-reset-token",
@@ -357,8 +433,8 @@ class AuthServiceTest {
         );
 
         // when + then
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
+        PasswordMismatchException exception = assertThrows(
+                PasswordMismatchException.class,
                 () -> authService.resetPassword(request)
         );
 
@@ -434,6 +510,14 @@ class AuthServiceTest {
 
         verify(passwordEncoder, never()).encode(anyString());
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    private UserPrincipal givenAuthenticatedPrincipal() {
+        UserPrincipal principal = createUserPrincipal();
+        Authentication authentication = mock(Authentication.class);
+        when(authentication.getPrincipal()).thenReturn(principal);
+        when(authenticationManager.authenticate(any())).thenReturn(authentication);
+        return principal;
     }
 
     private void givenLockedToken(PasswordResetToken token) {

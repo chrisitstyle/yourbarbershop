@@ -3,6 +3,10 @@ package pl.barbershopproject.barbershop.auth;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
+import pl.barbershopproject.barbershop.validation.NewPassword;
+
+import static pl.barbershopproject.barbershop.validation.PasswordConstraints.MIN_PASSWORD_LENGTH;
+import static pl.barbershopproject.barbershop.validation.PasswordConstraints.PASSWORD_BYTE_LIMIT_DESCRIPTION;
 
 @Data
 @Schema(description = "Request payload for setting a new password using a reset token")
@@ -12,11 +16,13 @@ public class ResetPasswordRequest {
     @NotBlank(message = "Token nie może być pusty")
     private String token;
 
-    @Schema(description = "New password to set for the account", example = "NewSecret123!")
-    @NotBlank(message = "Nowe hasło nie może być puste")
+    @Schema(description = "New password to set for the account. " + PASSWORD_BYTE_LIMIT_DESCRIPTION,
+            example = "New secret password 123", minLength = MIN_PASSWORD_LENGTH,
+            requiredMode = Schema.RequiredMode.REQUIRED)
+    @NewPassword
     private String newPassword;
 
-    @Schema(description = "Confirmation of the new password", example = "NewSecret123!")
+    @Schema(description = "Confirmation of the new password", example = "New secret password 123")
     @NotBlank(message = "Potwierdzenie hasła nie może być puste")
     private String confirmPassword;
 

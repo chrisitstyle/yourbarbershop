@@ -3,11 +3,13 @@ package pl.barbershopproject.barbershop.auth;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import org.hibernate.validator.constraints.CodePointLength;
+import pl.barbershopproject.barbershop.validation.NewPassword;
 
 import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.EMAIL_TOO_LONG_MESSAGE;
 import static pl.barbershopproject.barbershop.validation.EmailAddressConstraints.MAX_EMAIL_LENGTH;
+import static pl.barbershopproject.barbershop.validation.PasswordConstraints.MIN_PASSWORD_LENGTH;
+import static pl.barbershopproject.barbershop.validation.PasswordConstraints.PASSWORD_BYTE_LIMIT_DESCRIPTION;
 
 @Schema(description = "Request payload for registering a new user account with CAPTCHA verification")
 public record RegisterRequest(
@@ -26,9 +28,10 @@ public record RegisterRequest(
         @CodePointLength(max = MAX_EMAIL_LENGTH, message = EMAIL_TOO_LONG_MESSAGE)
         String email,
 
-        @Schema(description = "Account password", example = "Secret123!")
-        @NotBlank(message = "Hasło jest wymagane")
-        @Size(min = 8, max = 32, message = "Hasło musi mieć od {min} do {max} znaków")
+        @Schema(description = "Account password. " + PASSWORD_BYTE_LIMIT_DESCRIPTION,
+                example = "Secret password 123", minLength = MIN_PASSWORD_LENGTH,
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        @NewPassword
         String password,
 
         @Schema(description = "Google reCAPTCHA token verified on the server", example = "03AFcWeA7...")

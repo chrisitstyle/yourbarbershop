@@ -28,7 +28,7 @@ public final class AuthTestEntities {
      * firstname: {@code John},
      * lastname: {@code Doe},
      * email: {@code johndoe@example.com},
-     * password: {@code test_password},
+     * password: {@code Secret password 123},
      * captcha token: {@code captcha-token}.
      * </p>
      *
@@ -39,7 +39,7 @@ public final class AuthTestEntities {
                 "John",
                 "Doe",
                 "johndoe@example.com",
-                "test_password",
+                "Secret password 123",
                 "captcha-token"
         );
     }

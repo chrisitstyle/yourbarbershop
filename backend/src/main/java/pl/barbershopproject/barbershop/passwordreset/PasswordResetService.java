@@ -7,8 +7,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.auth.event.PasswordResetRequestedEvent;
+import pl.barbershopproject.barbershop.auth.exception.PasswordTooLongException;
 import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserRepository;
+import pl.barbershopproject.barbershop.validation.PasswordConstraints;
 
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -64,6 +66,7 @@ public class PasswordResetService {
      * @param tokenHash hash of the submitted reset token
      * @param newPassword confirmed password to encode
      * @return the reset outcome, with equality at the expiry instant still valid
+     * @throws PasswordTooLongException if the password exceeds the byte limit. The rollback keeps the token valid
      */
     @Transactional
     public PasswordResetResult resetPassword(String tokenHash, String newPassword) {
@@ -86,6 +89,7 @@ public class PasswordResetService {
             return PasswordResetResult.EXPIRED;
         }
 
+        PasswordConstraints.validateNewPasswordByteLength(newPassword);
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
         passwordResetTokenRepository.delete(token);

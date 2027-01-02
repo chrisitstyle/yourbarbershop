@@ -232,7 +232,8 @@ class InvalidParameterHttpIntegrationTest extends BaseIntegrationTest {
 
     private HttpResponse<String> createUser(String role) throws IOException, InterruptedException {
         return client.send("POST", "/users", ADMIN, """
-                {"firstname":"Anna","lastname":"Nowak","email":"role-%d@example.com","password":"test1234","role":"%s"}
+                {"firstname":"Anna","lastname":"Nowak","email":"role-%d@example.com",
+                 "password":"Secret password 123","role":"%s"}
                 """.formatted(role.hashCode(), role), Map.of());
     }
 

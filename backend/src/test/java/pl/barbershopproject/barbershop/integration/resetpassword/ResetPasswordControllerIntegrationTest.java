@@ -39,7 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.createPasswordResetToken;
 import static pl.barbershopproject.barbershop.utils.testentities.PasswordResetTokenTestEntities.sha256Hex;
 
@@ -83,7 +85,7 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
         // given
         String rawToken = "valid-reset-token";
         String hashedToken = sha256Hex(rawToken);
-        String newPassword = "newPassword123";
+        String newPassword = "Secret password 123";
 
         User user = userRepository.findByEmail(EXISTING_EMAIL)
                 .orElseThrow();
@@ -122,8 +124,8 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
         User original = customer();
         ObjectNode resetPasswordData = createResetPasswordRequest(
                 "missing-reset-token",
-                "newPassword123",
-                "newPassword123"
+                "Secret password 123",
+                "Secret password 123"
         );
 
         // when + then
@@ -156,8 +158,8 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
 
         ObjectNode resetPasswordData = createResetPasswordRequest(
                 rawToken,
-                "newPassword123",
-                "newPassword123"
+                "Secret password 123",
+                "Secret password 123"
         );
 
         // when + then
@@ -179,7 +181,7 @@ class ResetPasswordControllerIntegrationTest extends BaseIntegrationTest {
         // given
         ObjectNode resetPasswordData = createResetPasswordRequest(
                 "any-reset-token",
-                "newPassword123",
+                "Secret password 123",
                 "differentPassword123"
         );
 

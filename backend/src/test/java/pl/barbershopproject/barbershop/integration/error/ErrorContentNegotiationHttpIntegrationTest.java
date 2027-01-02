@@ -37,7 +37,7 @@ class ErrorContentNegotiationHttpIntegrationTest extends BaseIntegrationTest {
     private static final String PROBLEM_JSON = "application/problem+json";
     private static final String MESSAGE = "{\"to\":\"client@example.com\",\"subject\":\"Subject\",\"message\":\"Message\"}";
     private static final String REGISTRATION = """
-            {"firstname":"Jan","lastname":"Nowak","email":"johndoe@example.com","password":"password1",
+            {"firstname":"Jan","lastname":"Nowak","email":"johndoe@example.com","password":"Secret password 123",
              "captchaToken":"token"}
             """;
 

@@ -9,6 +9,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import pl.barbershopproject.barbershop.appointment.exception.AppointmentNotFoundException;
 import pl.barbershopproject.barbershop.appointment.exception.InvalidAppointmentRequestException;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordMismatchException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordTooLongException;
 import pl.barbershopproject.barbershop.order.exception.InvalidOrderUpdateException;
 import pl.barbershopproject.barbershop.payment.exception.UnsupportedPaymentAmountException;
 import pl.barbershopproject.barbershop.payment.refund.exception.InvalidRefundHistoryRequestException;
@@ -80,6 +82,19 @@ class GlobalExceptionHandlerTest {
                     ResponseEntity<ErrorDTO> response = handler.handleBadRequest(exception);
                     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(response.getBody()).isEqualTo(
+                            new ErrorDTO(exception.getMessage(), "BAD_REQUEST", warsawTime));
+                });
+    }
+
+    @Test
+    void passwordErrorsUseTheBusinessHandlerInsteadOfTheGeneralOne() throws NoSuchMethodException {
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+        Method badRequestHandler = GlobalExceptionHandler.class.getMethod("handleBadRequest", BusinessException.class);
+
+        assertThat(List.of(new PasswordMismatchException(), new PasswordTooLongException()))
+                .allSatisfy(exception -> {
+                    assertThat(resolver.resolveMethod(exception)).isEqualTo(badRequestHandler);
+                    assertThat(handler.handleBadRequest(exception).getBody()).isEqualTo(
                             new ErrorDTO(exception.getMessage(), "BAD_REQUEST", warsawTime));
                 });
     }

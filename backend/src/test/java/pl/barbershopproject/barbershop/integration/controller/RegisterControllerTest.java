@@ -17,7 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class RegisterControllerTest extends BaseIntegrationTest {
 
@@ -36,7 +38,7 @@ class RegisterControllerTest extends BaseIntegrationTest {
                 .put("firstname", "New")
                 .put("lastname", "User")
                 .put("email", "newuser@example.com")
-                .put("password", "test_password")
+                .put("password", "Secret password 123")
                 .put("role", "USER")
                 .put("captchaToken", "test-token-value");
 

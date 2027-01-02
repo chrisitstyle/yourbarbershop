@@ -8,7 +8,11 @@ import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
 import pl.barbershopproject.barbershop.user.User;
-import pl.barbershopproject.barbershop.user.dto.*;
+import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
+import pl.barbershopproject.barbershop.user.dto.UserDTO;
+import pl.barbershopproject.barbershop.user.dto.UserOrdersDTO;
+import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
+import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
 import pl.barbershopproject.barbershop.utils.OrderStatus;
 
 import java.time.LocalDateTime;
@@ -128,8 +132,7 @@ public final class UserTestEntities {
      */
     public static UserCreationDTO createUserCreationDTO() {
 
-        return new UserCreationDTO("John", "Doe", "johndoe@example.com", "test_password"
-                , "USER");
+        return new UserCreationDTO("John", "Doe", "johndoe@example.com", "Secret password 123", "USER");
 
     }
 

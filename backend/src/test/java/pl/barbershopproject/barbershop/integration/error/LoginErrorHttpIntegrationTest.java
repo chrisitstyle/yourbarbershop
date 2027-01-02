@@ -7,7 +7,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
@@ -42,6 +46,12 @@ class LoginErrorHttpIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private ConfigurableApplicationContext applicationContext;
+
     private HttpApiClient client;
     private ErrorResponseContract contract;
 
@@ -69,6 +79,32 @@ class LoginErrorHttpIntegrationTest extends BaseIntegrationTest {
             assertThat(response.body()).isEqualTo(REJECTED_CREDENTIALS_MESSAGE);
             assertThat(response.headers().allValues(HttpHeaders.SET_COOKIE)).isEmpty();
         }
+    }
+
+    /** Spring Security publishes the event after checking the password, before the account is read again. */
+    @Test
+    void accountDeletedDuringLoginIsRejectedLikeAWrongPassword() throws Exception {
+        ApplicationListener<AuthenticationSuccessEvent> accountDeletion = _ ->
+                jdbc.update("DELETE FROM user WHERE email = 'johndoe@example.com'");
+        HttpResponse<String> wrongPassword = contract.assertError(401, LOGIN_OPERATION, "/login", ANONYMOUS,
+                WRONG_PASSWORD, Map.of());
+
+        applicationContext.addApplicationListener(accountDeletion);
+        HttpResponse<String> deletedAccount;
+        try {
+            deletedAccount = client.send("POST", "/login", ANONYMOUS, VALID_CREDENTIALS, Map.of());
+        } finally {
+            applicationContext.removeApplicationListener(accountDeletion);
+        }
+
+        assertThat(userCount()).isZero();
+        assertThat(deletedAccount.statusCode()).as(deletedAccount.body()).isEqualTo(401);
+        assertThat(contentType(deletedAccount)).isEqualTo(PLAIN_TEXT);
+        assertThat(deletedAccount.body()).isEqualTo(REJECTED_CREDENTIALS_MESSAGE);
+        assertThat(deletedAccount.headers().map().keySet()).isEqualTo(wrongPassword.headers().map().keySet());
+        assertThat(deletedAccount.headers().allValues(HttpHeaders.SET_COOKIE)).isEmpty();
+        assertThat(contract.differences(LOGIN_OPERATION, deletedAccount)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM refresh_token", Long.class)).isZero();
     }
 
     @Test
@@ -105,6 +141,10 @@ class LoginErrorHttpIntegrationTest extends BaseIntegrationTest {
         assertThat(contentType(blocked)).isEqualTo(PLAIN_TEXT);
         assertThat(blocked.headers().firstValueAsLong(HttpHeaders.RETRY_AFTER).orElseThrow()).isBetween(1L, 300L);
         assertThat(client.send("POST", "/login", ANONYMOUS, VALID_CREDENTIALS, Map.of()).statusCode()).isEqualTo(200);
+    }
+
+    private Long userCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM user WHERE email = 'johndoe@example.com'", Long.class);
     }
 
     private static String contentType(HttpResponse<String> response) {

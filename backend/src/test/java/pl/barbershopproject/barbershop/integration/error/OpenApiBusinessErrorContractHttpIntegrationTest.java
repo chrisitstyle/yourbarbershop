@@ -219,8 +219,8 @@ class OpenApiBusinessErrorContractHttpIntegrationTest extends BaseIntegrationTes
     @Test
     void accountErrors() throws Exception {
         String registration = """
-                {"firstname":"Jan","lastname":"Nowak","email":"johndoe@example.com","password":"password1",
-                 "captchaToken":"token"}
+                {"firstname":"Jan","lastname":"Nowak","email":"johndoe@example.com",
+                 "password":"Secret password 123","captchaToken":"token"}
                 """;
         String forgotten = "{\"email\":\"johndoe@example.com\",\"captchaToken\":\"token\"}";
         error(401, "POST /login", "/login", ANONYMOUS,
@@ -230,7 +230,8 @@ class OpenApiBusinessErrorContractHttpIntegrationTest extends BaseIntegrationTes
         error(401, "POST /auth/refresh", "/auth/refresh", ANONYMOUS, null);
         error(422, "POST /register", "/register", ANONYMOUS, registration);
         error(400, "POST /reset-password", "/reset-password", ANONYMOUS,
-                "{\"token\":\"unknown\",\"newPassword\":\"password1\",\"confirmPassword\":\"password1\"}");
+                "{\"token\":\"unknown\",\"newPassword\":\"Secret password 123\","
+                        + "\"confirmPassword\":\"Secret password 123\"}");
 
         doThrow(new InvalidCaptchaException("Invalid CAPTCHA")).when(captchaService).verify(any());
         error(400, "POST /register", "/register", ANONYMOUS, registration);
@@ -242,7 +243,8 @@ class OpenApiBusinessErrorContractHttpIntegrationTest extends BaseIntegrationTes
 
     @Test
     void userAdministrationErrors() throws Exception {
-        String user = "{\"firstname\":\"%s\",\"lastname\":\"Nowak\",\"email\":\"%s\",\"password\":\"password1\",\"role\":\"%s\"}";
+        String user = "{\"firstname\":\"%s\",\"lastname\":\"Nowak\",\"email\":\"%s\","
+                + "\"password\":\"Secret password 123\",\"role\":\"%s\"}";
         String update = "{\"firstname\":\"Jan\",\"lastname\":\"Nowak\",\"email\":\"admin@test.com\"}";
         String administratorPath = "/users/" + userId("admin@test.com");
 

@@ -12,18 +12,25 @@ import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
+import pl.barbershopproject.barbershop.auth.exception.PasswordTooLongException;
 import pl.barbershopproject.barbershop.order.OrderRepository;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
-import pl.barbershopproject.barbershop.user.dto.*;
+import pl.barbershopproject.barbershop.user.dto.CurrentUserResponseDTO;
+import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
+import pl.barbershopproject.barbershop.user.dto.UserDTO;
+import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
+import pl.barbershopproject.barbershop.user.dto.UserResponseDTO;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
+import pl.barbershopproject.barbershop.user.exception.InvalidRoleException;
 import pl.barbershopproject.barbershop.user.exception.SelfDeletionException;
 import pl.barbershopproject.barbershop.user.exception.UserDeletionNotAllowedException;
 import pl.barbershopproject.barbershop.user.exception.UserNotFoundException;
 import pl.barbershopproject.barbershop.user.mapper.UserCreationDTOMapper;
 import pl.barbershopproject.barbershop.user.mapper.UserDTOMapper;
 import pl.barbershopproject.barbershop.utils.SecurityUtils;
+import pl.barbershopproject.barbershop.validation.PasswordConstraints;
 
 import java.util.List;
 import java.util.Objects;
@@ -50,6 +57,8 @@ public class UserService {
      * @param userCreationDTO validated account details
      * @return the created account
      * @throws EmailAlreadyExistsException if the address is taken before or during insertion
+     * @throws InvalidRoleException if the role does not exist
+     * @throws PasswordTooLongException if the password exceeds the byte limit
      */
     public UserResponseDTO addUser(UserCreationDTO userCreationDTO) {
         if (userRepository.existsByEmail(userCreationDTO.email())) {
@@ -57,6 +66,7 @@ public class UserService {
         }
 
         User user = UserCreationDTOMapper.toEntity(userCreationDTO);
+        PasswordConstraints.validateNewPasswordByteLength(user.getPassword());
         user.setPassword(passwordEncoder.encode(user.getPassword()));
 
         User savedUser = UserEmailConflictTranslator.executeWithEmailConflictTranslation(

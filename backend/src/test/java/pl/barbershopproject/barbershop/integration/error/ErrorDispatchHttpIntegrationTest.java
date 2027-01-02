@@ -154,7 +154,7 @@ class ErrorDispatchHttpIntegrationTest extends BaseIntegrationTest {
                 .when(captchaService).verify(anyString());
         String body = """
                 {"firstname":"Anna","lastname":"Private","email":"private.person@example.com",
-                 "password":"password1","captchaToken":"%s"}
+                 "password":"Secret password 123","captchaToken":"%s"}
                 """.formatted(SUBMITTED_SECRET);
 
         assertContainerError(client.send("POST", "/register", ClientCredential.ANONYMOUS, body, Map.of()), 500);

@@ -2,6 +2,7 @@ package pl.barbershopproject.barbershop.email;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import pl.barbershopproject.barbershop.auth.AuthRequest;
 import pl.barbershopproject.barbershop.auth.ForgotPasswordRequest;
 import pl.barbershopproject.barbershop.auth.RegisterRequest;
 import pl.barbershopproject.barbershop.auth.ResetPasswordRequest;
@@ -15,6 +16,7 @@ import pl.barbershopproject.barbershop.payment.event.OnlinePaymentPendingEvent;
 import pl.barbershopproject.barbershop.payment.refund.event.RefundSucceededEvent;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.user.Role;
+import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -45,6 +47,8 @@ class EmailRedactionTest {
                 reset,
                 new UserPrincipal(1L, recipient, "private-hash", Role.ADMIN),
                 new RegisterRequest("Anna", "Test", recipient, "password", "captcha"),
+                new AuthRequest(recipient, "password"),
+                new UserCreationDTO("Anna", "Test", recipient, "password", "USER"),
                 new ForgotPasswordRequest(recipient, "captcha"),
                 new EmailLoginCodeRequest(recipient),
                 new EmailLoginCodeVerifyRequest(recipient, "843127"),

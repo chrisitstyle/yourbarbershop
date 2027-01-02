@@ -40,8 +40,8 @@ public final class OpenApiErrorExamples {
             {"visitDate":"Data wizyty jest wymagana"}""";
     public static final String INVALID_OFFER_FIELDS = """
             {"kind":"Rodzaj jest wymagany","cost":"Cena musi być wyrażona w pełnych groszach"}""";
-    public static final String MISSING_NEW_PASSWORD = """
-            {"newPassword":"Nowe hasło nie może być puste"}""";
+    public static final String TOO_SHORT_NEW_PASSWORD = """
+            {"newPassword":"Hasło musi mieć co najmniej 15 znaków i nie może składać się wyłącznie z białych znaków"}""";
     public static final String INVALID_EMAIL_RECIPIENT = """
             {"to":"Podaj jeden prawidłowy adres e-mail"}""";
     public static final String INVALID_CHECKOUT_SESSION_ID = """
@@ -123,6 +123,9 @@ public final class OpenApiErrorExamples {
             "timestamp":"2027-08-10T12:00:00"}""";
     public static final String INVALID_RESET_TOKEN = """
             {"message":"Invalid token","status":"BAD_REQUEST","timestamp":"2027-08-10T12:00:00"}""";
+    public static final String PASSWORD_TOO_LONG = """
+            {"message":"Hasło nie może przekraczać 72 bajtów w kodowaniu UTF-8","status":"BAD_REQUEST",\
+            "timestamp":"2027-08-10T12:00:00"}""";
     public static final String BLOCKED_RECIPIENT = """
             {"message":"Nie można wysłać wiadomości na ten adres e-mail.","status":"BAD_REQUEST",\
             "timestamp":"2027-08-10T12:00:00"}""";

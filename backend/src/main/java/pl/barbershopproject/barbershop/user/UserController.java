@@ -40,6 +40,7 @@ import java.util.List;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.FOREIGN_ACCOUNT;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_EMAIL;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.OWN_ACCOUNT_DELETION;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PASSWORD_TOO_LONG;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNKNOWN_ROLE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.UNREADABLE_USER_ID;
@@ -62,12 +63,13 @@ public class UserController {
             headers = @Header(name = HttpHeaders.LOCATION, required = true, description = "URL of the created user",
                     schema = @Schema(type = "string", format = "uri")))
     @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), an unknown role "
-            + "(ErrorDTO), or a missing or malformed JSON body (StandardError)",
+            + "or a password longer than 72 bytes (ErrorDTO), or a missing or malformed JSON body (StandardError)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
                     examples = {
                             @ExampleObject(name = "Invalid fields", value = MISSING_EMAIL),
                             @ExampleObject(name = "Unknown role", value = UNKNOWN_ROLE),
+                            @ExampleObject(name = "Password too long", value = PASSWORD_TOO_LONG),
                             @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
                     }))
     @AdministratorAccessDocumentation

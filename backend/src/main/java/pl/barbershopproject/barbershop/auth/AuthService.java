@@ -5,7 +5,9 @@ import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -14,6 +16,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 import pl.barbershopproject.barbershop.auth.captcha.CaptchaService;
 import pl.barbershopproject.barbershop.auth.event.UserRegisteredEvent;
 import pl.barbershopproject.barbershop.auth.exception.InvalidPasswordTokenException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordMismatchException;
+import pl.barbershopproject.barbershop.auth.exception.PasswordTooLongException;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.config.TrustedFrontend;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetResult;
@@ -24,6 +28,7 @@ import pl.barbershopproject.barbershop.user.User;
 import pl.barbershopproject.barbershop.user.UserEmailConflictTranslator;
 import pl.barbershopproject.barbershop.user.UserRepository;
 import pl.barbershopproject.barbershop.user.exception.EmailAlreadyExistsException;
+import pl.barbershopproject.barbershop.validation.PasswordConstraints;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -57,6 +62,7 @@ public class AuthService {
      * @param request validated registration details
      * @return the new account and its access token
      * @throws EmailAlreadyExistsException if the email is taken, including a concurrent registration
+     * @throws PasswordTooLongException if the password exceeds the byte limit
      */
     public AuthResult register(RegisterRequest request) {
         captchaService.verify(request.captchaToken());
@@ -65,6 +71,7 @@ public class AuthService {
             throw new EmailAlreadyExistsException(EMAIL_ALREADY_EXISTS);
         }
 
+        PasswordConstraints.validateNewPasswordByteLength(request.password());
         User user = User.builder()
                 .firstname(request.firstname())
                 .lastname(request.lastname())
@@ -89,8 +96,23 @@ public class AuthService {
         return authenticate(request.email(), request.password());
     }
 
+    /**
+     * Issues an access token after checking the password and reading the account again. The rules for new passwords
+     * do not apply, because existing accounts can have shorter passwords. BCrypt ignores everything after the byte
+     * limit, so a longer password is rejected before authentication, whether or not the account exists.
+     *
+     * @param email submitted email address
+     * @param password submitted password
+     * @return the account and its access token
+     * @throws BadCredentialsException if the credentials are wrong, the password exceeds the byte limit or the account
+     *                                 was deleted after checking the credentials
+     */
     public AuthResult authenticate(@NotNull String email, @NotNull String password) {
-        var authentication = authenticationManager.authenticate(
+        if (PasswordConstraints.exceedsByteLimit(password)) {
+            throw new BadCredentialsException("Password exceeds the byte limit");
+        }
+
+        Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(email, password)
         );
 
@@ -98,10 +120,10 @@ public class AuthService {
             throw new IllegalStateException("Unexpected authentication principal");
         }
 
-        var user = userRepository.findById(principal.userId())
-                .orElseThrow();
+        User user = userRepository.findById(principal.userId())
+                .orElseThrow(() -> new BadCredentialsException("Account no longer exists"));
 
-        var accessToken = jwtService.generateAccessToken(principal);
+        String accessToken = jwtService.generateAccessToken(principal);
 
         return new AuthResult(accessToken, user);
     }
@@ -124,14 +146,15 @@ public class AuthService {
      * An enclosing transaction would allow the rejection to roll back expired-token cleanup.
      *
      * @param request submitted token and password confirmation
-     * @throws IllegalArgumentException if the passwords differ
+     * @throws PasswordMismatchException if the passwords differ
      * @throws InvalidPasswordTokenException if the token is missing, consumed or expired
+     * @throws PasswordTooLongException if the password exceeds the byte limit, which leaves a valid token unused
      * @throws org.springframework.transaction.IllegalTransactionStateException if a transaction is active
      */
     @Transactional(propagation = Propagation.NEVER)
     public void resetPassword(ResetPasswordRequest request) {
         if (!Objects.equals(request.getNewPassword(), request.getConfirmPassword())) {
-            throw new IllegalArgumentException("Hasła nie są takie same.");
+            throw new PasswordMismatchException();
         }
 
         PasswordResetResult result = passwordResetService.resetPassword(

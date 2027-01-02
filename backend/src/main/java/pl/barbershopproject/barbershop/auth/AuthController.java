@@ -41,10 +41,13 @@ import static pl.barbershopproject.barbershop.config.OpenApiConfig.REFRESH_COOKI
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CREDENTIALS;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_LOGIN_CODE;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_RESET_TOKEN;
-import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_NEW_PASSWORD;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_EMAIL;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.MISSING_REFRESH_TOKEN;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.PASSWORD_TOO_LONG;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.REJECTED_CAPTCHA;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_BAD_REQUEST;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.STANDARD_UNAUTHORIZED;
+import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.TOO_SHORT_NEW_PASSWORD;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.EMAIL_ALREADY_USED;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorResponses.INVALID_BODY_OR_CAPTCHA;
@@ -64,7 +67,16 @@ public class AuthController {
     @Operation(summary = "Register a new user")
     @ApiResponse(responseCode = "200", description = "Successfully registered",
             headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
-    @ApiResponse(responseCode = "400", ref = INVALID_BODY_OR_CAPTCHA)
+    @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), a rejected CAPTCHA or a "
+            + "password longer than 72 bytes (ErrorDTO), or a missing or malformed JSON body (StandardError)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
+                    examples = {
+                            @ExampleObject(name = "Invalid fields", value = MISSING_EMAIL),
+                            @ExampleObject(name = "Rejected CAPTCHA", value = REJECTED_CAPTCHA),
+                            @ExampleObject(name = "Password too long", value = PASSWORD_TOO_LONG),
+                            @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
+                    }))
     @PublicAccessDocumentation
     @ApiResponse(responseCode = "422", ref = EMAIL_ALREADY_USED)
     @ApiResponse(responseCode = "500", ref = UNEXPECTED_FAILURE)
@@ -85,8 +97,8 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Successfully logged in",
             headers = @Header(name = HttpHeaders.SET_COOKIE, ref = REFRESH_COOKIE_HEADER))
     @ApiResponse(responseCode = "400", ref = INVALID_BODY)
-    @ApiResponse(responseCode = "401", description = "Invalid email or password (text in Polish), or a rejected "
-            + "optional bearer token (StandardError)",
+    @ApiResponse(responseCode = "401", description = "Invalid email or password, including a password longer than "
+            + "72 bytes in UTF-8 (text in Polish), or a rejected optional bearer token (StandardError)",
             content = {
                 @Content(mediaType = MediaType.TEXT_PLAIN_VALUE,
                     schema = @Schema(implementation = String.class),
@@ -240,13 +252,15 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Password changed",
             content = @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string"),
                     examples = @ExampleObject(name = "Message", value = "Hasło zostało pomyślnie zresetowane.")))
-    @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), different passwords or an "
-            + "invalid or expired token (ErrorDTO), or a missing or malformed JSON body (StandardError)",
+    @ApiResponse(responseCode = "400", description = "Invalid fields (map of messages), different passwords, an "
+            + "invalid or expired token or a password longer than 72 bytes (ErrorDTO), or a missing or malformed JSON "
+            + "body (StandardError). A valid token can still be used after a rejected password",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(anyOf = {FieldErrors.class, ErrorDTO.class, StandardError.class}),
                     examples = {
-                            @ExampleObject(name = "Invalid fields", value = MISSING_NEW_PASSWORD),
+                            @ExampleObject(name = "Invalid fields", value = TOO_SHORT_NEW_PASSWORD),
                             @ExampleObject(name = "Invalid token", value = INVALID_RESET_TOKEN),
+                            @ExampleObject(name = "Password too long", value = PASSWORD_TOO_LONG),
                             @ExampleObject(name = "Malformed JSON", value = STANDARD_BAD_REQUEST)
                     }))
     @PublicAccessDocumentation

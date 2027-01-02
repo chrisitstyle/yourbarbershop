@@ -26,7 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.reset;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class AuthRateLimitIntegrationTest extends BaseIntegrationTest {
 
@@ -244,8 +246,8 @@ class AuthRateLimitIntegrationTest extends BaseIntegrationTest {
     private ObjectNode createInvalidResetPasswordRequest() {
         return objectMapper.createObjectNode()
                 .put("token", "")
-                .put("newPassword", "newPassword123")
-                .put("confirmPassword", "newPassword123");
+                .put("newPassword", "Secret password 123")
+                .put("confirmPassword", "Secret password 123");
     }
 
     private ObjectNode createEmailCodeRequest() {

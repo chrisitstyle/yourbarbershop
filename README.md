@@ -368,6 +368,21 @@ POST /auth/logout
 
 The link is independent of payment settings such as `FRONTEND_URL` and request headers such as `Host`, `Origin`, `Referer`, `Forwarded` and `X-Forwarded-Host`. The token expires after 30 minutes. A successful `POST /reset-password` consumes it. Keep full links and raw tokens out of logs and reports.
 
+### Password rules
+
+`POST /register`, `POST /reset-password` and `POST /users` apply the same rules to a new password:
+
+| Rule | Response to an invalid password |
+| --- | --- |
+| At least 15 characters, counted as Unicode code points, and not only whitespace | HTTP 400 with a map of field errors |
+| At most 72 bytes in UTF-8, the most that BCrypt can hash | HTTP 400 with an `ErrorDTO` |
+
+There is no maximum number of characters and no required character types. Spaces and all Unicode characters are allowed. Polish letters with diacritics take two bytes and most emoji take at least four, so a password made only of emoji usually fits no more than 18 of them. The password is never shortened, trimmed or normalized, so the same letter entered in a different Unicode form does not match.
+
+A password rejected during a reset does not consume the token, so the same link can be used again until it expires.
+
+`POST /login` does not apply the minimum length. Passwords set under earlier rules still work if they fit in 72 bytes. A longer password gets the same HTTP 401 response as a wrong one, whether or not the account exists. Earlier versions could save a longer password but hashed only its first 72 bytes. Owners of such accounts must use the password reset. Stored hashes are not migrated and no other account needs a reset.
+
 ### Browser authentication and CSRF
 
 The backend uses one trusted origin for credentialed CORS, authentication requests and OAuth2 success and failure redirects.

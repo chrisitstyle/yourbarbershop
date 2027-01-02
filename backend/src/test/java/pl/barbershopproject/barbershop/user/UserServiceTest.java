@@ -13,12 +13,14 @@ import pl.barbershopproject.barbershop.audit.AuditDetailsFactory;
 import pl.barbershopproject.barbershop.audit.enums.ActionType;
 import pl.barbershopproject.barbershop.audit.enums.EntityType;
 import pl.barbershopproject.barbershop.audit.event.AuditEvent;
+import pl.barbershopproject.barbershop.auth.exception.PasswordTooLongException;
 import pl.barbershopproject.barbershop.offer.dto.BookedOfferDTO;
 import pl.barbershopproject.barbershop.order.Order;
 import pl.barbershopproject.barbershop.order.OrderRepository;
 import pl.barbershopproject.barbershop.passwordreset.PasswordResetTokenRepository;
 import pl.barbershopproject.barbershop.security.AuthenticatedUser;
 import pl.barbershopproject.barbershop.security.CurrentUserProvider;
+import pl.barbershopproject.barbershop.user.dto.CurrentUserResponseDTO;
 import pl.barbershopproject.barbershop.user.dto.UserCreationDTO;
 import pl.barbershopproject.barbershop.user.dto.UserDTO;
 import pl.barbershopproject.barbershop.user.dto.UserProfileUpdateRequestDTO;
@@ -34,10 +36,18 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -103,6 +113,18 @@ class UserServiceTest {
     }
 
     @Test
+    void addUser_ThrowsPasswordTooLongException_WhenPasswordExceedsTheByteLimit() {
+        UserCreationDTO tooLongPassword = new UserCreationDTO("Anna", "Nowak", "new@example.com", "a".repeat(73),
+                "USER");
+
+        assertThrows(PasswordTooLongException.class, () -> userService.addUser(tooLongPassword));
+
+        verify(userRepository).existsByEmail("new@example.com");
+        verifyNoMoreInteractions(userRepository);
+        verifyNoInteractions(passwordEncoder, eventPublisher);
+    }
+
+    @Test
     void getAllUsers_ShouldReturnListOfUsersDTO() {
         when(userRepository.findAllWithOrders()).thenReturn(List.of(user));
 
@@ -117,7 +139,7 @@ class UserServiceTest {
         mockCurrentUser(user);
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
 
-        var result = userService.getCurrentUser();
+        CurrentUserResponseDTO result = userService.getCurrentUser();
 
         assertEquals(user.getIdUser(), result.id());
         assertEquals(user.getEmail(), result.email());
@@ -127,7 +149,7 @@ class UserServiceTest {
 
     @Test
     void getUserById_ShouldReturnUserDTO_WhenAuthorized() {
-        var order = OrderTestEntities.createOrder();
+        Order order = OrderTestEntities.createOrder();
         order.getOffer().setKind("Changed after booking");
         order.getOffer().setDurationMinutes(175);
         order.getOffer().setBufferMinutes(25);
@@ -142,7 +164,7 @@ class UserServiceTest {
 
         assertNotNull(result);
         assertEquals(1, result.userOrders().size());
-        var booked = result.userOrders().getFirst().offer();
+        BookedOfferDTO booked = result.userOrders().getFirst().offer();
         assertEquals(order.getOffer().getIdOffer(), booked.idOffer());
         assertEquals(order.getBookedOffer().getName(), booked.kind());
         assertEquals(order.getBookedOffer().getPrice(), booked.cost());

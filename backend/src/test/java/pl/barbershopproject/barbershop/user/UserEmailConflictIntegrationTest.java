@@ -46,8 +46,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static pl.barbershopproject.barbershop.utils.testentities.EmailTestAddresses.email;
 
 /** Exercises actual MySQL uniqueness checks and verifies committed state outside request transactions. */
@@ -146,7 +149,7 @@ class UserEmailConflictIntegrationTest extends BaseIntegrationTest {
 
         mvc.perform(post("/login").header("Origin", frontend.origin()).contentType(APPLICATION_JSON)
                         .content("""
-                                {"email":"%s","password":"Test1234!"}
+                                {"email":"%s","password":"Secret password 123"}
                                 """.formatted(address)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.accessToken").isNotEmpty());
 
@@ -269,7 +272,8 @@ class UserEmailConflictIntegrationTest extends BaseIntegrationTest {
                 : post("/users").header("Authorization", authorization);
         String extraField = publicRegistration ? "\"captchaToken\":\"test\"" : "\"role\":\"USER\"";
         return request.contentType(APPLICATION_JSON).content("""
-                {"firstname":"Test","lastname":"Customer","email":"%s","password":"Test1234!",%s}
+                {"firstname":"Test","lastname":"Customer","email":"%s",
+                 "password":"Secret password 123",%s}
                 """.formatted(email, extraField));
     }
 
