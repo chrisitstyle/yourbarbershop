@@ -30,7 +30,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.timeout;
@@ -84,6 +83,7 @@ class AppointmentRejectionHttpIntegrationTest extends BaseIntegrationTest {
     private ConfigurableApplicationContext applicationContext;
 
     private final DomainEventRecorder eventRecorder = new DomainEventRecorder();
+    private AuditLogAwaiter auditLogAwaiter;
     private HttpApiClient client;
     private ErrorResponseContract contract;
     private long offerId;
@@ -94,12 +94,18 @@ class AppointmentRejectionHttpIntegrationTest extends BaseIntegrationTest {
         contract = new ErrorResponseContract(client, objectMapper);
         offerId = queryForNumber("SELECT MAX(id_offer) FROM offer");
         applicationContext.addApplicationListener(eventRecorder);
+        auditLogAwaiter = new AuditLogAwaiter(jdbc, eventRecorder);
     }
 
+    /** Waits for the remaining audit entries, because the next test reuses the same tables and identifiers. */
     @AfterEach
     void tearDown() {
-        applicationContext.removeApplicationListener(eventRecorder);
-        client.close();
+        try {
+            auditLogAwaiter.awaitCommittedEntries();
+        } finally {
+            applicationContext.removeApplicationListener(eventRecorder);
+            client.close();
+        }
     }
 
     @ParameterizedTest(name = "{1}")
@@ -339,7 +345,8 @@ class AppointmentRejectionHttpIntegrationTest extends BaseIntegrationTest {
         HttpResponse<String> completedMove = sendMove(type, id, AVAILABLE_START);
         assertThat(completedMove.statusCode()).as(completedMove.body()).isEqualTo(200);
         verify(emailSender, timeout(3000)).sendHtmlEmail(anyString(), anyString(), anyString(), anyString());
-        await().untilAsserted(() -> assertThat(queryForNumber("SELECT COUNT(*) FROM audit_logs")).isEqualTo(2));
+        auditLogAwaiter.awaitCommittedEntries();
+        assertThat(queryForNumber("SELECT COUNT(*) FROM audit_logs")).isEqualTo(2);
         clearInvocations(emailSender);
         eventRecorder.clear();
 
@@ -433,8 +440,8 @@ class AppointmentRejectionHttpIntegrationTest extends BaseIntegrationTest {
         long auditedBookings = queryForNumber("SELECT COUNT(*) FROM audit_logs");
         HttpResponse<String> booking = client.send("POST", path, credential, body, key("booking"));
         assertThat(booking.statusCode()).as(booking.body()).isEqualTo(201);
-        await().untilAsserted(() ->
-                assertThat(queryForNumber("SELECT COUNT(*) FROM audit_logs")).isEqualTo(auditedBookings + 1));
+        auditLogAwaiter.awaitCommittedEntries();
+        assertThat(queryForNumber("SELECT COUNT(*) FROM audit_logs")).isEqualTo(auditedBookings + 1);
         verify(emailSender, timeout(3000)).sendHtmlEmail(anyString(), anyString(), anyString(), anyString());
         clearInvocations(emailSender);
         eventRecorder.clear();
@@ -491,6 +498,7 @@ class AppointmentRejectionHttpIntegrationTest extends BaseIntegrationTest {
 
     /** Row checksums of every table a booking changes, except for the idempotency keys checked separately. */
     private List<Map<String, Object>> bookingState() {
+        auditLogAwaiter.awaitCommittedEntries();
         return jdbc.queryForList(
                 "CHECKSUM TABLE user_order, guest_order, payment, payment_refund, appointment_slot, audit_logs");
     }

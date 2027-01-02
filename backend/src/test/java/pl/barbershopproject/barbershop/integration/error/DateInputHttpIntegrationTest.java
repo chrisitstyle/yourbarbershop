@@ -9,8 +9,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import pl.barbershopproject.barbershop.audit.enums.ActionType;
+import pl.barbershopproject.barbershop.audit.event.AuditEvent;
 import pl.barbershopproject.barbershop.config.JwtService;
 import pl.barbershopproject.barbershop.integration.BaseIntegrationTest;
 import tools.jackson.databind.JsonNode;
@@ -26,6 +29,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static pl.barbershopproject.barbershop.integration.error.ClientCredential.ADMIN;
 
 /**
@@ -78,6 +82,11 @@ class DateInputHttpIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private ConfigurableApplicationContext applicationContext;
+
+    private final DomainEventRecorder eventRecorder = new DomainEventRecorder();
+    private AuditLogAwaiter auditLogAwaiter;
     private HttpApiClient client;
     private long offerId;
     private long orderId;
@@ -85,17 +94,28 @@ class DateInputHttpIntegrationTest extends BaseIntegrationTest {
 
     @BeforeEach
     void bookExistingAppointments() throws Exception {
+        applicationContext.addApplicationListener(eventRecorder);
+        auditLogAwaiter = new AuditLogAwaiter(jdbc, eventRecorder);
         client = new HttpApiClient(port, jwtService, userDetailsService);
         offerId = queryForNumber("SELECT MAX(id_offer) FROM offer");
         assertThat(send(DateInputField.ORDER_CREATION, "\"2026-02-04T12:00:00\"").statusCode()).isEqualTo(201);
         assertThat(send(DateInputField.GUEST_ORDER_CREATION, "\"2026-02-04T14:00:00\"").statusCode()).isEqualTo(201);
         orderId = queryForNumber("SELECT MAX(id_order) FROM user_order");
         guestOrderId = queryForNumber("SELECT MAX(id_guest_order) FROM guest_order");
+        assertThat(auditLogAwaiter.awaitCommittedEntries()).extracting(AuditEvent::action, AuditEvent::entityId)
+                .containsExactly(tuple(ActionType.ORDER_CREATED, Long.toString(orderId)),
+                        tuple(ActionType.GUEST_ORDER_CREATED, Long.toString(guestOrderId)));
     }
 
+    /** Waits for the remaining audit entries, because the next test reuses the same tables and identifiers. */
     @AfterEach
-    void closeClient() {
-        client.close();
+    void tearDown() {
+        try {
+            auditLogAwaiter.awaitCommittedEntries();
+        } finally {
+            applicationContext.removeApplicationListener(eventRecorder);
+            client.close();
+        }
     }
 
     @ParameterizedTest
@@ -301,12 +321,14 @@ class DateInputHttpIntegrationTest extends BaseIntegrationTest {
 
     /** Row checksums of every table a booking, edit or move can change, including keys and the audit log. */
     private List<Map<String, Object>> databaseState() {
+        auditLogAwaiter.awaitCommittedEntries();
         return jdbc.queryForList("CHECKSUM TABLE user_order, guest_order, payment, payment_refund, appointment_slot, "
                 + "idempotency_request, audit_logs");
     }
 
     /** Rejected administrator commands bind their idempotency key, so keys are not compared here. */
     private List<Map<String, Object>> bookingState() {
+        auditLogAwaiter.awaitCommittedEntries();
         return jdbc.queryForList("CHECKSUM TABLE user_order, guest_order, payment, payment_refund, appointment_slot, "
                 + "audit_logs");
     }

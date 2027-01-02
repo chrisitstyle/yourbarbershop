@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -92,6 +93,11 @@ class OrderAndPaymentRejectionHttpIntegrationTest extends BaseIntegrationTest {
     @MockitoBean
     private EmailSenderService emailSender;
 
+    @Autowired
+    private ConfigurableApplicationContext applicationContext;
+
+    private final DomainEventRecorder eventRecorder = new DomainEventRecorder();
+    private AuditLogAwaiter auditLogAwaiter;
     private HttpApiClient client;
     private ErrorResponseContract contract;
     private long offerId;
@@ -103,6 +109,8 @@ class OrderAndPaymentRejectionHttpIntegrationTest extends BaseIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        applicationContext.addApplicationListener(eventRecorder);
+        auditLogAwaiter = new AuditLogAwaiter(jdbc, eventRecorder);
         client = new HttpApiClient(port, jwtService, userDetailsService);
         contract = new ErrorResponseContract(client, objectMapper);
         offerId = queryForNumber("SELECT MAX(id_offer) FROM offer");
@@ -111,9 +119,15 @@ class OrderAndPaymentRejectionHttpIntegrationTest extends BaseIntegrationTest {
                 okJson("{\"id\":\"cs_test_amount\",\"url\":\"" + CHECKOUT_URL + "\"}")));
     }
 
+    /** Waits for the remaining audit entries, because the next test reuses the same tables and identifiers. */
     @AfterEach
-    void closeClient() {
-        client.close();
+    void tearDown() {
+        try {
+            auditLogAwaiter.awaitCommittedEntries();
+        } finally {
+            applicationContext.removeApplicationListener(eventRecorder);
+            client.close();
+        }
     }
 
     @AfterAll
@@ -274,7 +288,7 @@ class OrderAndPaymentRejectionHttpIntegrationTest extends BaseIntegrationTest {
      */
     private String bookedWithCash(boolean guest) throws IOException, InterruptedException {
         assertCreated(book(guest, "GOTOWKA", START));
-        await().untilAsserted(() -> assertThat(queryForNumber("SELECT COUNT(*) FROM audit_logs")).isEqualTo(1));
+        assertThat(auditLogAwaiter.awaitCommittedEntries()).hasSize(1);
         verify(emailSender, timeout(3000)).sendHtmlEmail(anyString(), anyString(), anyString(), anyString());
         clearInvocations(emailSender);
         return guest
@@ -358,6 +372,7 @@ class OrderAndPaymentRejectionHttpIntegrationTest extends BaseIntegrationTest {
 
     /** Row checksums of every table that a booking or its update changes, except for the idempotency keys. */
     private List<Map<String, Object>> bookingState() {
+        auditLogAwaiter.awaitCommittedEntries();
         return jdbc.queryForList(
                 "CHECKSUM TABLE user_order, guest_order, payment, payment_refund, appointment_slot, audit_logs");
     }

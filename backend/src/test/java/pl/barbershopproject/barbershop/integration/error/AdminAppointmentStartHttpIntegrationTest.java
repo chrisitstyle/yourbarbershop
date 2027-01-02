@@ -87,6 +87,7 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
 
     private final DomainEventRecorder eventRecorder = new DomainEventRecorder();
 
+    private AuditLogAwaiter auditLogAwaiter;
     private HttpApiClient client;
     private long offerId;
     private long customerId;
@@ -97,12 +98,18 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
         offerId = queryForNumber("SELECT MAX(id_offer) FROM offer");
         customerId = queryForNumber("SELECT id_user FROM user WHERE email = 'johndoe@example.com'");
         applicationContext.addApplicationListener(eventRecorder);
+        auditLogAwaiter = new AuditLogAwaiter(jdbc, eventRecorder);
     }
 
+    /** Waits for the remaining audit entries, because the next test reuses the same tables and identifiers. */
     @AfterEach
     void tearDown() {
-        applicationContext.removeApplicationListener(eventRecorder);
-        client.close();
+        try {
+            auditLogAwaiter.awaitCommittedEntries();
+        } finally {
+            applicationContext.removeApplicationListener(eventRecorder);
+            client.close();
+        }
     }
 
     @ParameterizedTest(name = "guest = {0}")
@@ -168,6 +175,8 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
         String start = "2026-01-16T14:00";
         HttpResponse<String> original = book("completed", start, guest);
         assertThat(original.statusCode()).as(original.body()).isEqualTo(201);
+
+        assertThat(auditLogAwaiter.awaitCommittedEntries()).hasSize(1);
 
         moveClockTo("2026-01-16T15:00");
         List<Map<String, Object>> stateBeforeReplay = bookingState();
@@ -270,6 +279,7 @@ class AdminAppointmentStartHttpIntegrationTest extends BaseIntegrationTest {
 
     /** Row checksums of every table a booking changes, except for the idempotency keys checked separately. */
     private List<Map<String, Object>> bookingState() {
+        auditLogAwaiter.awaitCommittedEntries();
         return jdbc.queryForList(
                 "CHECKSUM TABLE user_order, guest_order, payment, payment_refund, appointment_slot, audit_logs");
     }
