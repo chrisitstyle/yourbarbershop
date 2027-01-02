@@ -587,7 +587,7 @@ class CheckoutReconciliationIntegrationTest extends BaseIntegrationTest {
                         .param("paymentMethod", "KARTA_ONLINE").param("reservationId", Long.toString(ID)))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Total-Count", "1"))
-                .andExpect(header().string("Access-Control-Expose-Headers", "X-Total-Count"))
+                .andExpect(header().doesNotExist("Access-Control-Expose-Headers"))
                 .andExpect(content().json("[" + expectedIncident + "]", JsonCompareMode.STRICT))
                 .andReturn());
 

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -27,10 +28,10 @@ class AdminCheckoutIncidentControllerTest {
             incidentQueryService, null, null);
 
     @Test
-    void exposesFilteredCollectionSizeIndependentlyOfPageSize() {
-        var page = PageRequest.of(1, 1);
-        var incident = mock(AdminCheckoutIncidentResponseDTO.class);
-        var response = new MockHttpServletResponse();
+    void sendsFilteredCollectionSizeIndependentlyOfPageSize() {
+        PageRequest page = PageRequest.of(1, 1);
+        AdminCheckoutIncidentResponseDTO incident = mock(AdminCheckoutIncidentResponseDTO.class);
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
         when(incidentQueryService.findOpenIncidents(12L, PaymentMethod.BLIK_ONLINE, page))
                 .thenReturn(new PageImpl<>(List.of(incident), page, 5));
@@ -38,7 +39,6 @@ class AdminCheckoutIncidentControllerTest {
         assertThat(controller.getIncidents(1, 1, 12L, PaymentMethod.BLIK_ONLINE, response))
                 .containsExactly(incident);
         assertThat(response.getHeader("X-Total-Count")).isEqualTo("5");
-        assertThat(response.getHeader("Access-Control-Expose-Headers")).isEqualTo("X-Total-Count");
     }
 
     @Test
@@ -51,7 +51,7 @@ class AdminCheckoutIncidentControllerTest {
 
     @Test
     void unknownStripeSessionIsABadRequest() {
-        var problem = controller.stripeUnavailable(new HttpClientErrorException(HttpStatus.NOT_FOUND));
+        ProblemDetail problem = controller.stripeUnavailable(new HttpClientErrorException(HttpStatus.NOT_FOUND));
 
         assertThat(problem.getStatus()).isEqualTo(400);
         assertThat(problem.getDetail()).isEqualTo("Checkout session was not found in Stripe");
@@ -59,7 +59,7 @@ class AdminCheckoutIncidentControllerTest {
 
     @Test
     void unavailableStripeDoesNotExposeTheUnderlyingError() {
-        var problem = controller.stripeUnavailable(new ResourceAccessException("Connection timeout"));
+        ProblemDetail problem = controller.stripeUnavailable(new ResourceAccessException("Connection timeout"));
 
         assertThat(problem.getStatus()).isEqualTo(502);
         assertThat(problem.getDetail()).isEqualTo("Stripe session verification unavailable");

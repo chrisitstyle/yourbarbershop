@@ -379,6 +379,13 @@ The backend uses one trusted origin for credentialed CORS, authentication reques
 
 Localhost is blocked without `dev`, even when `FRONTEND_URL` points to localhost. That variable supplies payment URLs and cannot extend browser trust. Preview domains are not trusted.
 
+Besides the basic response headers that browsers always allow, JavaScript of the trusted frontend can read two more, set for all endpoints in `WebConfig`:
+
+- `X-Total-Count` is the number of matching items on all pages. It is sent by `GET /admin/checkout-incidents`.
+- `Retry-After` is the number of seconds to wait after one of the request limits listed below is exceeded. HTTP 429 from the calendar stream does not include it.
+
+Other headers, such as `Location`, are sent but cannot be read by cross-origin JavaScript.
+
 The following POST requests require a single trusted `Origin` header, or a valid `Referer` from that origin when `Origin` is absent.
 
 - `/login`, `/register` and `/login/email-code/verify` issue a refresh cookie.

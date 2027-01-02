@@ -47,6 +47,7 @@ import pl.barbershopproject.barbershop.validation.Violation;
 import java.security.Principal;
 import java.util.List;
 
+import static pl.barbershopproject.barbershop.config.WebConfig.TOTAL_COUNT_HEADER;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.CHECKOUT_NOT_VERIFIED_PROBLEM;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CHECKOUT_SESSION_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_INCIDENT_PAGE;
@@ -72,14 +73,12 @@ import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorRespons
 @AdministratorAccessDocumentation
 public class AdminCheckoutIncidentController {
 
-    private static final String TOTAL_COUNT_HEADER = "X-Total-Count";
-
     private final AdminCheckoutIncidentQueryService incidentQueryService;
     private final CheckoutAttemptStore checkoutAttemptStore;
     private final CheckoutReconciliationService reconciliationService;
 
     /**
-     * Lists unresolved incidents and exposes the filtered total to browser clients.
+     * Lists unresolved incidents and sends the filtered total in the {@code X-Total-Count} header.
      *
      * @param page zero-based page index
      * @param size maximum number of incidents on the page
@@ -115,7 +114,6 @@ public class AdminCheckoutIncidentController {
                 reservationId, paymentMethod, PageRequest.of(page, size));
 
         response.setHeader(TOTAL_COUNT_HEADER, Long.toString(incidents.getTotalElements()));
-        response.addHeader("Access-Control-Expose-Headers", TOTAL_COUNT_HEADER);
 
         return incidents.getContent();
     }
