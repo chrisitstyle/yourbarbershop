@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.barbershopproject.barbershop.auth.exception.InvalidRefreshTokenException;
@@ -80,7 +81,7 @@ public class RefreshTokenService {
                 .user(user)
                 .createdAt(now)
                 .expiresAt(now.plus(refreshTokenProperties.tokenLifetime()))
-                .userAgent(truncateToCodePointLimit(request.getHeader("User-Agent"),
+                .userAgent(truncateToCodePointLimit(request.getHeader(HttpHeaders.USER_AGENT),
                         RefreshToken.USER_AGENT_MAX_LENGTH))
                 .ipAddress(resolveStorableClientAddress(request))
                 .build();

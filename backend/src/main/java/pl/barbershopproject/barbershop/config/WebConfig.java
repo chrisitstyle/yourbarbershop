@@ -7,12 +7,10 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import pl.barbershopproject.barbershop.http.ApplicationHttpHeaders;
 
 @Configuration
-public class WebConfig {
-
-    /** Response header with the number of matching items on all pages of a list. */
-    public static final String TOTAL_COUNT_HEADER = "X-Total-Count";
+class WebConfig {
 
     @Bean
     TrustedFrontend trustedFrontend(Environment environment) {
@@ -36,7 +34,7 @@ public class WebConfig {
                         .allowedOrigins(frontend.origin())
                         .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                         .allowedHeaders("*")
-                        .exposedHeaders(TOTAL_COUNT_HEADER, HttpHeaders.RETRY_AFTER)
+                        .exposedHeaders(ApplicationHttpHeaders.TOTAL_COUNT, HttpHeaders.RETRY_AFTER)
                         .allowCredentials(true)
                         .maxAge(3600);
             }

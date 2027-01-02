@@ -11,6 +11,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriBuilder;
+import pl.barbershopproject.barbershop.http.ApplicationHttpHeaders;
 import pl.barbershopproject.barbershop.payment.stripe.StripeProperties;
 import tools.jackson.databind.JsonNode;
 
@@ -72,7 +73,7 @@ public class StripeRefundClient {
 
         return stripeRestClient.post()
                 .uri("/v1/refunds")
-                .header("Idempotency-Key", idempotencyKey)
+                .header(ApplicationHttpHeaders.IDEMPOTENCY_KEY, idempotencyKey)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(requestBody)
                 .retrieve()

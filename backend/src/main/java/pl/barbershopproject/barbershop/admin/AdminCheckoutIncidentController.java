@@ -37,6 +37,7 @@ import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumen
 import pl.barbershopproject.barbershop.config.openapi.FieldErrors;
 import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
+import pl.barbershopproject.barbershop.http.ApplicationHttpHeaders;
 import pl.barbershopproject.barbershop.payment.PaymentMethod;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutReconciliationService;
@@ -47,7 +48,6 @@ import pl.barbershopproject.barbershop.validation.Violation;
 import java.security.Principal;
 import java.util.List;
 
-import static pl.barbershopproject.barbershop.config.WebConfig.TOTAL_COUNT_HEADER;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.CHECKOUT_NOT_VERIFIED_PROBLEM;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_CHECKOUT_SESSION_ID;
 import static pl.barbershopproject.barbershop.config.openapi.OpenApiErrorExamples.INVALID_INCIDENT_PAGE;
@@ -90,7 +90,8 @@ public class AdminCheckoutIncidentController {
     @GetMapping
     @Operation(operationId = "incidents", summary = "List unresolved Checkout incidents by intervention deadline")
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true, description = "Open incidents matching the filters",
-            headers = @Header(name = TOTAL_COUNT_HEADER, description = "Total number of matching open incidents"))
+            headers = @Header(name = ApplicationHttpHeaders.TOTAL_COUNT,
+                    description = "Total number of matching open incidents"))
     @ApiResponse(responseCode = "400", description = "A parameter cannot be read (ErrorDTO) or is out of range "
             + "(list of violations)",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -113,7 +114,7 @@ public class AdminCheckoutIncidentController {
         Page<AdminCheckoutIncidentResponseDTO> incidents = incidentQueryService.findOpenIncidents(
                 reservationId, paymentMethod, PageRequest.of(page, size));
 
-        response.setHeader(TOTAL_COUNT_HEADER, Long.toString(incidents.getTotalElements()));
+        response.setHeader(ApplicationHttpHeaders.TOTAL_COUNT, Long.toString(incidents.getTotalElements()));
 
         return incidents.getContent();
     }

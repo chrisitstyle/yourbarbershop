@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import pl.barbershopproject.barbershop.http.ApplicationHttpHeaders;
 import pl.barbershopproject.barbershop.payment.PaymentAmountConverter;
 import pl.barbershopproject.barbershop.payment.PaymentCheckoutRequest;
 import pl.barbershopproject.barbershop.payment.checkout.CheckoutAttemptStore;
@@ -29,7 +30,6 @@ import java.util.Objects;
 @Transactional(propagation = Propagation.NEVER)
 public class StripeCheckoutService {
 
-    private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
     private static final String IDEMPOTENCY_KEY_PREFIX = "checkout-session-payment-";
 
     private static final String CHECKOUT_SESSION_ERROR =
@@ -119,7 +119,7 @@ public class StripeCheckoutService {
         JsonNode response = restClient.post()
                 .uri("/v1/checkout/sessions")
                 .header(
-                        IDEMPOTENCY_KEY_HEADER,
+                        ApplicationHttpHeaders.IDEMPOTENCY_KEY,
                         post.key())
                 .contentType(
                         MediaType.APPLICATION_FORM_URLENCODED)

@@ -31,6 +31,7 @@ import pl.barbershopproject.barbershop.appointment.dto.AppointmentMoveAvailabili
 import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumentation;
 import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
+import pl.barbershopproject.barbershop.http.ApplicationHttpHeaders;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
 import pl.barbershopproject.barbershop.security.UserPrincipal;
 import pl.barbershopproject.barbershop.validation.Violation;
@@ -185,7 +186,7 @@ class AdminReschedulingController {
                     + "Keys are case-insensitive. Prefer a new UUID for each move",
                     required = true,
                     example = "88fa85f2-0569-4da0-9152-68ef69478036")
-            @ValidIdempotencyKey @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @ValidIdempotencyKey @RequestHeader(ApplicationHttpHeaders.IDEMPOTENCY_KEY) String idempotencyKey,
             @AuthenticationPrincipal UserPrincipal adminPrincipal
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

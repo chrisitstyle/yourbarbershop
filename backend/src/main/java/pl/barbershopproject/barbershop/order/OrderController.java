@@ -30,6 +30,7 @@ import pl.barbershopproject.barbershop.config.openapi.AdministratorAccessDocumen
 import pl.barbershopproject.barbershop.config.openapi.FieldErrors;
 import pl.barbershopproject.barbershop.config.openapi.StandardError;
 import pl.barbershopproject.barbershop.exception.ErrorDTO;
+import pl.barbershopproject.barbershop.http.ApplicationHttpHeaders;
 import pl.barbershopproject.barbershop.idempotency.ValidIdempotencyKey;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationDTO;
 import pl.barbershopproject.barbershop.order.dto.OrderCreationResponseDTO;
@@ -117,7 +118,7 @@ class OrderController {
                     required = true,
                     example = "88fa85f2-0569-4da0-9152-68ef69478036")
             @ValidIdempotencyKey
-            @RequestHeader("Idempotency-Key")
+            @RequestHeader(ApplicationHttpHeaders.IDEMPOTENCY_KEY)
             String idempotencyKey,
 
             @Valid @RequestBody OrderCreationDTO order

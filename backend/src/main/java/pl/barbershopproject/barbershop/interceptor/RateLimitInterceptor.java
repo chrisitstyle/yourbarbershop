@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
@@ -65,7 +66,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         Long remainingTtlSeconds = fixedWindowCounter.getRemainingTtlSeconds(rateLimitKey);
         long retryAfterSeconds = resolveRetryAfterSeconds(remainingTtlSeconds, rateLimited);
 
-        response.setHeader("Retry-After", String.valueOf(retryAfterSeconds));
+        response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
 
         long retryAfterMinutes = Math.ceilDiv(retryAfterSeconds, 60L);
         String message = "Przekroczono limit zapytań. Spróbuj ponownie za około %d minut."
